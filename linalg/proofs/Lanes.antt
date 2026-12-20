@@ -3,23 +3,27 @@ from RattleGenerated.Prelude use ThisTarget
 mod Lanes ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
-from Rattle.core.specs.Numbers.Simd use floats
+from Rattle.core.specs.Numbers.Simd use floats, all
 from Rattle.linalg.crate.proofs.Accumulation use accumulate, accumulated
 from Rattle.linalg.crate.proofs.Bounds use product-size, moderate-at
 from Rattle.linalg.crate.proofs.Steps use drop-skip, extend-dot, lookup-skip
 from RattleIeee.Arithmetic use add, mul
-from RattleIeee.Float use Float, binary64, canonicalize, fin, inf, nan
+from RattleIeee.Compare use le
+from RattleIeee.Float use with_sign, Float, binary64, canonicalize, fin, inf, nan
 from RattleIntegers.Integer use pos
 from native.List use drop, drop-drop, drop-eq-get_or-cons, get_elem?, get_elem?-eq-get_or, get_or,
     length, length-drop, replicate, take
 from native.Nat use add_comm, mul-le-mul_right, suc-mul
-from std.Bool use false
-from std.List use List, [], zip_with, ◌∷◌
+from std.Bool use and-eq-true_iff, false, true
+from std.Logic use ◌↔◌
+from std.List use List, [], map, zip_with, ◌∷◌
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
 use Rattle.linalg.specs
 from Rattle.linalg.crate.needs use lanes-group-loop-t-init-goal, lanes-group-loop-t-preserved-goal,
-    lanes-group-returns-clause-magnitude-goal
+    lanes-group-returns-clause-magnitude-goal,
+    lanes-pair-loop-t-init-goal, lanes-pair-loop-t-preserved-goal,
+    lanes-pair-returns-clause-magnitude-goal, lanes-within_group-returns-goal
 
 abbrev limit : ℕ → Float
 limit t = fin false t (pos 1000)
@@ -67,15 +71,40 @@ unfolding replicate
 zeros-small zero = tt
 zeros-small (suc width) = (refl, zeros-small width)
 
-drop-safe : (i : ℕ) (xs : List Float) → specs.all_moderate xs → specs.all_moderate (drop i xs)
-drop-safe zero _ ok = ok
-drop-safe (suc _) [] _ = tt
-drop-safe (suc i) (_ ∷ xs) ok = drop-safe i xs ok.1
+-- Taking any contiguous block preserves the same magnitude constraint.
+pub drop-safe : (bound : Float) (i : ℕ) (xs : List Float)
+    → specs.bounded bound xs → specs.bounded bound (drop i xs)
+drop-safe _ zero _ ok = ok
+drop-safe _ (suc _) [] _ = tt
+drop-safe bound (suc i) (_ ∷ xs) ok = drop-safe bound i xs ok.1
 
-take-safe : (i : ℕ) (xs : List Float) → specs.all_moderate xs → specs.all_moderate (take i xs)
-take-safe zero _ _ = tt
-take-safe (suc _) [] _ = tt
-take-safe (suc i) (_ ∷ xs) ok = (ok.0, take-safe i xs ok.1)
+pub take-safe : (bound : Float) (i : ℕ) (xs : List Float)
+    → specs.bounded bound xs → specs.bounded bound (take i xs)
+take-safe _ zero _ _ = tt
+take-safe _ (suc _) [] _ = tt
+take-safe bound (suc i) (_ ∷ xs) ok = (ok.0, take-safe bound i xs ok.1)
+
+-- Ordered comparison on every absolute value is exactly the scalar predicate,
+-- including the unordered case where a lane or the limit is a NaN.
+within-mask : (bound : Float) (xs : List Float)
+    → (all (zip_with le (map (with_sign false) xs) (replicate (length xs) bound)) ≡ true)
+        ↔ specs.bounded bound xs
+unfolding zip_with replicate
+within-mask _ [] = (λ _. tt, λ _. refl)
+within-mask bound (x ∷ xs) =
+    let rest = within-mask bound xs in
+    let pair = and-eq-true_iff (le (with_sign false x) bound)
+        (all (zip_with le (map (with_sign false) xs) (replicate (length xs) bound))) in
+    (λ checked. ((pair.0 checked).0, rest.0 (pair.0 checked).1),
+     λ ok. pair.1 (ok.0, rest.1 ok.1))
+
+pub lanes-within_group-returns {𝓁} : lanes-within_group-returns-goal {𝓁}
+lanes-within_group-returns known =
+    let chunk = known.copy_chunk_at in
+    let exact = within-mask known.args.limit chunk.result in
+    rw (known.all.ensures.value, known.simd_le.ensures.value, known.abs.ensures.value,
+        known.splat.ensures.value, known.from_array-row.ensures.value, ← chunk.ensures.value)
+       (rw chunk.range-length at exact)
 
 products-safe : (width : ℕ) (x : Float) (ys : List Float) → specs.moderate x → specs.all_moderate ys
     → specs.bounded (limit 1) (zip_with (mul binary64) (replicate width x) ys)
@@ -131,7 +160,7 @@ lanes-group-loop-t-preserved generics known =
     let safe = known.requires.finite in
     let size = products-safe width x (take width (drop j b))
         (moderate-at a (base + t) x safe.0 hx)
-        (take-safe width (drop j b) (drop-safe j b safe.1)) in
+        (take-safe specs.bound width (drop j b) (drop-safe specs.bound j b safe.1)) in
     let exact = restore (limit 1) known.mul-p.result products
         (rw (known.splat-x.ensures.value, known.from_array-y.ensures.value, known.copy_chunk_at.ensures.value)
           at known.mul-p.ensures.value) size in
@@ -154,3 +183,77 @@ lanes-group-loop-t-preserved generics known =
     (omega only (known.t.is, known.loop-t-test.is),
      rw (next, calculated, known.loop-t.invariant.1) (sym (rw offset at step)),
      rw (next, calculated) small)
+
+-- For two short output rows the right-hand vector is shared, but advancing
+-- either accumulator is just one ordinary left-to-right prefix extension.
+pair-step : (k t width base : ℕ) (a b : List Float) (x : Float)
+    (prior products sums : List Float)
+    → get_elem? a (base + t) ≡ some x
+    → specs.all_moderate a × specs.all_moderate b
+    → t < k → k ≤ 64 → length b ≡ k * width
+    → floats products ≡ zip_with (mul binary64) (replicate width x) (take width (drop (t * width) b))
+    → floats sums ≡ zip_with (add binary64) prior products
+    → prior ≡ specs.one_row t width width (specs.skip base a) b
+    → specs.bounded (limit t) prior
+    → (sums ≡ specs.one_row (suc t) width width (specs.skip base a) b)
+        × specs.bounded (limit (suc t)) sums
+pair-step k t width base a b x prior products sums hx safe active short count times plus equal bound =
+    let chunk = take width (drop (t * width) b) in
+    let p = zip_with (mul binary64) (replicate width x) chunk in
+    let size = products-safe width x chunk
+        (moderate-at a (base + t) x safe.0 hx)
+        (take-safe specs.bound width (drop (t * width) b)
+            (drop-safe specs.bound (t * width) b safe.1)) in
+    let exact = restore (limit 1) products p times size in
+    let small = advance t prior p (omega only (active, short)) bound size in
+    let calculated = restore (limit (suc t)) sums (zip_with (add binary64) prior p)
+        (rw exact at plus) small in
+    let ib : suc t ≤ k = omega only active in
+    let below = mul-le-mul_right width ib in
+    let step = row-step width t width (specs.skip base a) b x
+        (lookup-skip base t a ∙ hx) (omega only (below, count, suc-mul t width)) in
+    (rw (calculated, equal) (sym step), rw calculated small)
+
+pub lanes-pair-loop-t-init {𝓁} : lanes-pair-loop-t-init-goal {𝓁}
+lanes-pair-loop-t-init generics known =
+    let width = generics.WIDTH in
+    let base = known.args.base in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    (omega, rw known.splat-first.ensures.value (zeros width width (specs.skip base a) b),
+     rw known.splat-second.ensures.value (zeros width width (specs.skip (base + known.args.k) a) b),
+     rw known.splat-first.ensures.value (zeros-small width),
+     rw known.splat-second.ensures.value (zeros-small width))
+
+pub lanes-pair-loop-t-preserved {𝓁} : lanes-pair-loop-t-preserved-goal {𝓁}
+lanes-pair-loop-t-preserved generics known =
+    let width = generics.WIDTH in
+    let k = known.args.k in
+    let base = known.args.base in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let t = known.loop-t.t in
+    let inv = known.loop-t.invariant in
+    let first = pair-step k t width base a b known.element-a.value known.loop-t.first
+         known.mul-p.result known.add-first.result known.element-a.is known.requires.finite
+         known.loop-t-test.is known.requires.bounds.0 known.requires.shape.1
+         (rw (known.splat-x.ensures.value, known.from_array-y.ensures.value, known.copy_chunk_at.ensures.value)
+              at known.mul-p.ensures.value)
+         known.add-first.ensures.value inv.1 inv.3 in
+    let second = pair-step k t width (base + k) a b known.element-a-2.value known.loop-t.second
+         known.mul-q.result known.add-second.result known.element-a-2.is known.requires.finite
+         known.loop-t-test.is known.requires.bounds.0 known.requires.shape.1
+         (rw (known.splat-z.ensures.value, known.from_array-y.ensures.value, known.copy_chunk_at.ensures.value)
+              at known.mul-q.ensures.value)
+         known.add-second.ensures.value inv.2 inv.4 in
+    let next : known.t.result ≡ suc t = omega only known.t.is in
+    (omega only (known.t.is, known.loop-t-test.is),
+     rw next first.0, rw next second.0, rw next first.1, rw next second.1)
+
+pub lanes-pair-returns-clause-magnitude {𝓁} : lanes-pair-returns-clause-magnitude-goal {𝓁}
+lanes-pair-returns-clause-magnitude generics known =
+    let t = known.loop-t.t in
+    let short : t ≤ 64 = omega only (known.loop-t.invariant.0, known.requires.bounds) in
+    rw (known.to_array.ensures.value, known.to_array-2.ensures.value)
+        (finish t known.loop-t.first short known.loop-t.invariant.3,
+         finish t known.loop-t.second short known.loop-t.invariant.4)

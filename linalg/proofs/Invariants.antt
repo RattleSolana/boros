@@ -7,7 +7,7 @@ from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from native.List use length, take
 from std.List use ◌++◌
 from std.Path use ◌≡◌
-from Rattle.linalg.crate.given use bounded-given, checked_matrix-given, dot-given, product-given, lanes-group-given
+from Rattle.linalg.crate.given use bounded-given, checked_matrix-given, dot-given, product-given, lanes-group-given, lanes-pair-given
 from RattleIeee.Float use fin
 from RattleIntegers.Integer use pos
 from std.Bool use false
@@ -63,6 +63,9 @@ layout-broadcast_rows = record {
 
 abbrev pub bounded {𝓁} : bounded-given {𝓁, _}
 bounded = record {
+  loop-xs = λ now. (now.base ≤ length now.xs.now)
+      × specs.bounded now.limit (take now.base now.xs.now);
+  loop-xs-measure = λ now. length now.xs - now.base;
   loop-i = λ now. (now.i ≤ length now.xs.now)
       × specs.bounded now.limit (take now.i now.xs.now);
   loop-i-measure = λ now. length now.xs - now.i;
@@ -81,6 +84,18 @@ lanes-group generics = record {
       × (now.acc ≡ specs.one_row now.t now.n generics.WIDTH
           (specs.skip now.base now.a.now) (specs.skip now.col now.b.now))
       × specs.bounded (fin false now.t (pos 1000)) now.acc;
+  loop-t-measure = λ now. now.k - now.t;
+}
+
+abbrev pub lanes-pair {𝓁} : (generics : _) → lanes-pair-given {𝓁, _} generics
+lanes-pair generics = record {
+  loop-t = λ now. (now.t ≤ now.k)
+      × (now.first ≡ specs.one_row now.t generics.WIDTH generics.WIDTH
+          (specs.skip now.base now.a.now) now.b.now)
+      × (now.second ≡ specs.one_row now.t generics.WIDTH generics.WIDTH
+          (specs.skip (now.base + now.k) now.a.now) now.b.now)
+      × specs.bounded (fin false now.t (pos 1000)) now.first
+      × specs.bounded (fin false now.t (pos 1000)) now.second;
   loop-t-measure = λ now. now.k - now.t;
 }
 

@@ -329,6 +329,9 @@ def main():
     parser.add_argument(
         "path", nargs="?", type=Path, default=Path(__file__).resolve().with_name("results.json")
     )
+    parser.add_argument(
+        "--binaries", type=Path, help="also check the recorded native binaries in this directory"
+    )
     args = parser.parse_args()
     try:
         with args.path.open() as stream:
@@ -339,6 +342,17 @@ def main():
                 ),
             )
         audit(record)
+        if args.binaries:
+            for target, name in (
+                ("boros_optimized", "optimized"),
+                ("boros_baseline", "baseline"),
+                ("candle", "candle"),
+                ("native_c", "native_c"),
+            ):
+                require(
+                    sha(args.binaries / name) == record["builds"][target]["binary_sha256"],
+                    f"{name} does not match the recorded binary",
+                )
     except (
         OSError,
         ValueError,
@@ -353,9 +367,11 @@ def main():
     print(
         f"validated {args.path}: six targets, {record['samples']} samples, provenance, schedule, timings, and independent references"
     )
-    print(
-        "Executable hashes are recorded but binaries were not supplied; authenticity and proof status are not established."
-    )
+    if args.binaries:
+        print("All four native executables match their recorded digests.")
+    else:
+        print("Recorded executable digests were not compared with local binaries.")
+    print("This audit establishes neither host authenticity nor proof status.")
     return 0
 
 

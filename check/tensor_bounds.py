@@ -12,6 +12,30 @@ from toolchain import build
 ROOT = Path(__file__).resolve().parent.parent
 BOUND = "3.273390607896142e150"  # exactly 2^500 as binary64
 CASES = {
+    # A single nonzero or nonfinite value visits every vector lane and scalar tail.
+    # Empty slices succeed even for limits which would reject every element.
+    "simd_bounds": (
+        f"""
+let bound: f64 = {BOUND};
+let next = f64::from_bits(0x5f30000000000001); // next binary64 above 2^500
+let tiny = f64::from_bits(1);
+for n in [0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 13, 16, 17, 31, 32, 63, 64, 65] {{
+    let mut v = vec![-0.0; n];
+    for limit in [-1.0, -0.0, tiny, 1.0, bound, f64::INFINITY, f64::NAN] {{
+        assert!(linalg::bounded(&v, limit) == (n == 0 || 0.0 <= limit));
+        for i in 0..n {{
+            for x in [-0.0, tiny, -tiny, 1.0, -1.0, bound, -bound, next, -next,
+                      f64::INFINITY, -f64::INFINITY, f64::NAN, f64::from_bits(0x7ff0000000000001)] {{
+                v[i] = x;
+                assert!(linalg::bounded(&v, limit) == (x.abs() <= limit));
+            }}
+            v[i] = -0.0;
+        }}
+    }}
+}}
+""",
+        True,
+    ),
     "boundary": (f"let a = Tensor::cpu(&[{BOUND}, -{BOUND}], 1, 2); let _b = a.relu();", True),
     "nan": ("let a = Tensor::cpu(&[f64::NAN], 1, 1); let _b = a.relu();", False),
     "infinity": ("let a = Tensor::cpu(&[f64::INFINITY], 1, 1); let _b = a.relu();", False),
@@ -97,7 +121,7 @@ def rattle_arg():
     return parser.parse_args().rattle_repo
 
 
-def run_cases(repo, cases=CASES, helpers=WRITTEN_HELPERS):
+def run_cases(repo, cases=CASES, helpers=WRITTEN_HELPERS, mode="baseline"):
     with tempfile.TemporaryDirectory(prefix="boros-tensor-bounds-") as temp:
         temp = Path(temp)
         source = temp / "main.rt"
@@ -110,7 +134,7 @@ def run_cases(repo, cases=CASES, helpers=WRITTEN_HELPERS):
             + '_ => panic!("unknown test"),\n}\nprintln!("completed");\n}\n'
         )
         binary = temp / "cases"
-        build(repo, binary, "bounds_test", source)
+        build(repo, binary, "bounds_test", source, mode=mode)
         for name, (_, accepted) in cases.items():
             result = subprocess.run([str(binary), name], capture_output=True, text=True)
             if accepted:
@@ -130,7 +154,9 @@ def run_cases(repo, cases=CASES, helpers=WRITTEN_HELPERS):
 
 
 def main():
-    run_cases(rattle_arg())
+    repo = rattle_arg()
+    run_cases(repo)
+    run_cases(repo, {"optimized_simd_bounds": CASES["simd_bounds"]}, helpers="", mode="optimized")
 
 
 if __name__ == "__main__":

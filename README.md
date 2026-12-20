@@ -158,9 +158,9 @@ The [`boros` API](boros/src/lib.rt) and [`backward` functions](backward/src/lib.
 
 ## How fast is it?
 
-On a single CPU thread, Boros took **24.80 µs** for the small 20-step Linear fit below. PyTorch led the 64 × 64 matrix product at **9.78 µs**. These workloads include different amounts of framework and language overhead.
+In an optimized build with proofs disabled, Boros took **15.13 µs** for the small 20-step Linear fit below on one CPU thread. PyTorch led the 64 × 64 matrix product at **9.78 µs**. These workloads include different amounts of framework and language overhead.
 
-![Median times in microseconds for Boros, Candle, NumPy and PyTorch respectively. The fit took 24.80, 65.80, 154.60 and 305.98. Matrix multiplication took 17.88, 10.09, 11.85 and 9.78.](assets/comparison.png)
+![Median times in microseconds for Boros, Candle, NumPy and PyTorch respectively. The fit took 15.13, 65.97, 153.83 and 307.16. Matrix multiplication took 15.20, 10.07, 11.86 and 9.78.](assets/comparison.png)
 
 These are small CPU workloads with explicit gradients and single-threaded binary64 arithmetic. The [benchmark report](benchmark/README.md) also covers reverse-mode differentiation, a C control, both Boros build modes and the [raw samples](benchmark/results.json). The results do not establish general framework parity.
 

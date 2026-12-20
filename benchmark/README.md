@@ -2,7 +2,7 @@
 
 These measurements cover small binary64 matrices on one x86 CPU thread. Both Boros binaries use **`--unproved`**. The proofs for the [verified executables](../docs/verification.md) do not cover these timings.
 
-For a 32-row Linear fit with explicit gradients, the optimized Boros call finished 20 updates in **24.80 µs**. The same workload took 65.80 µs in Candle. For a 64 × 64 product, the checked Boros API took 17.88 µs and PyTorch took 9.78 µs. The results depend on workload, compiler, hardware and how much work crosses a language boundary.
+For a 32-row Linear fit with explicit gradients, the optimized Boros call finished 20 updates in **15.13 µs**. The same workload took 65.97 µs in Candle. For a 64 × 64 product, the checked Boros API took 15.20 µs and PyTorch took 9.78 µs. The results depend on workload, compiler, hardware and how much work crosses a language boundary.
 
 [Raw measurements and provenance](results.json) · [Independent audit](validate.py) · [Boros code](src/main.rt) · [Candle code](candle/src/main.rs) · [Python code](compare.py) · [C control](native.c)
 
@@ -12,10 +12,10 @@ Each number is the median time in **microseconds per complete 20-step run** acro
 
 | Workload | Boros optimized | Candle | NumPy | PyTorch | Boros baseline |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Explicit gradients, 4 × 3 × 2 | 3.78 | 41.50 | 125.29 | 304.98 | 48.34 |
-| Explicit gradients, 32 × 16 × 8 | 24.80 | 65.80 | 154.60 | 305.98 | 4097.33 |
-| Reverse mode, 4 × 3 × 2 | 12.27 | 139.24 | — | 894.84 | 298.09 |
-| Reverse mode, 32 × 16 × 8 | 87.92 | 190.96 | — | 900.07 | 5449.52 |
+| Explicit gradients, 4 × 3 × 2 | 2.98 | 41.56 | 124.90 | 300.88 | 255.43 |
+| Explicit gradients, 32 × 16 × 8 | 15.13 | 65.97 | 153.83 | 307.16 | 4811.30 |
+| Reverse mode, 4 × 3 × 2 | 11.16 | 138.94 | — | 885.86 | 738.62 |
+| Reverse mode, 32 × 16 × 8 | 45.05 | 191.16 | — | 904.16 | 11590.83 |
 
 Each run initializes the same weights and bias and applies full-batch SGD to summed squared error at rate 0.001. Input and target creation happens before the timer. The small batch starts with nonzero parameters. The larger batch starts at zero. The independent reference gives these initial and final losses.
 
@@ -32,18 +32,20 @@ Median **microseconds per matrix multiplication**. Each row uses one implementat
 
 | Implementation | 13 × 17 × 11 | 32 × 32 × 32 | 64 × 64 × 64 |
 | --- | ---: | ---: | ---: |
-| Boros optimized, checked SIMD | 0.57 | 2.73 | 17.88 |
-| Boros optimized, checked scalar | 1.11 | 11.75 | 90.23 |
-| Candle | 0.54 | 1.53 | 10.09 |
-| NumPy | 1.06 | 2.55 | 11.85 |
-| PyTorch | 1.35 | 2.33 | 9.78 |
-| Boros optimized, SIMD kernel | 0.37 | 1.80 | 14.30 |
-| Boros optimized, scalar kernel | 0.91 | 10.84 | 86.68 |
-| Native C scalar control | 0.32 | 6.12 | 48.25 |
-| Boros baseline, checked SIMD | 46.36 | 406.12 | 3154.99 |
-| Boros baseline, checked scalar | 13.30 | 144.43 | 1028.48 |
-| Boros baseline, SIMD kernel | 44.06 | 402.15 | 3085.17 |
-| Boros baseline, scalar kernel | 10.73 | 131.27 | 975.69 |
+| Boros optimized, checked SIMD | 0.35 | 2.06 | 15.20 |
+| Boros optimized, checked scalar | 0.95 | 11.06 | 87.56 |
+| Candle | 0.53 | 1.54 | 10.07 |
+| NumPy | 1.06 | 2.55 | 11.86 |
+| PyTorch | 1.34 | 2.33 | 9.78 |
+| Boros optimized, SIMD kernel | 0.30 | 1.80 | 14.26 |
+| Boros optimized, scalar kernel | 0.90 | 10.78 | 86.50 |
+| Native C scalar control | 0.32 | 6.13 | 48.12 |
+| Boros baseline, checked SIMD | 102.23 | 532.25 | 3597.11 |
+| Boros baseline, checked scalar | 33.86 | 255.25 | 1468.70 |
+| Boros baseline, SIMD kernel | 77.76 | 405.83 | 3068.80 |
+| Boros baseline, scalar kernel | 11.21 | 131.10 | 972.76 |
+
+The SIMD path checks four magnitudes at once and reuses the right-hand row for two consecutive output rows at widths 4 and 8. A two-column tail handles narrow remainders. The [first CPU alpha](https://github.com/RattleSolana/boros/blob/15a870275a767373885b01a6b43b973205dbdfe9/benchmark/README.md) measured 24.80 µs for the larger explicit fit, 87.92 µs for reverse mode and 17.88 µs for the 64 × 64 checked product. The newer optimized measurements improved on all three. In baseline compiler mode, the same changes made some workloads slower, including both explicit fits.
 
 The baseline compiler mode is particularly slow for the grouped implementation. The optimized build uses `-O3`. The C reference uses a straightforward row-major loop with contraction disabled. It is a control for native code, without a tuned BLAS backend.
 
@@ -71,4 +73,6 @@ python3 -B benchmark/validate.py "$run/benchmark/results.json"
 
 The output directory must be new. The script builds both Boros modes and the locked Candle target sequentially, then checks and measures all six implementations. `CARGO_TARGET_DIR` can point at an existing cache. The harness records source and executable SHA-256 digests, tools, inputs, fitted parameters, workloads, individual timings and the execution order. To inspect the stored result using only Python 3.11 or later, run `python3 -B benchmark/validate.py`.
 
-The validator recomputes reference values, checks source hashes against this checkout and verifies the timing arithmetic. The JSON does not authenticate the original host or establish a theorem about any timed binary.
+The validator recomputes reference values, checks source hashes against this checkout and verifies the timing arithmetic. To check the measured executables as well, pass `--binaries DIR` with the original `optimized`, `baseline`, `candle` and `native_c` files. The harness normally discards the temporary C executable. Rebuild it with the recorded compiler and flags if you need a local digest comparison.
+
+For this run we reused the previous Candle executable after checking its source and binary digests, timed it again with all other targets, and verified all four native executable hashes. The JSON does not authenticate the original host or establish a theorem about any timed binary.

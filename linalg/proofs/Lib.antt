@@ -12,7 +12,9 @@ from Rattle.linalg.crate.proofs.Accumulation use accumulate, accumulated
 mod Bounds
 pub mod Lanes
 pub from Rattle.linalg.crate.proofs.Lanes use lanes-group-loop-t-init, lanes-group-loop-t-preserved,
-    lanes-group-returns-clause-magnitude
+    lanes-group-returns-clause-magnitude,
+    lanes-pair-loop-t-init, lanes-pair-loop-t-preserved, lanes-pair-returns-clause-magnitude, lanes-within_group-returns
+from Rattle.linalg.crate.proofs.Lanes use drop-safe, take-safe
 pub mod Layout
 pub from Rattle.linalg.crate.proofs.Layout use
     layout-full-loop-i-preserved, layout-transpose-loop-row-init,
@@ -29,10 +31,11 @@ pub from Rattle.linalg.crate.proofs.Pointwise use
     pointwise-sgd-not_nan_mul-lr, pointwise-sgd-not_nan_sub-values, pointwise-sgd-loop-i-preserved, pointwise-sgd-returns
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌
 from Rattle.linalg.crate.proofs.Steps use extend-dot, extend-many, extend-row, extend-col, extend-take, lookup-skip, length-rows
-from native.Nat use add_comm, le-suc_iff, mul-one, not-suc-le-zero
+from native.Nat use suc-mul, add_comm, le-suc_iff, mul-one, not-suc-le-zero
 from RattleIeee.Float use Float
 from Rattle.linalg.crate.needs use
-    bounded-loop-i-preserved-goal, bounded-returns-goal,
+    bounded-loop-xs-preserved-goal, bounded-loop-i-preserved-goal, bounded-returns-goal,
+    bounded-returns-then-not-within_group-goal,
     bounded-returns-then-not-abs-limit-goal,
     checked_matrix-loop-i-preserved-goal, checked_matrix-returns-clause-accepts-goal,
     linear-fit-returns-else-prepared_step-clause-accepts-goal,
@@ -40,7 +43,8 @@ from Rattle.linalg.crate.needs use
     dot-loop-i-preserved-goal, dot-not_nan_add-acc-goal, dot-not_nan_mul-acc-goal,
     dot-returns-clause-magnitude-goal,
     product-loop-col-init-goal, product-loop-col-preserved-goal, product-loop-col-preserved-2-goal,
-    product-loop-col-preserved-3-goal, product-loop-col-preserved-4-goal, product-loop-row-preserved-goal,
+    product-loop-col-preserved-3-goal, product-loop-col-preserved-4-goal, product-loop-col-preserved-5-goal,
+    product-loop-row-preserved-goal, product-loop-row-preserved-2-goal, product-loop-row-preserved-3-goal,
     product-loop-t-preserved-goal, product-not_nan_add-acc-goal, product-not_nan_mul-acc-goal,
     product-returns-clause-size-goal
 from RattleSep.Proofs.Ieee.Class use NotNan, finite_no_nan
@@ -67,21 +71,40 @@ bounded-returns-then-not-abs-limit known =
      λ ok. grind_qf only (known.abs.ensures.value, known.if-not-abs-limit.is,
         bounded-at known.args.limit known.args.xs.now known.loop-i.i _ ok known.element-xs.is))
 
+pub bounded-returns-then-not-within_group {𝓁} : bounded-returns-then-not-within_group-goal {𝓁}
+bounded-returns-then-not-within_group known =
+    let xs = known.args.xs.now in
+    let i = known.loop-xs.base in
+    let bound = known.args.limit in
+    (λ impossible. grind_qf only impossible,
+     λ ok. grind_qf only (known.if-not-within_group.is,
+        known.within_group.ensures.value.1 (take-safe bound 4 (lists.drop i xs) (drop-safe bound i xs ok))))
+
+pub bounded-loop-xs-preserved {𝓁} : bounded-loop-xs-preserved-goal {𝓁}
+bounded-loop-xs-preserved known =
+    let xs = known.args.xs.now in
+    let i = known.loop-xs.base in
+    let block = lists.take 4 (lists.drop i xs) in
+    let ok = known.within_group.ensures.value.0 known.if-not-within_group.is in
+    (omega only (known.base.is, known.len.ensures.value, known.loop-xs-test.is),
+     rw (known.base.is, lists.take-add)
+        (bounded-append known.args.limit (lists.take i xs) block known.loop-xs.invariant.1 ok))
+
 pub bounded-loop-i-preserved {𝓁} : bounded-loop-i-preserved-goal {𝓁}
 bounded-loop-i-preserved known =
     let xs = known.args.xs.now in
     let i = known.loop-i.i in
     let next : known.i.result ≡ suc i = omega only known.i.is in
-    let step = extend-take xs i _ (omega only (known.len.ensures.value, known.loop-i-test.is))
+    let step = extend-take xs i _ (omega only (known.len-2.ensures.value, known.loop-i-test.is))
           known.element-xs.is in
-    (omega only (known.i.is, known.len.ensures.value, known.loop-i-test.is),
+    (omega only (known.i.is, known.len-2.ensures.value, known.loop-i-test.is),
      rw (next, step) (bounded-snoc known.args.limit (lists.take i xs) known.element-xs.value known.loop-i.invariant.1
         (rw known.abs.ensures.value at known.if-not-abs-limit.is)))
 
 pub bounded-returns {𝓁} : bounded-returns-goal {𝓁}
 bounded-returns known =
     let done = lists.take_of_length-le known.args.xs.now {i = known.loop-i.i}
-        (omega only (known.len.ensures.value, known.loop-i-test.is)) in
+        (omega only (known.len-2.ensures.value, known.loop-i-test.is)) in
     (λ _. rw done at known.loop-i.invariant.1, λ _. refl)
 
 pub checked_matrix-loop-i-preserved {𝓁} : checked_matrix-loop-i-preserved-goal {𝓁}
@@ -168,7 +191,7 @@ product-loop-t-preserved known =
 
 pub product-loop-col-preserved {𝓁} : product-loop-col-preserved-goal {𝓁}
 product-loop-col-preserved known =
-    let pushed = equal_appends known.extend_from_slice.ensures.value in
+    let pushed = equal_appends known.extend_from_slice-then-col-n.ensures.value in
     let block = known.group-values in
     (omega only (known.if-col-n.is, known.col.is),
      rw (known.col.is, extend-many, pushed, known.loop-col.invariant.1,
@@ -178,7 +201,7 @@ product-loop-col-preserved known =
 
 pub product-loop-col-preserved-2 {𝓁} : product-loop-col-preserved-2-goal {𝓁}
 product-loop-col-preserved-2 known =
-    let pushed = equal_appends known.extend_from_slice-then-col-n.ensures.value in
+    let pushed = equal_appends known.extend_from_slice-then-col-n-2.ensures.value in
     let block = known.group-values-then-col-n in
     (omega only (known.if-col-n-then-lanes.is, known.col.is),
      rw (known.col.is, extend-many, pushed, known.loop-col.invariant.1,
@@ -188,7 +211,7 @@ product-loop-col-preserved-2 known =
 
 pub product-loop-col-preserved-3 {𝓁} : product-loop-col-preserved-3-goal {𝓁}
 product-loop-col-preserved-3 known =
-    let pushed = equal_appends known.extend_from_slice-then-col-n-2.ensures.value in
+    let pushed = equal_appends known.extend_from_slice-then-col-n-3.ensures.value in
     let block = known.group-values-then-col-n-2 in
     (omega only (known.if-col-n-then-lanes-2.is, known.col.is),
      rw (known.col.is, extend-many, pushed, known.loop-col.invariant.1,
@@ -198,6 +221,16 @@ product-loop-col-preserved-3 known =
 
 pub product-loop-col-preserved-4 {𝓁} : product-loop-col-preserved-4-goal {𝓁}
 product-loop-col-preserved-4 known =
+    let pushed = equal_appends known.extend_from_slice-then-col-n-4.ensures.value in
+    let block = known.group-values-then-col-n-3 in
+    (omega only (known.if-col-n-then-lanes-3.is, known.col.is),
+     rw (known.col.is, extend-many, pushed, known.loop-col.invariant.1,
+         block.ensures.value, append_assoc),
+     rw pushed (bounded-append specs.summed_bound known.loop-col.out block.result
+        known.loop-col.invariant.2 block.ensures.magnitude))
+
+pub product-loop-col-preserved-5 {𝓁} : product-loop-col-preserved-5-goal {𝓁}
+product-loop-col-preserved-5 known =
     let done : known.loop-t.t ≡ known.args.k =
         omega only (known.loop-t.invariant.0, known.loop-t-test.is) in
     let next : known.col.result ≡ suc known.loop-col.col = omega only known.col.is in
@@ -211,6 +244,38 @@ product-loop-col-preserved-4 known =
 
 pub product-loop-row-preserved {𝓁} : product-loop-row-preserved-goal {𝓁}
 product-loop-row-preserved known =
+    let first = equal_appends known.extend_from_slice.ensures.value in
+    let second = equal_appends known.extend_from_slice-then-row-m.ensures.value in
+    let block = known.pair-first in
+    let row = known.loop-row.row in
+    let next : known.row.result ≡ suc (suc row) = omega only known.row.is in
+    let width : known.args.n ≡ 4 = omega only known.if-n-eq4.is in
+    let ok = bounded-append specs.summed_bound known.loop-row.out block.result.0
+        known.loop-row.invariant.2 block.ensures.magnitude.0 in
+    (omega only (known.if-row-m.is, known.row.is),
+     rw (next, second, first, known.loop-row.invariant.1, block.ensures.first, block.ensures.second,
+         extend-row, extend-row, suc-mul row known.args.k, width),
+     rw (second, first) (bounded-append specs.summed_bound
+         (known.loop-row.out ++ block.result.0) block.result.1 ok block.ensures.magnitude.1))
+
+pub product-loop-row-preserved-2 {𝓁} : product-loop-row-preserved-2-goal {𝓁}
+product-loop-row-preserved-2 known =
+    let first = equal_appends known.extend_from_slice-then-row-m-2.ensures.value in
+    let second = equal_appends known.extend_from_slice-then-row-m-3.ensures.value in
+    let block = known.pair-first-then-row-m in
+    let row = known.loop-row.row in
+    let next : known.row.result ≡ suc (suc row) = omega only known.row.is in
+    let width : known.args.n ≡ 8 = omega only known.if-n-eq8.is in
+    let ok = bounded-append specs.summed_bound known.loop-row.out block.result.0
+        known.loop-row.invariant.2 block.ensures.magnitude.0 in
+    (omega only (known.if-row-m-then-n-eq8.is, known.row.is),
+     rw (next, second, first, known.loop-row.invariant.1, block.ensures.first, block.ensures.second,
+         extend-row, extend-row, suc-mul row known.args.k, width),
+     rw (second, first) (bounded-append specs.summed_bound
+         (known.loop-row.out ++ block.result.0) block.result.1 ok block.ensures.magnitude.1))
+
+pub product-loop-row-preserved-3 {𝓁} : product-loop-row-preserved-3-goal {𝓁}
+product-loop-row-preserved-3 known =
     let done : known.loop-col.col ≡ known.args.n =
         omega only (known.loop-col.invariant.0, known.loop-col-test.is) in
     let next : known.row.result ≡ suc known.loop-row.row = omega only known.row.is in

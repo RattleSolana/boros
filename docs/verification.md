@@ -18,7 +18,7 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 
 The specifications live in [boros/specs](../boros/specs/Lib.antt), [linalg/specs](../linalg/specs/Lib.antt) and [checkpoint/specs](../checkpoint/specs/Lib.antt). The [arithmetic proof](../linalg/proofs/Accumulation.antt) bounds the magnitude of the first *i* accumulated terms by *i* times the per-term limit. Those bounds are representable, so rounding preserves each inequality. A product is rounded before adding it to the accumulator. Fusing the operations or changing the reduction order could give different answers.
 
-[The SIMD proof](../linalg/proofs/Lanes.antt) treats adjacent columns as independent dot products. For each group of 16, 8 or 4 output entries, it proves the same ordered result and bound as the scalar loop. The remainder uses scalar columns. Linear training uses this path for predictions and for both gradient products.
+[The SIMD proof](../linalg/proofs/Lanes.antt) treats adjacent columns as independent dot products. For each group of 16, 8, 4 or 2 output entries, it proves the same ordered result and bound as the scalar loop. For widths of 4 or 8, two consecutive rows share a right-hand load and have separate accumulators. One trailing column uses the scalar loop. The numerical guards check groups of four values, then check up to three remaining values individually. Linear training uses this path for predictions and for both gradient products.
 
 | Quantity | Maximum absolute magnitude |
 | --- | --- |

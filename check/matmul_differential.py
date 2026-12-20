@@ -45,7 +45,7 @@ def cases():
     yield 1, 3, 1, [0.1, -0.3, 0.7], [0.2, 0.4, -0.9]
     yield 1, 2, 1, [2.0**500, -(2.0**500)], [2.0**500, 2.0**500]
     yield 1, 64, 1, [2.0**500] * 64, [2.0**500] * 64
-    # The same row crosses the 16, 8 and 4 column groups and the scalar tail.
+    # The same row crosses 16, 8, 4 and 2 column groups and the scalar tail.
     yield 1, 2, 31, [-1.0, 1.0 + 2.0**-27], [1.0] * 31 + [1.0 - 2.0**-27] * 31
     yield 1, 3, 31, [2.0**54, -(2.0**54), 1.0], [1.0] * 93
     yield 1, 1, 31, [1.0], [-0.0, 2.0**-1074, -(2.0**-1074)] * 10 + [2.0**-1074]
@@ -53,6 +53,14 @@ def cases():
     yield 5, 2, 13, [-1.0, 1.0 + 2.0**-27] * 5, [1.0] * 13 + [1.0 - 2.0**-27] * 13
     yield 4, 0, 8, [], []
     yield 4, 3, 8, [2.0**54, -(2.0**54), 1.0] * 4, [1.0] * 24
+    # Odd heights cross the paired-row path and a final independent row.
+    # Distinct rows detect a broadcast from the wrong row or an exchanged output.
+    h = 2.0**54
+    yield 3, 3, 4, [h, -h, 1.0, 1.0, h, -h, 4.0, 2.0, -1.0], [1.0, -1.0, 0.5, -0.0] * 3
+    yield 3, 2, 8, [-1.0, 1.0 + 2.0**-27, 3.0, -0.5, -0.0, 2.0**-1074], (
+        [1.0] * 8 + [1.0 - 2.0**-27] * 8
+    )
+    yield 5, 0, 4, [], []
     rng = random.Random(919)
     for m, k, n in [
         (2, 3, 4),

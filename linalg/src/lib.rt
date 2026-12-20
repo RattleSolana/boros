@@ -19,7 +19,13 @@ pub use pointwise::{add, mul, relu, sgd, sub, sum};
 pub fn bounded(xs: &[f64], limit: f64) -> bool
     ensures { result ≡ true ↔ specs.bounded limit xs.now }
 {
-    let mut i = 0;
+    // Check one AVX2 register at a time, leaving at most three scalar values.
+    let mut base = 0;
+    while xs.len() - base >= 4 {
+        if !lanes::within_group(xs, base, limit) { return false; }
+        base += 4;
+    }
+    let mut i = base;
     while i < xs.len() {
         if !(xs[i].abs() <= limit) {
             return false;
@@ -115,7 +121,7 @@ pub fn matmul_lanes(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Vec<f
     ensures size { length result ≡ m * n }
     ensures magnitude { specs.all_summed result }
 {
-    if n < 4 { return matmul(a, b, m, k, n); }
+    if n < 2 { return matmul(a, b, m, k, n); }
     product(a, b, m, k, n, true)
 }
 
@@ -132,6 +138,23 @@ fn product(a: &[f64], b: &[f64], m: usize, k: usize, n: usize, lanes: bool) -> V
     let mut out: Vec<f64> = Vec::with_capacity(m * n);
     let mut row = 0;
     while row < m {
+        // A short row uses just one or two AVX2 registers. Pair whole
+        // rows to reuse the right-hand load without interleaving outputs.
+        // An odd last row takes the ordinary single-row path below.
+        if lanes && n == 4 && row + 1 < m {
+            let (first, second) = lanes::pair::<4>(a, b, row * k, k);
+            out.extend_from_slice(&first);
+            out.extend_from_slice(&second);
+            row += 2;
+            continue;
+        }
+        if lanes && n == 8 && row + 1 < m {
+            let (first, second) = lanes::pair::<8>(a, b, row * k, k);
+            out.extend_from_slice(&first);
+            out.extend_from_slice(&second);
+            row += 2;
+            continue;
+        }
         let mut col = 0;
         while col < n {
             if lanes && col + 16 <= n {
@@ -150,6 +173,12 @@ fn product(a: &[f64], b: &[f64], m: usize, k: usize, n: usize, lanes: bool) -> V
                 let values = lanes::group::<4>(a, b, row * k, col, k, n);
                 out.extend_from_slice(&values);
                 col += 4;
+                continue;
+            }
+            if lanes && col + 2 <= n {
+                let values = lanes::group::<2>(a, b, row * k, col, k, n);
+                out.extend_from_slice(&values);
+                col += 2;
                 continue;
             }
             let mut acc = 0.0;

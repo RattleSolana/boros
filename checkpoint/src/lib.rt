@@ -86,3 +86,20 @@ pub fn decode_linear(bytes: &[u8]) -> Option<(usize, usize, Vec<f64>, Vec<f64>)>
     if !linalg::trainable(&w) || !linalg::trainable(&b) { return None; }
     Some((k, n, w, b))
 }
+
+/// Decode a complete little-endian binary64 array, without interpreting
+/// its shape. The tensor constructor checks the numerical domain.
+#[total]
+pub fn decode_values(bytes: &[u8], count: usize) -> Option<Vec<f64>>
+    ensures accepts {
+        count ≤ 4096 × (length bytes.now ≡ count * 8) →
+            result ≡ Some (specs.unpack count bytes.now)
+    }
+    ensures valid {
+        (xs : List specs.Float) → result ≡ Some xs →
+            count ≤ 4096 × (length bytes.now ≡ count * 8) × (xs ≡ specs.unpack count bytes.now)
+    }
+{
+    if count > 4096 || bytes.len() != count * 8 { return None; }
+    Some(read(bytes, count))
+}

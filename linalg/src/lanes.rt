@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! An adjacent group of independent scalar products. All lanes visit t in increasing order.
+//! SIMD bounds checks and matrix products. Each dot visits t in increasing order.
 
+use core::simd::cmp::SimdPartialOrd;
+use core::simd::num::SimdFloat;
 use core::simd::{LaneCount, Simd, SupportedLaneCount};
 use core::slice::copy_chunk_at;
 
@@ -28,4 +30,47 @@ where
         t += 1;
     }
     acc.to_array()
+}
+
+/// Ordered comparison rejects NaN exactly like the scalar guard.
+#[inline(always)]
+#[total]
+pub(super) fn within_group(xs: &[f64], i: usize, limit: f64) -> bool
+    requires { i + 4 ≤ length xs.now }
+    ensures { result ≡ true ↔ specs.bounded limit (take 4 (drop i xs.now)) }
+{
+    let row = Simd::<f64, 4>::from_array(copy_chunk_at(xs, i));
+    row.abs().simd_le(Simd::splat(limit)).all()
+}
+
+/// Two short rows share one right-hand load. Each accumulator still executes
+/// the same ordered operations as a single call to group.
+#[inline(always)]
+#[total]
+pub(super) fn pair<const WIDTH: usize>(
+    a: &[f64], b: &[f64], base: usize, k: usize,
+) -> ([f64; WIDTH], [f64; WIDTH])
+where
+    LaneCount<WIDTH>: SupportedLaneCount,
+    requires bounds { k ≤ 64 × WIDTH ≤ 64 }
+    requires shape { base + k + k ≤ length a.now × length b.now ≡ k * WIDTH }
+    requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
+    ensures first { result.0 ≡ specs.one_row k WIDTH WIDTH (specs.skip base a.now) b.now }
+    ensures second { result.1 ≡ specs.one_row k WIDTH WIDTH (specs.skip (base + k) a.now) b.now }
+    ensures magnitude { specs.all_summed result.0 × specs.all_summed result.1 }
+{
+    let mut first = Simd::<f64, WIDTH>::splat(0.0);
+    let mut second = Simd::<f64, WIDTH>::splat(0.0);
+    let mut t = 0;
+    while t < k {
+        let x = Simd::<f64, WIDTH>::splat(a[base + t]);
+        let z = Simd::<f64, WIDTH>::splat(a[base + k + t]);
+        let y = Simd::<f64, WIDTH>::from_array(copy_chunk_at(b, t * WIDTH));
+        let p = x * y;
+        let q = z * y;
+        first = first + p;
+        second = second + q;
+        t += 1;
+    }
+    (first.to_array(), second.to_array())
 }
