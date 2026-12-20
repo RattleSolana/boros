@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Classify one batch. With a reference per row, append the exact match count.
+//! Only use the output of a normal, successful exit.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use boros::Tensor;
+use core::slice::copy_chunk_at;
+use std::io;
+
+// Header, 64 references, a full 64 by 64 input and 64 maximal layers.
+const LIMIT: usize = 2163400;
+
+#[total]
+fn answer(predicted: Vec<u8>, expected: &[u8], n: usize) -> Option<Vec<u8>>
+    requires { length predicted ≤ 64 }
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Answer predicted expected.now n out
+    }
+{
+    if expected.is_empty() { return Some(predicted); }
+    if expected.len() != predicted.len() { return None; }
+    let Some(count) = classification::correct(&predicted, expected, n) else { return None; };
+    let mut out = predicted;
+    out.push(count);
+    Some(out)
+}
+
+#[total]
+fn predict(packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Predicted packet.now out
+    }
+{
+    if packet.len() < 8 { return None; }
+    let [a, b, c, d, depth, rows, inputs, refs] = copy_chunk_at(packet, 0);
+    if a != b'C' || b != b'L' || c != b'S' || d != b'1' { return None; }
+    if rows == 0 || rows > 64 || inputs == 0 || inputs > 64 || depth == 0 || depth > 64 { return None; }
+    let m = rows as usize;
+    let k = inputs as usize;
+    let q = refs as usize;
+    let rest = packet.split_at(8).1;
+    if rest.len() < q { return None; }
+    let (targets, body) = rest.split_at(q);
+    if body.len() < m * k * 8 { return None; }
+    let (features, model) = body.split_at(m * k * 8);
+    let Some(xs) = checkpoint::decode_values(features, m * k) else { return None; };
+    let Some(x) = Tensor::cpu(&xs, m, k) else { return None; };
+    let Some(layers) = sequential::from_bytes(model, depth as usize) else { return None; };
+    let Some(prediction) = sequential::forward(&layers, &x) else { return None; };
+    let values = prediction.values();
+    let n = prediction.cols();
+    if prediction.rows() != m || n < 2 || n > 64 || values.len() != m * n { return None; }
+    let labels = classification::labels(values, m, n);
+    answer(labels, targets, n)
+}
+
+fn receive() -> u8
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.Processing io.log }
+    ensures io { result ≡ 0 → specs.Completed io.new }
+{
+    let mut packet: Vec<u8> = Vec::new();
+    let mut block = [0; 4096];
+    loop {
+        let Ok(count) = io::read(0, &mut block) else { return 2; };
+        if count == 0 {
+            let Some(out) = predict(&packet) else { return 1; };
+            let Ok(()) = io::write_all(1, &out) else { return 2; };
+            return 0;
+        }
+        if packet.len() + count > LIMIT { return 1; }
+        packet.extend_from_slice(block.split_at(count).0);
+    }
+}
+
+fn main() -> u8
+    always io { specs.Own specs.Processing io.log }
+    ensures io { result ≡ 0 → specs.Completed (specs.all_calls io.log) }
+{
+    receive()
+}

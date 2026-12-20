@@ -1,0 +1,30 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌, ◌+◌, ◌-◌, ◌<◌
+from Rattle.classification.crate.given use winner-given, labels-given, correct-given
+from Rattle.classification.specs use first, choices, InRange, hits
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub winner {𝓁} : winner-given {𝓁, _}
+winner = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.best < now.n)
+      × (now.best ≡ first now.xs.now now.base now.i);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub labels {𝓁} : labels-given {𝓁, _}
+labels = record {
+  loop-i = λ now. (now.i ≤ now.m) × (length now.out ≡ now.i)
+      × (now.out ≡ choices now.xs.now now.n now.i) × InRange now.out now.n now.i;
+  loop-i-measure = λ now. now.m - now.i;
+}
+
+abbrev pub correct {𝓁} : correct-given {𝓁, _}
+correct = record {
+  loop-i = λ now. (now.i ≤ length now.expected.now) × (now.score ≤ now.i)
+      × (now.score ≡ hits now.predicted.now now.expected.now now.i)
+      × InRange now.expected.now now.n now.i;
+  loop-i-measure = λ now. length now.expected - now.i;
+}

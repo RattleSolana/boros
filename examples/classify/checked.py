@@ -7,6 +7,7 @@ import struct
 from tempfile import TemporaryDirectory
 
 from boros import Sequential, load
+from boros.classification import assess, classify
 from boros.data import csv_training
 from boros_run.records import decode_record, digest, encode, require, unique_write
 from .demo import dataset
@@ -42,7 +43,8 @@ def inspect_edit(model, edited, training, test):
                 struct.iter_unpack("<Q", score_bytes(after)), strict=True)
     changed = [i % 10 for i, (a, b) in enumerate(pairs) if a != b]
     require(changed == [9] * 1644, "unexpected changed scores")
-    require(model.predict(test[0]) == edited.predict(test[0]), "a prediction changed")
+    labels = classify(model, test[0])
+    require(labels == classify(edited, test[0]) == model.predict(test[0]), "a prediction changed")
     print(f"{len(changed):,} of {len(scores)*10:,} scores changed. No predicted labels changed.")
     try:
         edited.verify(*training)
@@ -85,6 +87,8 @@ def run(work, files):
     print(f"Replayed {model.updates:,} updates. All {len(model.parameters):,} parameter bytes "
           "match uninterrupted training.")
     metrics = model.evaluate(*test)
+    checked = assess(model, *test)
+    require(all(metrics[key] == val for key, val in checked.items()), "label count mismatch")
     require((metrics["correct"], metrics["rows"]) == (1732, 1797), "unexpected accuracy")
     print(f"Held out  {metrics['correct']:,}/{metrics['rows']:,} ({metrics['accuracy']:.2%})")
     edited = edited_copy(path, work / "deliberately-wrong.bnet")

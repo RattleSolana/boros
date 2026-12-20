@@ -1,0 +1,34 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌<◌
+from Rattle.linalg.specs use Float, zero_f
+from RattleIeee.Compare use lt
+from native.Bool use eqb
+from native.List use get_or
+from std.Bool use cond
+from std.List use List, [], ◌∷◌, ◌++◌
+
+abbrev pub Count : Type 0
+Count = ℕ
+
+-- Each comparison reads the same row. A tie keeps the older column.
+mod _ (xs : List Float) (base : ℕ) where
+  abbrev pub first : ℕ → ℕ
+  first zero = 0
+  first (suc i) =
+      let best = first i in
+      cond (lt (get_or xs (base + best) zero_f) (get_or xs (base + i) zero_f)) i best
+
+mod _ (xs : List Float) (width : ℕ) where
+  abbrev pub choices : ℕ → List ℕ
+  choices zero = []
+  choices (suc i) = choices i ++ [ first xs (i * width) width ]
+
+mod _ (labels : List ℕ) (width : ℕ) where
+  abbrev pub InRange : ℕ → Type 0
+  InRange zero = Unit
+  InRange (suc i) = InRange i × (get_or labels i 0 < width)
+
+mod _ (predicted expected : List ℕ) where
+  abbrev pub hits : ℕ → ℕ
+  hits zero = 0
+  hits (suc i) = hits i + cond (eqb (get_or predicted i 0) (get_or expected i 0)) 1 0

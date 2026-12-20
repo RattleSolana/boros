@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARIES = ["linalg", "checkpoint", "boros", "backward", "parallel", "sequential", "momentum",
              "examples/sequential_fit/net_packet", "examples/indexed_fit/indexed_packet",
-             "examples/permutation/epoch_order"]
+             "examples/permutation/epoch_order", "classification"]
 PROGRAMS = [
     "examples/products",
     "examples/regression",
@@ -26,6 +26,7 @@ PROGRAMS = [
     "examples/linear_fit",
     "examples/indexed_fit",
     "examples/permutation",
+    "examples/classify_net",
     "examples/sequential_fit",
     "examples/sequential_fit/verify_net",
     "examples/sequential_fit/train_net",
@@ -36,6 +37,34 @@ PROGRAMS = [
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
+    (
+        "classification/src/lib.rt",
+        "if xs[base + best] < xs[base + i]",
+        "if xs[base + best] <= xs[base + i]",
+        "grind_qf only known.if-xs-xs.branch",
+        "choosing a later class on a tie",
+    ),
+    (
+        "classification/src/lib.rt",
+        "if predicted[i] == expected[i]",
+        "if predicted[i] != expected[i]",
+        "grind_qf only known.if-predicted-expected.branch",
+        "counting errors as successes",
+    ),
+    (
+        "examples/classify_net/src/main.rt",
+        "out.push(count);",
+        "out.push(0);",
+        "goal returns-clause-sound",
+        "emitting zero instead of the number correct",
+    ),
+    (
+        "examples/classify_net/src/main.rt",
+        "io::write_all(1, &out)",
+        "io::write_all(2, &out)",
+        "expected type `WritesOn 1",
+        "sending predicted labels to the wrong stream",
+    ),
     (
         "examples/permutation/epoch_order/src/lib.rt",
         "let ids = shuffle(rows, seed + i);",
@@ -236,6 +265,11 @@ CONTROLS = [
 
 
 def sample(program):
+    if program == "examples/classify_net":
+        # Two classes, three rows. The zero row ties and must choose column zero.
+        header = struct.pack("<4s4B", b"CLS1", 1, 3, 1, 3)
+        layer = b"BOROSLN1\x01\x02" + struct.pack("<4d", 1.0, -1.0, 0.0, 0.0)
+        return header + bytes([0, 1, 1]) + struct.pack("<3d", 2.0, -2.0, 0.0) + layer
     if program == "examples/permutation":
         return struct.pack("<4sHHI", b"PRM1", 5, 2, 1709)
     if program == "examples/indexed_fit":
@@ -273,6 +307,8 @@ def sample(program):
 
 
 def output(program):
+    if program == "examples/classify_net":
+        return bytes([0, 1, 0, 2])
     if program == "examples/permutation":
         return struct.pack("<10H", 1, 0, 2, 3, 4, 2, 4, 3, 1, 0)
     if program == "examples/linear_fit":
@@ -330,7 +366,7 @@ def check(rattle, work, artifacts):
                 raise RuntimeError(f"Unexpected output from {target}")
             hashes[target] = digest(path)
             if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net",
-                          "momentum_fit", "linear_fit", "indexed_fit", "permutation"):
+                          "momentum_fit", "linear_fit", "indexed_fit", "permutation", "classify_net"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
                     raise RuntimeError(f"Review the new verdict before updating the {target} pin")

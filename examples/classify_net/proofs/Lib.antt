@@ -1,0 +1,152 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Every successful read appends its exact prefix to the input specified by
+-- the Linux model. A zero status also requires a final successful EOF read.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ
+from Rattle.classify_net.crate.needs use predict-returns-clause-sound-goal
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.Lemmas.Io use
+    all_and_one_more, append_nothing, count_is, is_a_read, read_adds_input, read_adds_no_output,
+    append_assoc, take-drop, write_adds_no_input, write_adds_output
+from Rattle.std.specs.System.Io use
+    Exchange, Reads, StartsWith, bytes_in, decode, is_transfer, WritesOn, bytes_out, count_of,
+    no_write_yet, one_more_write
+from Rattle.std.types use io-Errno
+from Rattle.classify_net.crate.needs use main-returns-goal, receive-read-count-always-goal,
+    receive-loop-block-preserved-goal, receive-write_all-always-goal, receive-returns-then-count-eq0-goal
+from Rattle.classify_net.specs use Reading, Ended, Completed
+from Rattle.classify_net.specs use Predicted, Bytes
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Options use all
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use length, length-append, length-take, take
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+reading : {old new : List Exchange} {size : ℕ}
+    → Reading old → Reads 0 size old new → Reading new
+reading {old} earlier event =
+    (ap (all (is_transfer "read" 0)) (sym event.is_next)
+    ∙ all_and_one_more (is_transfer "read" 0) old event.call (is_a_read event)
+    ∙ earlier.0,
+     read_adds_no_output event 1 ∙ append_nothing _ ∙ earlier.1)
+
+abbrev as_error : ℕ → Result ℕ io-Errno
+as_error n = Err (record { field-0 = n })
+
+count_of_ok : (answer : ℤ) (count : ℕ) → decode Ok as_error answer ≡ Ok count → answer ≡ pos count
+count_of_ok (pos n) count ok = let same : n ≡ count = cc only ok in ap pos same
+count_of_ok (negsuc n) _ ok = absurd (cc only ok)
+
+input : {old new : List Exchange} {size : ℕ} (buffer : List ℕ) (count : ℕ)
+    → (event : Reads 0 size old new) → StartsWith buffer event.call → event.call.result ≡ pos count
+    → bytes_in 0 new ≡ bytes_in 0 old ++ take count buffer
+input {old} buffer count event starts answered =
+    read_adds_input event ∙ ap (bytes_in 0 old ++◌)
+        (sym starts ∙ ap (λ i. take i buffer) (count_is event.call count answered))
+
+pub receive-read-count-always {𝓁} : receive-read-count-always-goal {𝓁}
+receive-read-count-always known = own_steps λ _ event. inl (reading known.loop-block.invariant.0 event)
+
+pub receive-loop-block-preserved {𝓁} : receive-loop-block-preserved-goal {𝓁}
+receive-loop-block-preserved known =
+    let old = known.loop-block in
+    let n = known.in-Ok.field-0 in
+    let event = known.read-count.ensures.io.0 in
+    let answered = count_of_ok event.call.result n
+          (sym known.read-count.ensures.io.2 ∙ known.in-Ok.is) in
+    let grew = equal_appends known.extend_from_slice.ensures.value in
+    let prefix = known.split_at.ensures.front in
+    let same = input known.borrow-read.new n event known.read-count.ensures.io.1 answered in
+    let full = known.read-count.ensures.plain.same_length ∙ old.invariant.3 in
+    (reading old.invariant.0 event,
+     rw (grew, prefix, same, old.invariant.1),
+     rw (grew, prefix, length-append)
+         (omega only (known.len.ensures.value, known.if-len-gt2163400.is,
+                      length-take n known.borrow-read.new)),
+     full)
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known _ ends = rw (only_own ends) known.receive.ensures
+
+-- No output precedes EOF. The offered slice contains precisely the bytes
+-- predicted by the decoded network from the captured input.
+ready : {old new : List Exchange} {size : ℕ} {packet raw out offered : Bytes}
+    → Reading old → packet ≡ bytes_in 0 old
+    → (event : Reads 0 size old new) → (buffer : Bytes) → StartsWith buffer event.call
+    → event.call.result ≡ pos 0
+    → raw ≡ packet → offered ≡ out → Predicted raw out
+    → Ended new × Predicted (bytes_in 0 new) offered
+ready {old} {out = out} earlier stored event buffer starts answered supplied offered valid =
+    let same = input buffer 0 event starts answered ∙ append_nothing (bytes_in 0 old) in
+    let predicted = subst (λ r. Predicted r out) (supplied ∙ stored ∙ sym same) valid in
+    ((reading earlier event, (old, event.call, event.is_next, is_a_read event, answered)),
+     subst (Predicted _) (sym offered) predicted)
+
+pub receive-write_all-always {𝓁} : receive-write_all-always-goal {𝓁}
+receive-write_all-always known =
+    let old = known.loop-block in
+    let event = known.read-count.ensures.io.0 in
+    let answered = count_of_ok event.call.result 0
+          (sym known.read-count.ensures.io.2 ∙ known.in-Ok.is ∙ ap Ok known.if-count-eq0.is) in
+    let offered = ready old.invariant.0 old.invariant.1 event known.borrow-read.new
+        known.read-count.ensures.io.1 answered known.deref.ensures.value
+        known.deref-then-count-eq0.ensures.value
+        (known.predict-out.ensures.sound _ known.in-Some.is) in
+    own_steps λ _ progress. inr (known.read-count.io, known.deref-then-count-eq0.result.now,
+        progress.0, offered.0, offered.1, progress.1)
+
+-- Each short write transfers a prefix of the pending bytes. The suffix
+-- remains available for the next call, and the input trace stays fixed.
+progress : {out : Bytes} {before after : List Exchange} {left : Bytes}
+    → WritesOn 1 out before after left
+    → (bytes_in 0 after ≡ bytes_in 0 before)
+    × (bytes_out 1 after ++ left ≡ bytes_out 1 before ++ out)
+progress no_write_yet = (refl, refl)
+progress (one_more_write middle after left earlier event) =
+    let prev = progress earlier in
+    (write_adds_no_input event 0 ∙ append_nothing _ ∙ prev.0,
+     rw (write_adds_output event, append_assoc, take-drop (count_of event.call) left) prev.1)
+
+finish : {before after : List Exchange} {out : Bytes}
+    → Ended before × Predicted (bytes_in 0 before) out
+    → WritesOn 1 out before after [] → Completed after
+finish {before} {after} {out} offered writes =
+    let done = progress writes in
+    let same = sym (append_nothing (bytes_out 1 after)) ∙ done.1
+        ∙ ap (◌++ out) offered.0.0.1 in
+    (rw (done.0, same) offered.1,
+     (before, offered.0, subst (λ bytes. WritesOn 1 bytes before after []) (sym same) writes))
+
+pub receive-returns-then-count-eq0 {𝓁} : receive-returns-then-count-eq0-goal {𝓁}
+receive-returns-then-count-eq0 known =
+    let old = known.loop-block in
+    let event = known.read-count.ensures.io.0 in
+    let answered = count_of_ok event.call.result 0
+          (sym known.read-count.ensures.io.2 ∙ known.in-Ok.is ∙ ap Ok known.if-count-eq0.is) in
+    let offered = ready old.invariant.0 old.invariant.1 event known.borrow-read.new
+        known.read-count.ensures.io.1 answered known.deref.ensures.value
+        known.deref-then-count-eq0.ensures.value
+        (known.predict-out.ensures.sound _ known.in-Some.is) in
+    record { plain = tt; io = λ _. finish offered (rw known.in-Ok-write_all.is at known.write_all.ensures.io) }
+
+pub predict-returns-clause-sound {𝓁} : predict-returns-clause-sound-goal {𝓁}
+predict-returns-clause-sound known out emitted =
+    let values = known.decode_values-xs.ensures.valid _ known.in-Some.is in
+    let valid = known.cpu-x.ensures.valid _ known.in-Some-cpu.is in
+    let input = known.cpu-x.ensures.accepts valid in
+    let model = known.from_bytes-layers.ensures.valid _ known.in-Some-from_bytes.is in
+    let admissible = known.forward-prediction.ensures.valid _ known.in-Some-forward.is in
+    let matrix = known.forward-prediction.ensures.accepts admissible in
+    let labels = known.labels-labels.ensures.value in
+    let answer = known.answer.ensures.sound _ emitted in
+    (known.element-value-5.value, known.m.result, known.k.result, known.q.result,
+     grind_qf, grind_qf, grind_qf, grind_qf, grind_qf,
+     (grind_qf, grind_qf, grind_qf,
+       (known.in-Some-from_bytes.field-0, grind_qf, grind_qf,
+         (grind_qf, grind_qf, grind_qf, grind_qf, grind_qf, grind_qf))))

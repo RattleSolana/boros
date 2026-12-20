@@ -5,8 +5,8 @@ case $# in
     1|2) ;;
     *) echo "usage: $0 RATTLE_ROOT [NEW_ARTIFACT_DIRECTORY]" >&2; exit 2 ;;
 esac
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
-rattle=$(CDPATH= cd -- "$1" && pwd -P)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+rattle=$(CDPATH='' cd -- "$1" && pwd -P)
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONOPTIMIZE=0
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
@@ -16,7 +16,7 @@ ulimit -c 0
 sh "$root/scripts/check-rattle.sh" "$rattle"
 if [ "$#" -eq 2 ]; then
     mkdir -- "$2"
-    out=$(CDPATH= cd -- "$2" && pwd -P)
+    out=$(CDPATH='' cd -- "$2" && pwd -P)
 else
     out=$(mktemp -d "${TMPDIR:-/tmp}/boros-check.XXXXXXXX")
     trap 'rm -rf -- "$out"' EXIT
@@ -33,6 +33,7 @@ python3 check/linear_fit.py "$out/verified/linear_fit" "$out/verified/verify"
 python3 check/sequential.py "$rattle" --replay "$out/verified/verify_net" \
     --train "$out/verified/train_net"
 python3 check/predict_net.py "$out/verified/predict_net"
+python3 -B check/classify_net.py "$out/verified/classify_net"
 python3 check/diff_net.py "$out/verified/diff_net"
 python3 -B examples/indexed_fit/check.py --binary "$out/verified/indexed_fit" \
     --fit1 "$out/verified/train_net" --limit

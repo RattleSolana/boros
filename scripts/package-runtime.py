@@ -14,6 +14,7 @@ TARGETS = {
     "verify_net": "examples/sequential_fit/verify_net",
     "predict_net": "examples/sequential_fit/predict_net",
     "diff_net": "examples/sequential_fit/diff_net",
+    "classify_net": "examples/classify_net",
     "indexed_fit": "examples/indexed_fit",
     "permutation": "examples/permutation",
     "linear_fit": "examples/linear_fit",
@@ -22,6 +23,7 @@ TARGETS = {
 FILES = (
     "LICENSE", "NOTICE", "RATTLE_COMPILER.sha256", "RATTLE_REVISION",
     "boros/__init__.py", "boros/__main__.py", "boros/data.py", "boros/network.py", "boros/runtime.py",
+    "boros/classification.py",
     "boros_run/__init__.py", "boros_run/__main__.py", "boros_run/requirements.txt",
     "boros_run/records.py", "boros_run/signing.py", "boros_run/protocol.py", "boros_run/execution.py",
     "verify/__init__.py", "verify/packet.py", "verify/differences.py",
@@ -32,7 +34,7 @@ FILES = (
 )
 LAUNCH = """#!/bin/sh
 set -eu
-root=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd -P)
+root=$(CDPATH='' cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd -P)
 exec python3 -I -B "$root/entry.py" {module} "$@"
 """
 ENTRY = """# SPDX-License-Identifier: Apache-2.0

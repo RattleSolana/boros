@@ -178,7 +178,7 @@ sh scripts/build-runtime.sh "$RATTLE" "$run/cpu"
 
 Open `digits.html` in the new directory to draw a digit, inspect hidden units and browse all 65 mistakes offline. `evidence.json` records the checks and file digests. Add `--handoff` to repeat the experiment with [three local signing workers](examples/handoff/README.md) after installing [cryptography](boros_run/requirements.txt). Use `--archive /path/to/optdigits.zip` for an offline run.
 
-The 64 → ReLU(64) → 10 classifier learned from 3,823 images and got **1,732 of 1,797 held-out digits right (96.38%)**. The command checks the [UCI Optdigits](https://doi.org/10.24432/C50P49) archive, trains for 40 epochs, resumes for 80 and replays **7,200 updates**. All 38,500 parameter bytes match uninterrupted training and the [experimental autodiff program](examples/classify/README.md). Rattle checks the training and inference programs. The host measures accuracy.
+The 64 → ReLU(64) → 10 classifier learned from 3,823 images and got **1,732 of 1,797 held-out digits right (96.38%)**. The command checks the [UCI Optdigits](https://doi.org/10.24432/C50P49) archive, trains for 40 epochs, resumes for 80 and replays **7,200 updates**. All 38,500 parameter bytes match uninterrupted training and the [experimental autodiff program](examples/classify/README.md). Rattle checks the training and inference programs. The [checked classifier](examples/classify_net/README.md) selects the winning label for each row and counts matches per batch. The host totals the counts and reports accuracy.
 
 UCI Optdigits by E. Alpaydin and C. Kaynak (1998), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
@@ -195,6 +195,7 @@ UCI Optdigits by E. Alpaydin and C. Kaynak (1998), [CC BY 4.0](https://creativec
 | Resume SGD with momentum | [Optimizer state](examples/momentum_fit/README.md) | Proof-enabled |
 | Train two output blocks concurrently | [Threads](examples/threads/README.md) | Proof-enabled |
 | Locate checkpoint differences | [Replay and difference mask](examples/sequential_fit/diff_net/README.md) | Proof-enabled mask, host annotations |
+| Select class labels and count matches | [CLS1 classifier](examples/classify_net/README.md) | Network output, first maximum and exact count per batch |
 | Predict with a saved network | [PRD1 predictor](examples/sequential_fit/predict_net/README.md) | Proof-enabled scores on stdout |
 | Shuffle each row exactly once per epoch | [Checked shuffle](examples/permutation/README.md) | Exact swaps and permutation proof |
 | Send the data once and train by index | [Indexed trainer](examples/indexed_fit/README.md) · [20-round comparison](benchmark/indexed/README.md) | Checks the exact order of rows and updates |

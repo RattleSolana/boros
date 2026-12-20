@@ -2,6 +2,8 @@
 
 [Use the Python and command-line interfaces](runtime.md) to fit a model from rows or CSV, save and restore a `.bnet` checkpoint, inspect predictions and replay training. The Rattle interfaces below let you embed Boros in a proof-enabled crate.
 
+Use [`classification::labels` and `classification::correct`](../examples/classify_net/README.md) for verified label selection and match counts on a batch of raw scores. The [Python guide](runtime.md#check-class-labels) shows the checked route from saved models.
+
 ## Proof-enabled `boros` interface
 
 Use `boros::{Tensor, Linear}` in a Rattle crate that depends on [`//boros`](../boros/BUILD.bazel). Start with the [complete workflow](../examples/workflow/src/main.rt) and its [Bazel target](../examples/workflow/BUILD.bazel). The [public contracts](../boros/src/lib.rt) use [AnTT models](../boros/specs/Lib.antt) for the dimensions and values. Private buffers carry an invariant covering shape, exact length and the numerical domain.

@@ -15,7 +15,7 @@ b="$run/cpu/bin/boros"
 "$b" doctor
 ```
 
-The build checks the compiler digest, compares eight binaries with their Rattle verdicts and checks the pinned SHA-256 values. `doctor` checks the six programs used by `Sequential`. The other two programs serve [signed Linear assignments](../boros_run/README.md).
+The build checks the compiler digest, compares nine binaries with their Rattle verdicts and checks the pinned SHA-256 values. `doctor` checks the seven programs used by the network and classification interfaces. The other two programs serve [signed Linear assignments](../boros_run/README.md).
 
 The destination must be new. Omit the destination to use the build directly from the repository with `python3 -B -m boros`. When testing an existing full check, you can assemble a kit without rebuilding.
 
@@ -75,12 +75,26 @@ head=$("$b" train examples/csv/train.csv --outputs 1 --seed 0 --lr .25 \
 
 Expect `2.8125` and `-0.9375`, with summed squared error `0.0390625`. `train` and `resume` print only the SHA-256 of the new file to stdout. Progress goes to stderr. Each output requires a new filename. A checkpoint stores the architecture, initialization seed, input scale, ordered dataset digest, training phases and exact parameter bytes. Keep your data for future replay. The checkpoint omits the raw rows.
 
+## Check class labels
+
+`boros predict` uses the [CLS1 classifier](../examples/classify_net/README.md) for classification unless you request raw `--scores`. `boros assess` gives the number correct using the same executable and a labeled CSV. For the XOR model above, you can call it from Python.
+
+```python
+from boros.classification import classify, assess
+
+assert classify(final, x) == y
+assert assess(final, x, y) == {"rows": 4, "correct": 4, "accuracy": 1.0}
+```
+
+These functions request the winning classes directly from Rattle. `assess` checks the returned counts against those classes and adds the counts on the host. The existing `model.predict` and `model.evaluate` Python methods select labels on the host from the checked raw scores. Use `verify` separately to check training.
+
 ## Reproduce the digit experiment
 
 ```sh
 "$b" digits --out "$run/digits"
 "$b" verify "$run/digits/trained.bnet" "$run/digits/train.csv"
 "$b" evaluate "$run/digits/trained.bnet" "$run/digits/test.csv"
+"$b" assess "$run/digits/trained.bnet" "$run/digits/test.csv"
 ```
 
 `digits` downloads and checks the [UCI archive](https://doi.org/10.24432/C50P49). Use `--archive /path/to/optdigits.zip` to supply a local copy. It trains to epoch 40, saves `first.bnet` and replays those updates before continuing to epoch 120. It verifies `trained.bnet`, compares it to an uninterrupted fit and checks the held-out scores. An [intentional one-bit edit](one-bit.md) creates a second, invalid model named `deliberately-wrong.bnet`. Do not use that file for training.
@@ -110,7 +124,7 @@ Try the [three-worker example](../examples/handoff/README.md) to check the expec
 
 ## What replay checks
 
-`load` validates the record and parameter layout. `inspect`, `predict` and `evaluate` can read a model before checking its training history. Call `verify` before accepting a training claim. A loaded trained model undergoes replay before further fitting. Successful verification can be reused on that immutable Python object. A new load starts with its own check pending.
+`load` validates the record and parameter layout. `inspect`, `predict`, `assess` and `evaluate` can read a model before checking its training history. Call `verify` before accepting a training claim. A loaded trained model undergoes replay before further fitting. Successful verification can be reused on that immutable Python object. A new load starts with its own check pending.
 
 1. Python re-creates the starting parameters, checks the ordered, scaled, binary64 training rows against their digest and expands the epoch schedule. Different CSV spellings of the same numerical values can agree.
 2. Training uses [IDX1](../examples/indexed_fit/README.md) when it fits and saves input bytes. The [PRM1 shuffle](../examples/permutation/README.md) generates the indices for shuffled indexed runs. Otherwise the host streams ordinary FIT1 batches in bounded chunks.

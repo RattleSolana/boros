@@ -1,0 +1,65 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌*◌, ◌≤◌
+from Rattle.boros.specs use Matrix, Layer, matrix_input
+from Rattle.classification.specs use choices, hits, InRange
+from Rattle.checkpoint.specs use unpack
+from Rattle.sequential.specs use represented, can_forward, output
+from native.List use length, take, drop
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, WritesOn, bytes_in, bytes_out, is_transfer
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use all
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+from std.Bool use true
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+-- The optional final byte counts correct rows. No references means labels only.
+abbrev pub Answer : Bytes → Bytes → ℕ → Bytes → Type 0
+Answer labels refs n out =
+    ((length refs ≡ 0) × (out ≡ labels)) ⊎
+    ((length refs ≡ length labels) × InRange refs n (length refs)
+      × (hits labels refs (length refs) ≤ length refs)
+      × (out ≡ labels ++ [ hits labels refs (length refs) ]))
+
+-- The references, features and complete model occupy separate byte ranges.
+abbrev pub Predicted : Bytes → Bytes → Type 0
+Predicted packet out =
+    (d : ℕ) × (m : ℕ) × (k : ℕ) × (q : ℕ)
+    × (take 8 packet ≡ [ 67, 76, 83, 49, d, m, k, q ])
+    × (1 ≤ m) × (m ≤ 64) × (1 ≤ k) × (k ≤ 64)
+    × (let rest = drop 8 packet in
+       let refs = take q rest in
+       let body = drop q rest in
+       let x : Matrix = (m, k, unpack (m * k) (take (m * k * 8) body)) in
+       (q ≤ length rest) × (m * k * 8 ≤ length body) × matrix_input m k x.2
+       × ((ls : List Layer) × represented (drop (m * k * 8) body) d ls
+           × can_forward ls x
+           × (let y = output ls x in
+               let labels = choices y.2 y.1 m in
+               (y.0 ≡ m) × (2 ≤ y.1) × (y.1 ≤ 64)
+               × (length labels ≡ m) × InRange labels y.1 m
+               × Answer labels refs y.1 out)))
+
+abbrev pub Reading : List Exchange → Type 0
+Reading calls = (all (is_transfer "read" 0) calls ≡ true) × (bytes_out 1 calls ≡ [])
+
+-- Output starts only after a successful, zero-length read.
+abbrev pub Ended : List Exchange → Type 0
+Ended calls = Reading calls
+    × ((earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls)
+        × (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0))
+
+abbrev pub Processing : List Exchange → Type 0
+Processing calls = Reading calls ⊎ (
+    (before : List Exchange) × (out : Bytes) × (left : Bytes)
+    × Ended before × Predicted (bytes_in 0 before) out
+    × WritesOn 1 out before calls left)
+
+-- Exit 0 certifies the exact byte streams at file descriptors 0 and 1.
+abbrev pub Completed : List Exchange → Type 0
+Completed calls = Predicted (bytes_in 0 calls) (bytes_out 1 calls)
+    × ((before : List Exchange) × Ended before × WritesOn 1 (bytes_out 1 calls) before calls [])

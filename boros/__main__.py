@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import Sequential, load
+from . import Sequential, load, classification
 from .data import csv_rows, csv_training
 from .runtime import PROGRAMS, executable
 
@@ -30,6 +30,7 @@ def arguments():
         ("verify", "replay the original training CSV from initialization"),
         ("diagnose", "locate changed bits relative to replay of the training CSV"),
         ("predict", "print labels or regression predictions for a features-only CSV"),
+        ("assess", "classify and count matches in Rattle for a labeled classifier CSV"),
         ("evaluate", "calculate held-out error and optional classification accuracy"),
         ("inspect", "show model dimensions, schedule, and parameter digest"),
     ]:
@@ -86,12 +87,15 @@ def main(args):
         from examples.classify.checked import reproduce
         for name in PROGRAMS:
             executable(name)
+        classification.executable()
         reproduce(args.out, args.archive, args.handoff)
         return
     if args.command == "doctor":
         for name in PROGRAMS:
             executable(name)
             print(f"{name} matches the pinned verdict")
+        classification.executable()
+        print("classify_net matches the pinned verdict")
         return
     if args.command == "train":
         classifier = args.classes is not None
@@ -106,7 +110,10 @@ def main(args):
             return
         if args.command == "predict":
             data = csv_rows(args.data)
-            predicted = model.scores(data) if args.scores else model.predict(data)
+            if model.classifier and not args.scores:
+                predicted = classification.classify(model, data)
+            else:
+                predicted = model.scores(data)
             for row in predicted:
                 print(",".join(map(str, row)) if isinstance(row, list) else row)
             return
@@ -125,6 +132,8 @@ def main(args):
         print(json.dumps(report, indent=2))
         if not report["match"]:
             raise SystemExit(1)
+    elif args.command == "assess":
+        print(json.dumps(classification.assess(model, x, y), allow_nan=False))
     elif args.command == "evaluate":
         print(json.dumps(model.evaluate(x, y), allow_nan=False))
     else:

@@ -10,7 +10,7 @@ if [ "$#" -eq 2 ] && { [ -e "$2" ] || [ -L "$2" ]; }; then
     echo 'choose a new runtime directory' >&2
     exit 2
 fi
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 export BOROS_STRICT_TOOLCHAIN=1
 unset BOROS_BIN_DIR
 sh "$root/scripts/link-rattle.sh" "$1"
@@ -23,7 +23,8 @@ sh "$root/scripts/link-rattle.sh" "$1"
     bazel "$@" build --jobs=1 --lockfile_mode=error \
         //examples/sequential_fit/train_net //examples/sequential_fit/predict_net \
         //examples/sequential_fit/verify_net //examples/sequential_fit/diff_net \
-        //examples/indexed_fit //examples/permutation //examples/linear_fit //verify
+        //examples/indexed_fit //examples/permutation //examples/classify_net \
+        //examples/linear_fit //verify
     python3 -I -B scripts/package-runtime.py --check
 )
 if [ "$#" -eq 2 ]; then

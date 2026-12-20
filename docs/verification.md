@@ -15,6 +15,8 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//verify`](../verify/README.md) | A normal exit 0 requires standard input reads through EOF and a valid SGD transition for exactly the bytes received. Input format and checked output are specified in [AnTT](../verify/specs/Lib.antt). |
 | [`//backward`](../backward/src/lib.rt) | Explicit matrix, broadcast, Linear, ReLU and summed squared error pullbacks, addition of shared gradients and simultaneous two-layer SGD |
 | [`//examples/pullback`](../examples/pullback/src/main.rt) | Whole x86 program exercising gradient addition, ReLU at zero, rejected inputs and two training steps with both layers reloaded between them. Exit code 0 |
+| [`//classification`](../classification/specs/Lib.antt) | Strict IEEE comparison in column order, earliest tie, in-range class IDs and exact counts for valid reference rows |
+| [`//examples/classify_net`](../examples/classify_net/README.md) | Each successful CLS1 batch returns the selected classes for the supplied inputs and model, plus the correct count when references are present |
 | [`//sequential`](../sequential/src/lib.rt) | Forward pass, simultaneous dense ReLU updates, ordered mini-batches, full layer-stack round trip and exact replay equivalence |
 | [`//examples/sequential_fit`](../examples/sequential_fit/README.md) | Three-layer update with exact parameter checks, ordered two-batch training and inconsistent checkpoint rejection |
 | [`//examples/permutation`](../examples/permutation/README.md) | Successful PRM1 output encodes the specified sequence of swaps, with every index occurring exactly once per epoch. The library also accepts every valid request. |

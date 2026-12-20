@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from boros import Sequential, load
+from boros.classification import assess, classify
 from boros.__main__ import describe
 from boros.data import csv_training
 from boros.runtime import executable
@@ -94,6 +95,15 @@ def models(tmp):
     require(metrics["accuracy"] == 1 and metrics["mse"] < 0.000064, "unexpected XOR error")
     require(xor.predict([[0, 0]]) == [0], "ties must select the first class")
     require(result.predict(XOR * 33) == LABELS * 33, "prediction boundary")
+    require(classify(result, XOR * 33) == LABELS * 33, "checked class order or tail")
+    require(assess(result, XOR * 33, LABELS * 33) == {"rows": 132, "correct": 132, "accuracy": 1.0},
+            "incorrect checked count")
+    require(assess(result, XOR, [0, 0, 1, 0])["correct"] == 3, "off-by-one count")
+    reject(lambda: assess(m, X, [0, 1]), "classifier")
+    reject(lambda: assess(result, XOR, [0, 2, 1, 0]), "class label")
+    reject(lambda: assess(result, XOR, [0, .5, 1, 0]), "integer")
+    reject(lambda: assess(result, XOR, LABELS[1:]), "one reference")
+    reject(lambda: assess(result, XOR, LABELS * 2), "too many reference")
     multi = Sequential(1, 2, seed=0).fit(X, [[3, -2], [-1, 0]], lr=.25, epochs=4)
     require(multi.predict(X) == [[2.8125, -1.875], [-0.9375, 0.0]], "multiple outputs")
     print("Linear, multi-output regression, XOR, initialization, saved state and continuation passed")
@@ -191,7 +201,7 @@ def invalid(tmp):
 def commands(tmp):
     x, query = ROOT / "examples/csv/train.csv", ROOT / "examples/csv/predict.csv"
     a, b = tmp / "cli.bnet", tmp / "more.bnet"
-    require(cli("doctor").count("matches") == 6, "missing programs")
+    require(cli("doctor").count("matches") == 7, "missing programs")
     head = cli("train", x, "--seed", "0", "--outputs", "1", "--lr", ".25", "--no-shuffle",
                "--batch-size", "2", "--epochs", "4", "--out", a)
     require(head == digest(a.read_bytes()), "wrong CLI head")
@@ -207,7 +217,17 @@ def commands(tmp):
     cli("predict", a, x, error="expected 1")
     cli("resume", a, x, "--epochs", "0", "--out", tmp / "never.bnet", error="epochs")
     require(not (tmp / "never.bnet").exists(), "failed operation created output")
-    print("CLI train, resume, inspect, verify, diagnose, evaluate and predict passed")
+    cli("assess", a, x, error="classifier")
+    data = tmp / "xor.csv"
+    data.write_text("0,0,0\n0,1,1\n1,0,1\n1,1,0\n")
+    query = tmp / "xor-inputs.csv"
+    query.write_text("0,0\n0,1\n1,0\n1,1\n")
+    out = tmp / "xor.bnet"
+    cli("train", data, "--classes", "2", "--hidden", "8", "--epochs", "200",
+        "--lr", ".1", "--out", out)
+    require(json.loads(cli("assess", out, data))["correct"] == 4, "checked CLI assessment")
+    require(cli("predict", out, query).splitlines() == list(map(str, LABELS)), "checked CLI labels")
+    print("CLI train, resume, inspect, verify, diagnose, assess, evaluate and predict passed")
 
 
 def signed(tmp):

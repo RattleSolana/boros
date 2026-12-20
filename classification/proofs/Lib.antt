@@ -1,0 +1,100 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.classification.crate.needs use
+    winner-loop-i-preserved-goal, labels-loop-i-preserved-goal, correct-loop-i-preserved-goal
+from Rattle.classification.specs use InRange, first, hits, choices
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.linalg.specs use Float, zero_f
+from RattleIeee.Compare use lt
+from native.Bool use eqb
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length, length-append,
+    get_or-append, get_or-append_right
+from std.Bool use cond
+from std.List use List, ◌++◌, [], ◌∷◌
+from std.Option use some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+from Rattle.classification.crate.needs use correct-returns-then-expected-n-clause-accepts-goal
+from native.Nat use eq-or-lt_of_le
+from std.Logic use inl, inr
+
+-- Slice indexing always succeeded at these offsets. The mathematical default
+-- used to specify a total read cannot affect the result.
+found : {A : Type 0} (xs : List A) (i : ℕ) (x d : A)
+    → get_elem? xs i ≡ some x → get_or xs i d ≡ x
+found xs i x d at = some-injective _ _
+    (sym (get_elem?-eq-get_or xs d (at_bound xs i at)) ∙ at)
+
+pub winner-loop-i-preserved {𝓁} : winner-loop-i-preserved-goal {𝓁}
+winner-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let xs = known.args.xs.now in
+    let base = known.args.base in
+    let current = found xs (base + old.best) _ zero_f known.element-xs.is in
+    let candidate = found xs (base + old.i) _ zero_f known.element-xs-2.is in
+    let decision : known.if-xs-xs.best ≡ cond (lt known.element-xs.value known.element-xs-2.value)
+          old.i old.best = grind_qf only known.if-xs-xs.branch in
+    (omega only (known.i.is, known.loop-i-test.is),
+     grind_qf only (old.invariant.1, known.loop-i-test.is, known.if-xs-xs.branch),
+     rw (next, sym old.invariant.2, current, candidate) decision)
+
+prefix : (xs : List ℕ) (n i x : ℕ) → i ≤ length xs →
+    InRange xs n i → InRange (xs ++ [ x ]) n i
+prefix _ _ zero _ _ _ = tt
+prefix xs n (suc i) x bound ok =
+    (prefix xs n i x (omega only bound) ok.0,
+     rw (get_or-append xs [ x ] 0 i (omega only bound)) ok.1)
+
+extend : (xs : List ℕ) (n i x : ℕ) → length xs ≡ i →
+    InRange xs n i → x < n → InRange (xs ++ [ x ]) n (suc i)
+extend xs n i x size ok bound =
+    let tail = get_or-append_right xs [ x ] 0 i (omega only size) in
+    let start : i - length xs ≡ 0 = omega only size in
+    (prefix xs n i x (omega only size) ok, rw (tail, start) bound)
+
+pub labels-loop-i-preserved {𝓁} : labels-loop-i-preserved-goal {𝓁}
+labels-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let label = known.winner.ensures.value in
+    let push = known.push.ensures.value in
+    (omega only (known.i.is, known.loop-i-test.is),
+     rw (push, length-append, old.invariant.1, known.i.is),
+     rw (push, old.invariant.2, label.0, next),
+     rw (push, next) (extend old.out known.args.n old.i _ old.invariant.1 old.invariant.3 label.1))
+
+pub correct-loop-i-preserved {𝓁} : correct-loop-i-preserved-goal {𝓁}
+correct-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let p = found known.args.predicted.now old.i _ 0 known.element-predicted.is in
+    let y = found known.args.expected.now old.i _ 0 known.element-expected.is in
+    let step : known.if-predicted-expected.score ≡ old.score
+          + cond (eqb known.element-predicted.value known.element-expected.value) 1 0 =
+          grind_qf only known.if-predicted-expected.branch in
+    (omega only (known.i.is, known.len.ensures.value, known.loop-i-test.is),
+     grind_qf only (known.i.is, old.invariant.1, known.if-predicted-expected.branch),
+     rw (next, p, y, sym old.invariant.2) step,
+     rw next (old.invariant.3, rw y known.if-expected-n.is))
+
+in-range : (xs : List ℕ) (n count i : ℕ) → InRange xs n count →
+    i < count → get_or xs i 0 < n
+in-range _ _ zero _ _ below = absurd (omega only below)
+in-range xs n (suc count) i ok below =
+    elim (eq-or-lt_of_le {n = i} {m = count} (omega only below)) [
+      | inl same ↦ rw same ok.1
+      | inr earlier ↦ in-range xs n count i ok.0 earlier
+    ]
+
+pub correct-returns-then-expected-n-clause-accepts {𝓁} :
+    correct-returns-then-expected-n-clause-accepts-goal {𝓁}
+correct-returns-then-expected-n-clause-accepts known ok =
+    let xs = known.args.expected.now in
+    let value = found xs known.loop-i.i _ 0 known.element-expected.is in
+    let bound = in-range xs known.args.n (length xs) known.loop-i.i ok
+          (omega only (known.len.ensures.value, known.loop-i-test.is)) in
+    absurd (omega only (rw value at bound, known.if-expected-n.is))

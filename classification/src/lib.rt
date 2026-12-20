@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Decide a class from raw scores using the first maximum in output order.
+
+#![targets("x86_64-linux")]
+#![total]
+
+fn winner(xs: &[f64], base: usize, n: usize) -> u8
+    requires bounds { (2 ≤ n) × (n ≤ 64) × (base + n ≤ length xs.now) }
+    ensures { (result ≡ specs.first xs.now base n) × (result < n) }
+{
+    let mut best = 0;
+    let mut i = 0;
+    while i < n {
+        if xs[base + best] < xs[base + i] { best = i; }
+        i += 1;
+    }
+    best as u8
+}
+
+/// Pick a zero-based label for each row of a row-major score matrix.
+pub fn labels(xs: &[f64], m: usize, n: usize) -> Vec<u8>
+    requires bounds { (m ≤ 64) × (2 ≤ n) × (n ≤ 64) × (length xs.now ≡ m * n) }
+    ensures {
+        (result ≡ specs.choices xs.now n m) × (length result ≡ m)
+        × specs.InRange result n m
+    }
+{
+    let mut out = Vec::with_capacity(m);
+    let mut i = 0;
+    while i < m {
+        out.push(winner(xs, i * n, n));
+        i += 1;
+    }
+    out
+}
+
+/// Count matching rows. Out-of-range reference labels are invalid.
+pub fn correct(predicted: &[u8], expected: &[u8], n: usize) -> Option<u8>
+    requires shape { (length predicted.now ≡ length expected.now) × (length expected.now ≤ 64) }
+    ensures accepts {
+        specs.InRange expected.now n (length expected.now) →
+            result ≡ Some (specs.hits predicted.now expected.now (length expected.now))
+    }
+    ensures sound {
+        (v : specs.Count) → result ≡ Some v →
+            specs.InRange expected.now n (length expected.now)
+            × (v ≡ specs.hits predicted.now expected.now (length expected.now))
+            × (v ≤ length expected.now)
+    }
+{
+    let mut score = 0;
+    let mut i = 0;
+    while i < expected.len() {
+        if expected[i] as usize >= n { return None; }
+        if predicted[i] == expected[i] { score += 1; }
+        i += 1;
+    }
+    Some(score)
+}
