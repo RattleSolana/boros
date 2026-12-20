@@ -32,6 +32,7 @@ echo "=== Unproved example executables ==="
 sh scripts/build-unproved.sh "$rattle" "$out/unproved"
 python3 check/binaries.py "$out/unproved"
 python3 check/csv_cli.py "$out/unproved/boros"
+python3 check/classify.py "$out/unproved/classify"
 echo "=== Unproved compiled differential, guard and persistence tests ==="
 for test in matmul_differential tensor_bounds model_errors linear_errors linear_grad checkpoint linear_persistence adam fit autodiff models; do
     python3 "check/$test.py" "$rattle"

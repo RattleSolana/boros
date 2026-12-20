@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A two-layer classifier with a fresh reverse-mode tape for each minibatch.
+
+use nn::{Linear, ModelError, Tape, Tensor};
+use std::fs::OpenOptions;
+use std::io::Write;
+
+use crate::data::{Dataset, read_file};
+
+pub const INPUTS: usize = 64;
+pub const CLASSES: usize = 10;
+pub const BATCH: usize = 64;
+pub const MAX_EPOCHS: usize = 1000;
+const HIDDEN: usize = 64;
+const RATE: f64 = 0.0625;
+
+// Integer arithmetic stays below 2^48. This generator controls initialization
+// and shuffling only. Epoch-specific seeds avoid storing a live generator.
+struct Generator {
+    state: usize,
+}
+
+impl Generator {
+    fn next(&mut self) -> usize {
+        self.state = self.state * 48271 % 2147483647;
+        self.state
+    }
+
+    fn layer(&mut self, inputs: usize, outputs: usize) -> Result<Linear, ModelError> {
+        let mut values = Vec::with_capacity(inputs * outputs);
+        for _ in 0..inputs * outputs {
+            values.push((self.next() as f64 - 1073741824.0) / 8589934592.0);
+        }
+        let weight = Tensor::try_cpu(&values, inputs, outputs)?;
+        Linear::try_new(weight, Tensor::try_full(1, outputs, 0.0)?)
+    }
+}
+
+fn permutation(rows: usize, epoch: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..rows).collect();
+    let mut rng = Generator {
+        state: 1709 + epoch,
+    };
+    let mut i = rows;
+    while i > 1 {
+        let j = rng.next() % i;
+        i -= 1;
+        let saved = order[i];
+        order[i] = order[j];
+        order[j] = saved;
+    }
+    order
+}
+
+pub struct Classifier {
+    first: Linear,
+    second: Linear,
+    pub epochs: usize,
+}
+
+impl Classifier {
+    pub fn new() -> Result<Self, ModelError> {
+        let mut rng = Generator { state: 12345 };
+        Ok(Self {
+            first: rng.layer(INPUTS, HIDDEN)?,
+            second: rng.layer(HIDDEN, CLASSES)?,
+            epochs: 0,
+        })
+    }
+
+    pub fn scores(&self, input: &Tensor) -> Result<Tensor, ModelError> {
+        let hidden = self.first.try_forward(input)?.try_relu()?;
+        self.second.try_forward(&hidden)
+    }
+
+    fn step(&mut self, input: &Tensor, target: &Tensor) -> Result<(), ModelError> {
+        let mut tape = Tape::new();
+        let x = tape.constant(input)?;
+        let y = tape.constant(target)?;
+        let w1 = tape.variable(self.first.weight())?;
+        let b1 = tape.variable(self.first.bias())?;
+        let w2 = tape.variable(self.second.weight())?;
+        let b2 = tape.variable(self.second.bias())?;
+
+        let z = tape.linear(&x, &w1, &b1)?;
+        let hidden = tape.relu(&z)?;
+        let prediction = tape.linear(&hidden, &w2, &b2)?;
+        let loss = tape.squared_error(&prediction, &y)?;
+        let grad = tape.backward_inputs(&loss)?;
+
+        // Sum of squared errors per image. The final batch may be short.
+        let rate = RATE / input.rows() as f64;
+        let first = Linear::try_new(
+            self.first.weight().try_sgd(grad.require(&w1)?, rate)?,
+            self.first.bias().try_sgd(grad.require(&b1)?, rate)?,
+        )?;
+        let second = Linear::try_new(
+            self.second.weight().try_sgd(grad.require(&w2)?, rate)?,
+            self.second.bias().try_sgd(grad.require(&b2)?, rate)?,
+        )?;
+        self.first = first;
+        self.second = second;
+        Ok(())
+    }
+
+    pub fn train(mut self, data: &Dataset, epochs: usize) -> Result<Self, ModelError> {
+        if epochs == 0 || epochs > MAX_EPOCHS - self.epochs {
+            return Err(ModelError::Shape);
+        }
+        for _ in 0..epochs {
+            let order = permutation(data.rows(), self.epochs);
+            for indices in order.chunks(BATCH) {
+                let (x, y) = data.batch(indices)?;
+                self.step(&x, &y)?;
+            }
+            self.epochs += 1;
+        }
+        Ok(self)
+    }
+
+    // This envelope stores the number of completed epochs and two complete
+    // Linear checkpoints. No momentum, running statistics or RNG state.
+    pub fn save(&self, path: &str) -> Result<(), String> {
+        let mut bytes = Vec::with_capacity(FILE_BYTES);
+        bytes.extend_from_slice(b"BOROSDG1");
+        bytes.extend_from_slice(&(self.epochs as u32).to_le_bytes());
+        for layer in [&self.first, &self.second] {
+            let encoded = layer
+                .to_bytes()
+                .map_err(|e| format!("encoding layer: {:?}", e))?;
+            bytes.extend_from_slice(&encoded);
+        }
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(|e| format!("creating {}: {:?}", path, e))?;
+        file.write_all(&bytes)
+            .map_err(|e| format!("writing {}: {:?}", path, e))
+    }
+
+    pub fn load(path: &str) -> Result<Self, String> {
+        let bytes = read_file(path, FILE_BYTES)?;
+        if bytes.len() != FILE_BYTES || &bytes[..8] != b"BOROSDG1" {
+            return Err("invalid digit checkpoint".to_string());
+        }
+        let epochs = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+        if epochs == 0 || epochs > MAX_EPOCHS {
+            return Err("invalid epoch count".to_string());
+        }
+        let first =
+            Linear::from_bytes(&bytes[12..SECOND]).map_err(|e| format!("first layer: {:?}", e))?;
+        let second =
+            Linear::from_bytes(&bytes[SECOND..]).map_err(|e| format!("second layer: {:?}", e))?;
+        if first.weight().rows() != INPUTS
+            || first.weight().cols() != HIDDEN
+            || second.weight().rows() != HIDDEN
+            || second.weight().cols() != CLASSES
+        {
+            return Err("unexpected digit classifier shape".to_string());
+        }
+        Ok(Self {
+            first,
+            second,
+            epochs,
+        })
+    }
+}
+
+const SECOND: usize = 12 + 10 + 8 * (INPUTS + 1) * HIDDEN;
+const FILE_BYTES: usize = SECOND + 10 + 8 * (HIDDEN + 1) * CLASSES;

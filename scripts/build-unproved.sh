@@ -14,3 +14,4 @@ for program in demo train linear_example autodiff_example; do
     sh "$repo/scripts/build-crate.sh" "$1" "$out/$program" baseline "$program" "$source"
 done
 sh "$repo/examples/csv/build.sh" "$1" "$out/boros"
+sh "$repo/examples/classify/build.sh" "$1" "$out/classify"

@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Classify 8 x 8 handwritten digits with two Linear layers and ReLU.
+#![dialect(Rust)]
+
+mod data;
+mod model;
+
+use data::Dataset;
+use model::{BATCH, CLASSES, Classifier, MAX_EPOCHS};
+use nn::ModelError;
+
+const USAGE: &str = "classify train TRAIN.csv EPOCHS NEW.bin\nclassify resume IN.bin TRAIN.csv EPOCHS NEW.bin\nclassify evaluate IN.bin TEST.csv\nclassify predict IN.bin PIXELS.csv";
+
+fn report(model: &Classifier, data: &Dataset, evaluate: bool) -> Result<(), ModelError> {
+    let mut correct = 0;
+    let mut start = 0;
+    while start < data.rows() {
+        let end = (start + BATCH).min(data.rows());
+        let scores = model.scores(&data.inputs(start, end)?)?;
+        for (i, row) in scores.values().chunks(CLASSES).enumerate() {
+            let mut best = 0;
+            for j in 1..CLASSES {
+                if row[j] > row[best] {
+                    best = j;
+                }
+            }
+            if evaluate {
+                if best == data.label(start + i) {
+                    correct += 1;
+                }
+            } else {
+                println!("{}", best);
+            }
+        }
+        start = end;
+    }
+    if evaluate {
+        println!("epochs {}", model.epochs);
+        println!("examples {}", data.rows());
+        println!("correct {}", correct);
+        println!("accuracy {}", correct as f64 / data.rows() as f64);
+    }
+    Ok(())
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    let command = args[1].as_str();
+    if command == "evaluate" || command == "predict" {
+        let model = Classifier::load(&args[2])?;
+        let evaluate = command == "evaluate";
+        let data = Dataset::read(&args[3], evaluate)?;
+        return report(&model, &data, evaluate).map_err(|e| format!("inference: {:?}", e));
+    }
+    let count = args[args.len() - 2]
+        .parse::<usize>()
+        .map_err(|_| "expected an integer epoch count".to_string())?;
+    let initial = if command == "resume" {
+        Classifier::load(&args[2])?
+    } else {
+        Classifier::new().map_err(|e| format!("initialization: {:?}", e))?
+    };
+    if initial.epochs == MAX_EPOCHS {
+        return Err("the checkpoint has reached its epoch limit".to_string());
+    }
+    if count == 0 || count > MAX_EPOCHS - initial.epochs {
+        return Err(format!(
+            "expected 1 to {} additional epochs",
+            MAX_EPOCHS - initial.epochs
+        ));
+    }
+    let data = Dataset::read(&args[args.len() - 3], true)?;
+    let model = initial
+        .train(&data, count)
+        .map_err(|e| format!("training: {:?}", e))?;
+    model.save(&args[args.len() - 1])?;
+    println!("epochs {}", model.epochs);
+    println!("examples {}", data.rows());
+    println!("updates {}", count * ((data.rows() + BATCH - 1) / BATCH));
+    Ok(())
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
+        println!("{}", USAGE);
+        println!(
+            "Each row has 64 pixel counts in 0..16. Append the digit 0..9 except for predict."
+        );
+        println!("Experimental unproved build. Only use trusted ordinary files.");
+        return;
+    }
+    if args.len() < 2
+        || !match args[1].as_str() {
+            "train" => args.len() == 5,
+            "resume" => args.len() == 6,
+            "evaluate" | "predict" => args.len() == 4,
+            _ => false,
+        }
+    {
+        eprintln!("{}", USAGE);
+        std::process::exit(2);
+    }
+    if let Err(error) = run(&args) {
+        eprintln!("{}", error);
+        std::process::exit(1);
+    }
+}

@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::model::{CLASSES, INPUTS};
+use nn::{ModelError, Tensor};
+use std::io::Read;
+
+pub fn read_file(path: &str, limit: usize) -> Result<Vec<u8>, String> {
+    let mut file = std::fs::File::open(path).map_err(|e| format!("{}: {:?}", path, e))?;
+    let mut bytes = Vec::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        let count = file
+            .read(&mut buffer)
+            .map_err(|e| format!("{}: {:?}", path, e))?;
+        if count == 0 {
+            return Ok(bytes);
+        }
+        if bytes.len() + count > limit {
+            return Err(format!("{}: file exceeds {} bytes", path, limit));
+        }
+        bytes.extend_from_slice(&buffer[..count]);
+    }
+}
+
+pub struct Dataset {
+    pixels: Vec<f64>,
+    labels: Vec<usize>,
+}
+
+impl Dataset {
+    pub fn read(path: &str, labelled: bool) -> Result<Self, String> {
+        let bytes = read_file(path, 1024 * 1024)?;
+        let text = String::from_utf8(bytes).map_err(|_| format!("{}: invalid UTF-8", path))?;
+        let mut pixels = Vec::new();
+        let mut labels = Vec::new();
+        let columns = if labelled { INPUTS + 1 } else { INPUTS };
+        for (row, line) in text.lines().enumerate() {
+            let mut count = 0;
+            for field in line.split(',') {
+                let value = field.trim().parse::<usize>().map_err(|_| {
+                    format!(
+                        "line {}, column {}: expected an integer",
+                        row + 1,
+                        count + 1
+                    )
+                })?;
+                if count < INPUTS {
+                    if value > 16 {
+                        return Err(format!("line {}: pixel outside 0..16", row + 1));
+                    }
+                    pixels.push(value as f64 / 16.0);
+                } else if count == INPUTS && labelled {
+                    if value >= CLASSES {
+                        return Err(format!("line {}: digit outside 0..9", row + 1));
+                    }
+                    labels.push(value);
+                }
+                count += 1;
+            }
+            if count != columns {
+                return Err(format!(
+                    "line {}: expected {} columns, got {}",
+                    row + 1,
+                    columns,
+                    count
+                ));
+            }
+        }
+        if pixels.is_empty() {
+            return Err(format!("{}: no examples", path));
+        }
+        Ok(Self { pixels, labels })
+    }
+
+    pub fn rows(&self) -> usize {
+        self.pixels.len() / INPUTS
+    }
+
+    pub fn batch(&self, indices: &[usize]) -> Result<(Tensor, Tensor), ModelError> {
+        let mut pixels = Vec::with_capacity(indices.len() * INPUTS);
+        let mut labels = vec![0.0; indices.len() * CLASSES];
+        for (i, &row) in indices.iter().enumerate() {
+            pixels.extend_from_slice(&self.pixels[row * INPUTS..(row + 1) * INPUTS]);
+            labels[i * CLASSES + self.labels[row]] = 1.0;
+        }
+        let x = Tensor::try_cpu(&pixels, indices.len(), INPUTS)?;
+        let y = Tensor::try_cpu(&labels, indices.len(), CLASSES)?;
+        Ok((x, y))
+    }
+
+    pub fn inputs(&self, start: usize, end: usize) -> Result<Tensor, ModelError> {
+        Tensor::try_cpu(
+            &self.pixels[start * INPUTS..end * INPUTS],
+            end - start,
+            INPUTS,
+        )
+    }
+
+    pub fn label(&self, row: usize) -> usize {
+        self.labels[row]
+    }
+}

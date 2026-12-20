@@ -11,7 +11,8 @@
   <a href="docs/api.md">API</a> ·
   <a href="docs/verification.md">Proofs</a> ·
   <a href="benchmark/README.md">Benchmarks</a> ·
-  <a href="#use-your-own-data">CSV example</a>
+  <a href="#use-your-own-data">CSV example</a> ·
+  <a href="#recognize-handwritten-digits">Digits</a>
 </p>
 
 Boros lets you fit a linear model, serialize it and resume training in a program whose x86 executable has a checked proof. The matrix kernels process up to 16 columns together while preserving the exact order of each scalar dot product.
@@ -103,6 +104,22 @@ sh examples/csv/build.sh "$RATTLE" "$run/boros"
 
 This example prints predictions of `2.8125` and `-0.9375` before the last update. See [CSV examples and limits](examples/csv/README.md).
 
+## Recognize handwritten digits
+
+The [digit classifier](examples/classify/README.md) trains a two-layer ReLU network on 3,823 images using Boros reverse-mode autodiff. It classified **1,732 of 1,797 held-out images correctly (96.38%)** on the official [UCI Optdigits](https://doi.org/10.24432/C50P49) split. The classifier is experimental and runs with proofs disabled.
+
+With the [pinned compiler](#run-the-proof) available, this command downloads and checks the dataset, trains the model, saves it and shows four predictions in your terminal.
+
+```sh
+run=$(mktemp -d)
+python3 -B examples/classify/demo.py "$RATTLE" "$run/digits"
+python3 -B check/classify.py "$run/digits/classify" --demo "$run/digits"
+```
+
+The second command independently checks every prediction and compares the saved weights from 120 continuous epochs with a run resumed after epoch 40.
+
+## Examples
+
 | What you want to do | Start here | Verification |
 | --- | --- | --- |
 | Build tensors and train a Linear layer | [Typed workflow](examples/workflow/README.md) | Proof-enabled |
@@ -110,6 +127,7 @@ This example prints predictions of `2.8125` and `-0.9375` before the last update
 | Inspect update rules, rejection and checkpoint bytes | [Regression](examples/regression/README.md) | Proof-enabled |
 | Read and write local models | [CLI](examples/csv/README.md) · [File API](examples/linear/README.md) | Experimental |
 | Differentiate a loss and optimize with Adam | [Autodiff example](examples/autodiff/README.md) | Experimental |
+| Train, save and evaluate a neural network | [Digit classifier](examples/classify/README.md) | Experimental |
 
 The [`boros` API](boros/src/lib.rt) is the proof-enabled entry point. The [`nn` API](nn/src/lib.rt), autodiff, extra layers, ordinary-file I/O and all benchmarks use `--unproved`. Only use trusted inputs and ordinary files with those executables. See [proof scope and assumptions](docs/verification.md).
 
