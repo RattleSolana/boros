@@ -10,8 +10,9 @@ For a 32-row Linear fit with explicit gradients, the optimized Boros call finish
 
 - [C++ PyTorch, Candle and Boros](compiled/README.md) measures how much of the difference remains after removing Python and preallocating buffers. The larger fit delivered 3.51× the throughput of the fastest measured alternative. Both square products missed the 1.5× throughput target.
 - [One or two CPU cores](threads/README.md) compares serial and parallel Boros on a **proof-enabled** binary. Starting a thread costs more than it saves on short, narrow jobs. The 64 × 64 × 64 fit benefited from two cores in all twelve 20-step rounds.
+- [End-to-end handwritten digit training](digits/README.md) compares two Boros and two PyTorch methods over 7,200 updates. The experimental Boros tape delivered 1.55× PyTorch autograd throughput. Explicit PyTorch won in all 20 rounds. The proof-enabled trainer took 869 ms, including input preparation.
 
-Run `sh scripts/audit-benchmarks.sh` to recompute the references and validate all three records without external ML libraries.
+Run `sh scripts/audit-benchmarks.sh` to recompute numerical references and validate all four records without external ML libraries.
 
 ## Training
 
