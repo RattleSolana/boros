@@ -1,0 +1,37 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌-◌
+from Rattle.boros.specs use Layer, Matrix, Float
+from RattleOwnership.References use RefValue
+from native.List use length, take
+from std.List use List
+from std.Path use ◌≡◌
+from std.Logic use ◌↔◌
+from std.List use ◌++◌
+from Rattle.sequential.crate.given use fit-given, to_bytes-given
+use Rattle.sequential.specs
+
+abbrev pub predict-size : RefValue Layer → RefValue (List Layer) → RefValue Matrix → ℕ
+predict-size _ rest _ = length rest.now
+
+abbrev pub propagate-size :
+    RefValue Layer → RefValue (List Layer) → RefValue Matrix → RefValue Matrix → Float → ℕ
+propagate-size _ rest _ _ _ = length rest.now
+
+-- At each iteration, continuing from the current weights on the remaining
+-- batches yields the original result with the same acceptance condition.
+abbrev pub fit {𝓁} : fit-given {𝓁, _}
+fit = record {
+  loop-i = λ now. (now.i ≡ length now.remaining.now)
+      × (specs.trained now.layers.now now.batches.now ≡ specs.trained now.current now.remaining.now)
+      × (specs.can_fit now.layers.now now.batches.now ↔ specs.accepted now.current now.remaining.now);
+  loop-i-measure = λ now. now.i;
+}
+
+abbrev pub to_bytes {𝓁} : to_bytes-given {𝓁, _}
+to_bytes = record {
+  loop-i = λ now. (now.i ≤ length now.layers.now)
+      × (now.out ≡ specs.payload (take now.i now.layers.now));
+  loop-i-measure = λ now. length now.layers - now.i;
+}

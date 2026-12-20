@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A stack of dense layers. ReLU follows every layer except the last.
+//! Training retains the old weights until all layer updates succeed.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use backward::{linear, relu, squared_error, LinearGrad};
+use boros::{Linear, Tensor};
+use core::marker::Model;
+
+fn predict(first: &Linear, rest: &[Linear], x: &Tensor) -> Option<Tensor>
+    ensures accepts {
+        specs.can_predict first.now rest.now x.now →
+            result ≡ Some (specs.predicted first.now rest.now x.now)
+    }
+    ensures valid {
+        (v : specs.Matrix) → result ≡ Some v → specs.can_predict first.now rest.now x.now
+    }
+{
+    let Some(z) = first.forward(x) else { return None; };
+    let Some((next, tail)) = rest.split_first() else { return Some(z); };
+    predict(next, tail, &z.relu())
+}
+
+/// Feed input rows through one to 64 layers. The output layer is linear.
+pub fn forward(layers: &[Linear], x: &Tensor) -> Option<Tensor>
+    ensures accepts {
+        specs.can_forward layers.now x.now → result ≡ Some (specs.output layers.now x.now)
+    }
+    ensures valid {
+        (v : specs.Matrix) → result ≡ Some v → specs.can_forward layers.now x.now
+    }
+{
+    if layers.len() > 64 { return None; }
+    let Some((first, rest)) = layers.split_first() else { return None; };
+    predict(first, rest, x)
+}
+
+// Backward propagation visits the output layer first. Appending its predecessors
+// avoids shifting the already-updated layer handles on every return.
+fn finish(
+    layer: &Linear, x: &Tensor, incoming: &Tensor, rate: f64, suffix: Vec<Linear>,
+) -> Option<(LinearGrad, Vec<Linear>)>
+    ensures accepts {
+        specs.can_finish layer.now x.now incoming.now rate →
+            result ≡ Some (specs.finished layer.now x.now incoming.now rate suffix)
+    }
+    ensures valid {
+        (v : specs.Back) → result ≡ Some v → specs.can_finish layer.now x.now incoming.now rate
+    }
+{
+    let Some(grad) = linear(layer, x, incoming) else { return None; };
+    let Some(next) = grad.apply(layer, rate) else { return None; };
+    let mut out = suffix;
+    out.push(next);
+    Some((grad, out))
+}
+
+fn propagate(
+    first: &Linear, rest: &[Linear], x: &Tensor, y: &Tensor, rate: f64,
+) -> Option<(LinearGrad, Vec<Linear>)>
+    ensures accepts {
+        specs.ready first.now rest.now x.now y.now rate →
+            result ≡ Some (specs.backward first.now rest.now x.now y.now rate)
+    }
+    ensures valid {
+        (v : specs.Back) → result ≡ Some v → specs.ready first.now rest.now x.now y.now rate
+    }
+{
+    let Some(z) = first.forward(x) else { return None; };
+    let Some((next, tail)) = rest.split_first() else {
+        let Some(up) = squared_error(&z, y) else { return None; };
+        return finish(first, x, &up, rate, Vec::new());
+    };
+    let Some((after, suffix)) = propagate(next, tail, &z.relu(), y, rate) else { return None; };
+    let Some(up) = relu(&z, after.input()) else { return None; };
+    finish(first, x, &up, rate, suffix)
+}
+
+/// Return all layers after a single simultaneous SGD update for summed
+/// squared error. The update order has no effect on any incoming gradient.
+pub fn step(layers: &[Linear], x: &Tensor, y: &Tensor, rate: f64) -> Option<Vec<Linear>>
+    ensures accepts {
+        specs.can_step layers.now x.now y.now rate →
+            result ≡ Some (specs.step layers.now x.now y.now rate)
+    }
+    ensures valid {
+        (v : List specs.Layer) → result ≡ Some v → specs.can_step layers.now x.now y.now rate
+    }
+{
+    if layers.len() > 64 { return None; }
+    let Some((first, rest)) = layers.split_first() else { return None; };
+    let Some((_, mut out)) = propagate(first, rest, x, y, rate) else { return None; };
+    out.as_mut_slice().reverse();
+    Some(out)
+}
+
+/// One ordered update. The rate applies to summed squared error, so callers
+/// choosing a mean over samples divide their base rate by this batch's size.
+#[derive(Drop)]
+pub struct Batch {
+    input: Tensor,
+    target: Tensor,
+    rate: f64,
+}
+
+impl Model for Batch {
+    ghost Value = { specs.Batch };
+    ghost Batch = { λ input target rate. (input, target, rate) };
+}
+
+impl Batch {
+    /// The model validates shapes and the rate when it processes this batch.
+    pub fn new(input: Tensor, target: Tensor, rate: f64) -> Self
+        ensures { result ≡ (input, target, rate) }
+    {
+        Self { input, target, rate }
+    }
+}
+
+/// Apply a nonempty sequence of mini-batches. Every update must succeed.
+/// On failure the caller retains the original layers and no partial result.
+pub fn fit(layers: &[Linear], batches: &[Batch]) -> Option<Vec<Linear>>
+    ensures accepts {
+        specs.can_fit layers.now batches.now → result ≡ Some (specs.trained layers.now batches.now)
+    }
+    ensures valid {
+        (v : List specs.Layer) → result ≡ Some v → specs.can_fit layers.now batches.now
+    }
+{
+    let Some((first, rest)) = batches.split_first() else { return None; };
+    let Some(initial) = step(layers, &first.input, &first.target, first.rate) else { return None; };
+    let mut current = initial;
+    let mut remaining = rest;
+    let mut i = remaining.len();
+    while i > 0 {
+        let (batch, tail) = remaining.split_first().unwrap();
+        let Some(next) = step(&current, &batch.input, &batch.target, batch.rate) else {
+            return None;
+        };
+        current = next;
+        remaining = tail;
+        i -= 1;
+    }
+    Some(current)
+}
+
+/// Concatenate the exact BOROSLN1 encodings in forward layer order.
+/// Any surrounding application header stays outside this payload.
+pub fn to_bytes(layers: &[Linear]) -> Vec<u8>
+    ensures { result ≡ specs.payload layers.now }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < layers.len() {
+        let mut bytes = layers[i].to_bytes();
+        out.append(&mut bytes);
+        i += 1;
+    }
+    out
+}
+
+fn identical(left: &[u8], right: &[u8]) -> bool
+    ensures { (result ≡ true) ↔ (left.now ≡ right.now) }
+{
+    left == right
+}
+
+/// Replay every specified batch from the trusted starting layers. A match
+/// establishes the final parameter bytes. It does not identify their producer.
+pub fn check_transition(layers: &[Linear], batches: &[Batch], claimed: &[u8]) -> bool
+    ensures sound {
+        result ≡ true → specs.can_fit layers.now batches.now ×
+            (claimed.now ≡ specs.payload (specs.trained layers.now batches.now))
+    }
+    ensures complete {
+        specs.can_fit layers.now batches.now →
+        claimed.now ≡ specs.payload (specs.trained layers.now batches.now) →
+            result ≡ true
+    }
+{
+    let Some(updated) = fit(layers, batches) else { return false; };
+    let expected = to_bytes(&updated);
+    identical(expected.as_slice(), claimed)
+}

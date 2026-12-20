@@ -1,0 +1,43 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use ℕ, zero, suc
+from Rattle.boros.specs use Layer, bytes
+from Rattle.core.specs.Lemmas.Text.Pattern use same_bytes
+from Rattle.sequential.crate.needs use identical-returns-goal,
+    to_bytes-loop-i-preserved-goal, to_bytes-returns-goal
+from Rattle.sequential.specs use payload
+from native.List use get_elem?, take, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use none-ne-some, some, some-injective
+from std.Path use ap, sym, ◌≡◌, ◌∙◌
+
+pub identical-returns {𝓁} : identical-returns-goal {𝓁}
+identical-returns known =
+    rw known.eq.ensures.value (same_bytes known.args.left.now known.args.right.now)
+
+-- The payload of one more layer appends exactly its checked BOROSLN1 bytes.
+extend : (i : ℕ) (ls : List Layer) (l : Layer)
+    → get_elem? ls i ≡ some l
+    → payload (take (suc i) ls) ≡ payload (take i ls) ++ bytes l
+extend _ [] l found = absurd (none-ne-some l found)
+extend zero (a ∷ _) l found = append-nil (bytes a) ∙ ap bytes (some-injective a l found)
+extend (suc i) (a ∷ rest) l found =
+    ap (λ tail. bytes a ++ tail) (extend i rest l found)
+    ∙ sym (append_assoc (bytes a) (payload (take i rest)) (bytes l))
+
+pub to_bytes-loop-i-preserved {𝓁} : to_bytes-loop-i-preserved-goal {𝓁}
+to_bytes-loop-i-preserved known =
+    let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+    let step = extend known.loop-i.i known.args.layers.now _ known.element-layers.is in
+    (omega only (known.i.is, known.len.ensures.value, known.loop-i-test.is),
+     rw (next, step, known.append.ensures.elements, known.loop-i.invariant.1,
+         known.to_bytes-bytes.ensures.value))
+
+pub to_bytes-returns {𝓁} : to_bytes-returns-goal {𝓁}
+to_bytes-returns known =
+    let done = take_of_length-le known.args.layers.now {i = known.loop-i.i}
+        (omega only (known.len.ensures.value, known.loop-i-test.is)) in
+    rw done at known.loop-i.invariant.1

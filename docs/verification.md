@@ -14,6 +14,9 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//verify`](../verify/README.md) | A normal exit 0 requires standard input reads through EOF and a valid SGD transition for exactly the bytes received. Input format and checked output are specified in [AnTT](../verify/specs/Lib.antt). |
 | [`//backward`](../backward/src/lib.rt) | Explicit matrix, broadcast, Linear, ReLU and summed squared error pullbacks, addition of shared gradients and simultaneous two-layer SGD |
 | [`//examples/pullback`](../examples/pullback/src/main.rt) | Whole x86 program exercising gradient addition, ReLU at zero, rejected inputs and two training steps with both layers reloaded between them. Exit code 0 |
+| [`//sequential`](../sequential/src/lib.rt) | Forward pass, simultaneous dense ReLU updates, ordered mini-batches, layer serialization and exact replay equivalence |
+| [`//examples/sequential_fit`](../examples/sequential_fit/README.md) | Three-layer update with exact parameter checks, ordered two-batch training and inconsistent checkpoint rejection |
+| [`//examples/sequential_fit/verify_net`](../examples/sequential_fit/verify_net/specs/Lib.antt) | Normal exit 0 requires reading a complete SEQ1 request through EOF and a valid ordered training result with exact parameter bytes |
 | [`//parallel`](../parallel/src/lib.rt) | Two concurrent output blocks for matmul, prediction and full-batch Linear training. The contracts give the exact ordered serial results for admissible pairs. |
 | [`//examples/threads`](../examples/threads/README.md) | Both results against unsplit examples, a 128-column product, a 65-output fit and rejection when one block exceeds the numerical bounds. Exit code 0 |
 | [`//examples/products`](../examples/products/src/main.rt) | Whole x86 program with checked and preconditioned calls, invalid inputs and specific matrix and update results. Exit code 0 |
@@ -41,6 +44,8 @@ The [checkpoint proof](../checkpoint/proofs/Roundtrip.antt) relates the exact by
 The [transition contract](../boros/src/lib.rt) relates an initial layer, batch, rate and step count to claimed checkpoint bytes. A true result implies the run is admissible and the bytes equal the canonical result. The converse is also proved. This lets a verifier repeat a worker's calculation. The check requires the original inputs and costs a full replay. It cannot establish a worker's identity or distinguish two different runs yielding identical parameters.
 
 The [standalone verifier](../verify/src/main.rt) adds an input protocol. It checks a claim for an arbitrary batch. Its success theorem is one-way. A reader can fail or wait indefinitely on an open stream. Only a normal exit 0 counts as acceptance. The separate CSV writer and worker carry no such proof.
+
+The [network verifier](../examples/sequential_fit/README.md#seq1-request-format) checks every SGD step supplied on stdin, including layer and batch order. On the Optdigits recipe, a 271,749,328-byte request matches all 38,500 resulting parameter bytes. The [independent test](../check/sequential.py) flips the low bit of the final bias and requires rejection. A successful replay establishes the calculation for those supplied bytes. It cannot check how a CSV was collected, split, shuffled or labeled.
 
 The [signed-run host](../boros_run/README.md) authenticates coordinator assignments and worker claims using Ed25519, checks an independently supplied head digest and calls the pinned verifier on each result and the merged layer. The proof covers each replay input. Signatures, control flow between invocations, key custody and the selection of the latest head require separate trust. A valid transcript shows consistency of the stated work. It supplies no hardware attestation.
 

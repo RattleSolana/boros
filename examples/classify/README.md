@@ -2,7 +2,7 @@
 
 Train a two-layer neural network in Rattle, reload its parameters in a new process and classify images from writers the model has never seen. The [model](src/model.rt) uses Boros reverse-mode autodiff for every update.
 
-**96.38% held-out accuracy** on the official UCI Optdigits split, with 1,732 of 1,797 images classified correctly. This example runs with `--unproved`. The [proofs for the Linear workflow](../../docs/verification.md) do not cover the classifier.
+**96.38% held-out accuracy** on the official UCI Optdigits split, with 1,732 of 1,797 images classified correctly. The training and evaluation CLI runs with `--unproved`. Use the [standalone network verifier](../sequential_fit/README.md#verify-the-handwriting-model) to check the final parameters against the entire 7,200-update schedule. Its proof concerns the bytes read and the resulting parameters. It does not establish test accuracy.
 
 ## Run the demo
 

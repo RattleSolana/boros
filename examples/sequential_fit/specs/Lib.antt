@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Three distinct scalar layers make reversal of the parameter list observable.
+from Rattle.boros.specs use Matrix, Layer, zero_f
+from RattleIeee.Bits use of_bits
+from RattleIeee.Float use binary64, Float, neg
+from std.List use List, [], ◌∷◌
+
+abbrev one : Float
+one = of_bits binary64 0x3ff0000000000000
+abbrev two : Float
+two = of_bits binary64 0x4000000000000000
+abbrev three : Float
+three = of_bits binary64 0x4008000000000000
+abbrev seven : Float
+seven = of_bits binary64 0x401c000000000000
+abbrev w1 : Float
+w1 = of_bits binary64 0x3ff0c00000000000
+abbrev w2 : Float
+w2 = of_bits binary64 0x4000300000000000
+abbrev w3 : Float
+w3 = of_bits binary64 0x4008200000000000
+abbrev b1 : Float
+b1 = of_bits binary64 0x3fa8000000000000
+abbrev b2 : Float
+b2 = of_bits binary64 0x3f98000000000000
+abbrev b3 : Float
+b3 = of_bits binary64 0x3f90000000000000
+
+abbrev layer : Float → Float → Layer
+layer w b = ((1, 1, [ w ]), (1, 1, [ b ]))
+
+abbrev pub inputs : Matrix
+inputs = (2, 1, [ neg one, one ])
+
+abbrev pub targets : Matrix
+targets = (2, 1, [ one, seven ])
+
+abbrev pub initial : List Layer
+initial = [ layer one zero_f, layer two zero_f, layer three zero_f ]
+
+abbrev pub updated : List Layer
+updated = [ layer w1 b1, layer w2 b2, layer w3 b3 ]

@@ -29,6 +29,11 @@ For Linear, supply an m×k input, k×n weights, a 1×n bias and m×n targets. Re
 
 The [backward API](../examples/pullback/README.md) takes the original forward operands and the incoming gradient. `linear` returns input, weight and bias gradients. `relu` selects the zero slope at zero. `mlp_step` computes the full two-layer update before returning either layer. The [contracts](../backward/src/lib.rt) specify binary64 operations and rejection conditions.
 
+## Ordered mini-batches and parallel output groups
+
+- [`sequential`](../examples/sequential_fit/README.md) trains a dense network with 1–64 layers. `forward` takes a slice of Linear layers, `step` returns all updated layers together, and `fit` applies a nonempty slice of `Batch` values in order. Each batch has its own rate. `check_transition` compares every byte of the concatenated final layers.
+- [`parallel`](../examples/threads/README.md) applies `matmul`, `forward` or `fit` to two independent output blocks sharing immutable inputs. It returns an ordered pair, or `None` if either computation fails. For one full matrix, interleave blocks by row. A pair can hold 128 output columns in total.
+
 ## Experimental `nn` interface
 
 The remaining examples use [`nn`](../nn/src/lib.rt), built with proofs disabled in the Rattle Rust dialect. It offers descriptive errors, disk I/O and autodiff. Its `try_` names and legacy constructors have different signatures from `boros`. Read the [verification boundary](verification.md) before using them.

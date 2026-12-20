@@ -68,6 +68,8 @@ let Some((a, b)) = mlp_step(&first, &second, &x, &y, 0.0625) else { return 1; };
 let Some(prediction) = mlp_forward(&a, &b, &x) else { return 2; };
 ```
 
+For deeper models, [train a stack of up to 64 Linear layers](examples/sequential_fit/README.md) with ReLU between layers. Supply a sequence of batches and learning rates. The standalone network verifier reads the initial layers, ordered updates and a claimed output, then checks the entire parameter stream.
+
 ## Run the proof
 
 Use x86-64 Linux with AVX2, Git, GCC, Bash, the GNU command-line tools, Python 3.11+ and Bazelisk installed as `bazel`. The [Bazel version](.bazelversion) is pinned. Boros uses a bootstrapped compiler at `$RATTLE/rattle/build/rattle`.
@@ -133,7 +135,7 @@ This example prints predictions of `2.8125` and `-0.9375` before the last update
 
 ## Recognize handwritten digits
 
-The [digit classifier](examples/classify/README.md) trains a two-layer ReLU network on 3,823 images using Boros reverse-mode autodiff. It classified **1,732 of 1,797 held-out images correctly (96.38%)** on the official [UCI Optdigits](https://doi.org/10.24432/C50P49) split. The classifier is experimental and runs with proofs disabled.
+The [digit classifier](examples/classify/README.md) trains a two-layer ReLU network on 3,823 images using Boros reverse-mode autodiff. It classified **1,732 of 1,797 held-out images correctly (96.38%)** on the official [UCI Optdigits](https://doi.org/10.24432/C50P49) split. The classifier runs with proofs disabled. A [separate proof-enabled executable](examples/sequential_fit/README.md#verify-the-handwriting-model) replayed **all 7,200 training updates**, matched all 38,500 parameter bytes and rejected a one-bit change in the last bias. The Python recipe and held-out accuracy are outside that proof.
 
 With the [pinned compiler](#run-the-proof) available, this command downloads and checks the dataset, trains the model, saves it and shows four predictions in your terminal.
 
@@ -157,6 +159,7 @@ Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-
 | Check signed jobs and resume on a second host | [Multi-party run](boros_run/README.md) | Proof-enabled replay, experimental host and worker |
 | Backpropagate through Linear and ReLU layers | [Two-layer update](examples/pullback/README.md) | Proof-enabled |
 | Train two output blocks concurrently | [Threads](examples/threads/README.md) | Proof-enabled |
+| Train and replay dense networks | [Ordered mini-batches](examples/sequential_fit/README.md) | Proof-enabled training and replay |
 | Check scalar and SIMD arithmetic | [Products](examples/products/README.md) | Proof-enabled |
 | Inspect update rules, rejection and checkpoint bytes | [Regression](examples/regression/README.md) | Proof-enabled |
 | Read and write local models | [CLI](examples/csv/README.md) · [File API](examples/linear/README.md) | Experimental |

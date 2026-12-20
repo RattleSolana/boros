@@ -1,0 +1,100 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Operational semantics of a dense network with a linear readout.
+from Prim.Native.Nat use ℕ, ◌≤◌
+pub from Rattle.boros.specs use Layer, Matrix
+from Rattle.boros.specs use Float, prediction, relu_all, bytes
+from Rattle.boros.specs use can_predict as admissible
+from Rattle.backward.specs use Gradient, can_linear, gradients, can_loss, loss_grad,
+    can_relu, relu_grad, can_update, updated
+from native.List use length
+from std.List use List, [], ◌∷◌, ◌++◌, reverse
+
+abbrev hidden : Layer → Matrix → Matrix
+hidden layer x =
+    let z = prediction layer x in
+    (z.0, z.1, relu_all z.2)
+
+abbrev pub predicted : Layer → List Layer → Matrix → Matrix
+predicted first [] x = prediction first x
+predicted first (next ∷ tail) x = predicted next tail (hidden first x)
+
+abbrev pub can_predict : Layer → List Layer → Matrix → Type 0
+can_predict first [] x = admissible first x
+can_predict first (next ∷ tail) x =
+    admissible first x × can_predict next tail (hidden first x)
+
+abbrev depth : List Layer → Type 0
+depth layers = (1 ≤ length layers) × (length layers ≤ 64)
+
+abbrev pub output : List Layer → Matrix → Matrix
+output [] x = x
+output (l ∷ rest) x = predicted l rest x
+
+abbrev allowed : List Layer → Matrix → Type 0
+allowed [] _ = Unit
+allowed (l ∷ rest) x = can_predict l rest x
+
+abbrev pub can_forward : List Layer → Matrix → Type 0
+can_forward layers x = depth layers × allowed layers x
+
+-- The gradient at a hidden layer uses the next layer's input gradient.
+-- The second component stores updates in reverse layer order.
+abbrev pub Back : Type 0
+Back = Gradient × List Layer
+
+abbrev pub can_finish : Layer → Matrix → Matrix → Float → Type 0
+can_finish layer x up rate =
+    can_linear layer x up × can_update layer (gradients layer x up) rate
+
+abbrev pub finished : Layer → Matrix → Matrix → Float → List Layer → Back
+finished layer x up rate suffix =
+    let d = gradients layer x up in
+    (d, suffix ++ [ updated layer d rate ])
+
+abbrev pub backward : Layer → List Layer → Matrix → Matrix → Float → Back
+backward first [] x y rate =
+    finished first x (loss_grad (prediction first x) y) rate []
+backward first (next ∷ tail) x y rate =
+    let z = prediction first x in
+    let rest = backward next tail (hidden first x) y rate in
+    finished first x (relu_grad z rest.0.0) rate rest.1
+
+abbrev pub ready : Layer → List Layer → Matrix → Matrix → Float → Type 0
+ready first [] x y rate =
+    let z = prediction first x in
+    admissible first x × can_loss z y × can_finish first x (loss_grad z y) rate
+ready first (next ∷ tail) x y rate =
+    let z = prediction first x in
+    let h = hidden first x in
+    let rest = backward next tail h y rate in
+    admissible first x × ready next tail h y rate × can_relu z rest.0.0
+        × can_finish first x (relu_grad z rest.0.0) rate
+
+abbrev permitted : List Layer → Matrix → Matrix → Float → Type 0
+permitted [] _ _ _ = Unit
+permitted (first ∷ rest) x y rate = ready first rest x y rate
+
+abbrev pub can_step : List Layer → Matrix → Matrix → Float → Type 0
+can_step layers x y rate = depth layers × permitted layers x y rate
+
+abbrev pub step : List Layer → Matrix → Matrix → Float → List Layer
+step [] _ _ _ = []
+step (first ∷ rest) x y rate = reverse (backward first rest x y rate).1
+
+abbrev pub Batch : Type 0
+Batch = Matrix × Matrix × Float
+
+abbrev pub trained : List Layer → List Batch → List Layer
+trained ls [] = ls
+trained ls (b ∷ rest) = trained (step ls b.0 b.1 b.2) rest
+
+abbrev pub accepted : List Layer → List Batch → Type 0
+accepted _ [] = Unit
+accepted ls (b ∷ rest) = can_step ls b.0 b.1 b.2 × accepted (step ls b.0 b.1 b.2) rest
+
+abbrev pub can_fit : List Layer → List Batch → Type 0
+can_fit ls bs = (1 ≤ length bs) × accepted ls bs
+
+abbrev pub payload : List Layer → List ℕ
+payload [] = []
+payload (layer ∷ tail) = bytes layer ++ payload tail

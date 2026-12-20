@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "sequential",
+    visibility = ["//visibility:public"],
+    deps = ["//boros", "//backward", "@rattle//library/std"],
+)
