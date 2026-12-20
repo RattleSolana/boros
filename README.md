@@ -20,7 +20,7 @@ Train a neural network, save its parameters and check someone else's result by r
 
 **[Three local workers trained one network.](examples/handoff/README.md)** Each trained for 40 epochs. All 38,500 parameter bytes matched uninterrupted training. Then the last worker signed a checkpoint with [one flipped bit](docs/one-bit.md). Every test prediction stayed the same. Replay rejected the checkpoint and [located the bit](examples/sequential_fit/diff_net/README.md) in the bias for digit 9.
 
-**CPU alpha** · x86-64 Linux with AVX2 · binary64 · row-major tensors up to 64 × 64 · [Apache-2.0](LICENSE)
+**CPU alpha** · x86-64 Linux with AVX2 · binary64 · Rattle tensors up to 4,096 × 4,096 · BOROSLN1 layers up to 64 × 64 · [Apache-2.0](LICENSE)
 
 ## Try it with Python
 

@@ -74,7 +74,7 @@ pointwise-sum-loop-i-preserved known =
      rw (next, step, known.acc.is, known.loop-i.invariant.1, sum-step),
      subst NotNan (sym known.acc.is) (add-finite _ _ known.loop-i.invariant.2
         (finite-at known.args.xs.now _ _ known.requires.finite known.element-xs.is)),
-     rw (next, known.acc.is) (accumulate-at 500 known.loop-i.i _ _
+     rw (next, known.acc.is) (accumulate-at 16777216 500 known.loop-i.i _ _ omega
         (omega only (known.len.ensures.value, known.loop-i-test.is, known.requires.short)) omega
         known.loop-i.invariant.3
         (moderate-at known.args.xs.now _ _ known.requires.finite known.element-xs.is)))
@@ -135,7 +135,7 @@ pointwise-add-loop-i-preserved known =
      rw (known.push.ensures.value, length-append, known.loop-i.invariant.2, known.i.is),
      rw known.push.ensures.value
          (bounded-snoc specs.pair_bound known.loop-i.out _ known.loop-i.invariant.3
-            (accumulate-at 500 1 known.element-xs.value known.element-ys.value omega omega
+            (accumulate-at 2 500 1 known.element-xs.value known.element-ys.value omega omega omega
                (moderate-at known.args.xs.now _ _ known.requires.finite.0 known.element-xs.is)
                (moderate-at known.args.ys.now _ _ known.requires.finite.1 known.element-ys.is))))
 
@@ -149,7 +149,7 @@ pointwise-sub-loop-i-preserved known =
      rw (known.push.ensures.value, length-append, known.loop-i.invariant.2, known.i.is),
      rw known.push.ensures.value
          (bounded-snoc specs.pair_bound known.loop-i.out _ known.loop-i.invariant.3
-            (accumulate-at 500 1 known.element-xs.value (neg known.element-ys.value) omega omega
+            (accumulate-at 2 500 1 known.element-xs.value (neg known.element-ys.value) omega omega omega
                (moderate-at known.args.xs.now _ _ known.requires.finite.0 known.element-xs.is)
                (neg-bound specs.bound known.element-ys.value
                    (moderate-at known.args.ys.now _ _ known.requires.finite.1 known.element-ys.is)))))
@@ -178,7 +178,7 @@ pointwise-sgd-loop-i-preserved known =
      rw (known.push.ensures.value, length-append, known.loop-i.invariant.2, known.i.is),
      rw known.push.ensures.value
          (bounded-snoc specs.update_bound known.loop-i.out _ known.loop-i.invariant.3
-            (accumulate-at 1000 1 known.element-values.value (neg product) omega omega
+            (accumulate-at 2 1000 1 known.element-values.value (neg product) omega omega omega
                (widen-value 500 1000 known.element-values.value omega
                  (moderate-at known.args.values.now _ _
                    known.requires.finite.0 known.element-values.is))

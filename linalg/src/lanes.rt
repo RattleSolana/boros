@@ -13,7 +13,7 @@ pub(super) fn group<const WIDTH: usize>(
 ) -> [f64; WIDTH]
 where
     LaneCount<WIDTH>: SupportedLaneCount,
-    requires bounds { k ≤ 64 × n ≤ 64 × col + WIDTH ≤ n }
+    requires bounds { k ≤ 4096 × n ≤ 4096 × col + WIDTH ≤ n }
     requires shape { base + k ≤ length a.now × length b.now ≡ k * n }
     requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
     ensures { result ≡ specs.one_row k n WIDTH (specs.skip base a.now) (specs.skip col b.now) }
@@ -52,7 +52,7 @@ pub(super) fn pair<const WIDTH: usize>(
 ) -> ([f64; WIDTH], [f64; WIDTH])
 where
     LaneCount<WIDTH>: SupportedLaneCount,
-    requires bounds { k ≤ 64 × WIDTH ≤ 64 }
+    requires bounds { k ≤ 4096 × WIDTH ≤ 4096 }
     requires shape { base + k + k ≤ length a.now × length b.now ≡ k * WIDTH }
     requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
     ensures first { result.0 ≡ specs.one_row k WIDTH WIDTH (specs.skip base a.now) b.now }

@@ -11,6 +11,7 @@ Use `boros::{Tensor, Linear}` in a Rattle crate that depends on [`//boros`](../b
 | Method | Result |
 | --- | --- |
 | `Tensor::cpu(xs, rows, cols)` | Copies a validated row-major slice into `Option<Tensor>` |
+| `Tensor::from_vec(xs, rows, cols)` | Validates and adopts an owned buffer without copying its entries |
 | `Tensor::full(rows, cols, value)` | Returns a constant tensor or `None` |
 | `rows()`, `cols()`, `values()` | Dimensions and a borrowed slice |
 | `reshape(rows, cols)` | Consumes the tensor and reuses its buffer if the size matches |
@@ -25,9 +26,9 @@ Use `boros::{Tensor, Linear}` in a Rattle crate that depends on [`//boros`](../b
 | `to_bytes()`, `Linear::from_bytes(&bytes)` | Exact in-memory encoding or validated decoding |
 | `check_transition(&x, &y, rate, steps, &bytes)` | Replay from this layer and compare the complete resulting checkpoint with the claim |
 
-Fallible operations return `Option`. `None` reports an inadmissible shape, value, intermediate result or checkpoint. Dimensions range from 0 through 64 and a tensor has exactly `rows * cols` binary64 values. Arithmetic returning a tensor checks that its output stays within 2^500 in absolute magnitude. Scalar sums and dots may be larger. The general tensor SGD rate is in [0, 2^500].
+Fallible operations return `Option`. `None` reports an inadmissible shape, value, intermediate result or checkpoint. Each dimension ranges from 0 through 4,096 and a tensor has exactly `rows * cols` binary64 values. Arithmetic returning a tensor checks that its output stays within 2^500 in absolute magnitude. Scalar sums and dots may be larger. The general tensor SGD rate is in [0, 2^500].
 
-For Linear, supply an m×k input, k×n weights, a 1×n bias and m×n targets. Require n ≥ 1. The model and training data have a tighter magnitude bound of 2^200. Rates for `fit` lie in [0, 2^200]. Training checks every prefix of the [full-batch recurrence](#train-and-resume), even when a later cancellation would bring the values back into range. Invalid updates never return a partially updated model. A valid model always has a byte representation. See [checkpoints](#checkpoints) for the layout.
+For Linear, supply an m×k input, k×n weights, a 1×n bias and m×n targets. The BOROSLN1 format limits k and n to 64 with n ≥ 1. The model and training data have a tighter magnitude bound of 2^200. Rates for `fit` lie in [0, 2^200]. Training checks every prefix of the [full-batch recurrence](#train-and-resume), even when a later cancellation would bring the values back into range. Invalid updates never return a partially updated model. A valid model always has a byte representation. See [checkpoints](#checkpoints) for the layout.
 
 ## Proof-enabled gradients
 

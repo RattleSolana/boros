@@ -24,7 +24,7 @@ fn composition() -> u8
     if next.values()[0] != 2.0 || next.values()[3] != -1.0 { return 27; }
     if next.reshape(3, 1).is_some() || rows.dot(&rows).is_some() { return 28; }
     if a.matmul(&a).is_some() || a.add(&b).is_some() { return 29; }
-    if Tensor::cpu(&[0.0], 1, 2).is_some() || Tensor::full(65, 0, 0.0).is_some() {
+    if Tensor::cpu(&[0.0], 1, 2).is_some() || Tensor::full(4097, 0, 0.0).is_some() {
         return 30;
     }
     let Some(huge) = Tensor::cpu(&[3.273390607896142e150], 1, 1) else { return 31; };

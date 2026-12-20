@@ -29,6 +29,16 @@ impl Tensor {
         Some(Self { rows, cols, xs })
     }
 
+    /// Validate an owned row-major buffer without copying its entries.
+    pub fn from_vec(xs: Vec<f64>, rows: usize, cols: usize) -> Option<Self>
+        ensures accepts { specs.matrix_input rows cols xs → result ≡ Some (rows, cols, xs) }
+        ensures valid { (v : specs.Matrix) → result ≡ Some v → specs.matrix_input rows cols xs }
+    {
+        if rows > 4096 || cols > 4096 || xs.len() != rows * cols { return None; }
+        if !linalg::all_moderate(&xs) { return None; }
+        Some(Self { rows, cols, xs })
+    }
+
     pub fn full(rows: usize, cols: usize, value: f64) -> Option<Self>
         ensures accepts {
             specs.sizes_ok rows cols × specs.moderate value →
@@ -38,7 +48,7 @@ impl Tensor {
             (v : specs.Matrix) → result ≡ Some v → specs.sizes_ok rows cols × specs.moderate value
         }
     {
-        if rows > 64 || cols > 64 || !(value.abs() <= 3.273390607896142e150) {
+        if rows > 4096 || cols > 4096 || !(value.abs() <= 3.273390607896142e150) {
             return None;
         }
         let xs = linalg::full(rows * cols, value);
@@ -80,7 +90,7 @@ impl Tensor {
             (v : specs.Matrix) → result ≡ Some v → specs.sizes_ok rows cols × (length self.2 ≡ rows * cols)
         }
     {
-        if rows > 64 || cols > 64 || self.xs.len() != rows * cols { return None; }
+        if rows > 4096 || cols > 4096 || self.xs.len() != rows * cols { return None; }
         Some(Self { rows, cols, xs: self.xs })
     }
 
@@ -111,12 +121,12 @@ impl Tensor {
 
     pub fn broadcast_rows(&self, rows: usize) -> Option<Self>
         ensures accepts {
-            (self.now.0 ≡ 1) × (rows ≤ 64) →
+            (self.now.0 ≡ 1) × (rows ≤ 4096) →
                 result ≡ Some (rows, self.now.1, specs.broadcast_rows rows self.now.2)
         }
-        ensures valid { (v : specs.Matrix) → result ≡ Some v → (self.now.0 ≡ 1) × (rows ≤ 64) }
+        ensures valid { (v : specs.Matrix) → result ≡ Some v → (self.now.0 ≡ 1) × (rows ≤ 4096) }
     {
-        if self.rows != 1 || rows > 64 { return None; }
+        if self.rows != 1 || rows > 4096 { return None; }
         let xs = linalg::broadcast_rows(&self.xs, rows);
         Some(Self { rows, cols: self.cols, xs })
     }
@@ -231,7 +241,9 @@ impl Linear {
         ensures accepts { specs.compatible weight bias → result ≡ Some (weight, bias) }
         ensures valid { (v : specs.Layer) → result ≡ Some v → specs.compatible weight bias }
     {
-        if weight.cols == 0 || bias.rows != 1 || bias.cols != weight.cols { return None; }
+        // This type's wire format has one-byte dimensions and a 64 by 64 bound.
+        if weight.rows > 64 || weight.cols > 64 || weight.cols == 0 { return None; }
+        if bias.rows != 1 || bias.cols != weight.cols { return None; }
         if !linalg::trainable(&weight.xs) || !linalg::trainable(&bias.xs) { return None; }
         Some(Self { weight, bias })
     }

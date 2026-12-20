@@ -15,7 +15,7 @@ pub fn forward(
     x: &[f64], w: &[f64], b: &[f64], m: usize, k: usize, n: usize,
 ) -> Option<Vec<f64>>
     requires shape { length x.now ≡ m * k × length w.now ≡ k * n × length b.now ≡ n }
-    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
     requires finite { specs.all_moderate x.now × specs.all_moderate w.now × specs.all_moderate b.now }
     ensures accepts {
         specs.forward_ok m k n x.now w.now b.now →
@@ -44,7 +44,7 @@ pub fn step(
     requires shape {
         length x.now ≡ m * k × length w.now ≡ k * n × length b.now ≡ n × length y.now ≡ m * n
     }
-    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
     requires finite {
         specs.all_moderate x.now × specs.all_moderate w.now × specs.all_moderate b.now
             × specs.all_moderate y.now × specs.moderate lr
@@ -72,7 +72,7 @@ fn prepared_step(
     requires shape {
         length x.now ≡ m * k × length w.now ≡ k * n × length b.now ≡ n × length y.now ≡ m * n
     }
-    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
     requires finite {
         specs.all_moderate x.now × specs.all_moderate w.now × specs.all_moderate b.now
             × specs.all_moderate y.now × specs.moderate lr
@@ -112,7 +112,7 @@ pub fn fit(
     m: usize, k: usize, n: usize, lr: f64, steps: usize,
 ) -> Option<(Vec<f64>, Vec<f64>)>
     requires shape { length x.now ≡ m * k × length y.now ≡ m * n }
-    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
     requires initial { specs.parameters k n w b }
     requires finite { specs.all_moderate x.now × specs.all_moderate y.now × specs.moderate lr }
     ensures accepts {
@@ -149,7 +149,7 @@ pub fn fit(
 fn layer_shape(m: usize, k: usize, n: usize, xl: usize, wl: usize, bl: usize) -> bool
     ensures { result ≡ true ↔ specs.layer_shape m k n xl wl bl }
 {
-    if m > 64 || k > 64 || n == 0 || n > 64 { return false; }
+    if m > 4096 || k > 4096 || n == 0 || n > 4096 { return false; }
     xl == m * k && wl == k * n && bl == n
 }
 

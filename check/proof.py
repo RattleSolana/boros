@@ -152,8 +152,8 @@ CONTROLS = [
     ),
     (
         "linalg/specs/Lib.antt",
-        "summed_bound = fin false 1 (pos 1006)",
-        "summed_bound = fin false 1 (pos 1005)",
+        "summed_bound = fin false 1 (pos 1012)",
+        "summed_bound = fin false 1 (pos 1011)",
         "val (with_sign false x) ≤ val specs.summed_bound",
         "too small an accumulator bound",
     ),

@@ -17,7 +17,7 @@ abbrev pub Matrix : Type 0
 Matrix = ℕ × ℕ × List Float
 
 abbrev pub sizes_ok : ℕ → ℕ → Type 0
-sizes_ok m n = (m ≤ 64) × (n ≤ 64)
+sizes_ok m n = (m ≤ 4096) × (n ≤ 4096)
 
 abbrev pub matches : Matrix → Matrix → Type 0
 matches x y = (x.0 ≡ y.0) × (x.1 ≡ y.1)
@@ -61,7 +61,8 @@ abbrev pub parameters_of : ℕ → ℕ → List Float → List Float → Layer
 parameters_of k n w b = ((k, n, w), (1, n, b))
 
 abbrev pub layer_shape : ℕ → ℕ → Type 0
-layer_shape k n = sizes_ok k n × (1 ≤ n)
+-- The BOROSLN1 format retains the original one-byte shape contract.
+layer_shape k n = ((k ≤ 64) × (n ≤ 64)) × (1 ≤ n)
 
 abbrev pub zeros : ℕ → ℕ → Layer
 zeros k n = parameters_of k n (filled (k * n) zero_f) (filled n zero_f)

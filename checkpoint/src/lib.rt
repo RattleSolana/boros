@@ -7,7 +7,7 @@ use core::slice::copy_chunk_at;
 
 #[total]
 fn append(prefix: Vec<u8>, xs: &[f64]) -> Vec<u8>
-    requires size { length prefix ≤ 33290 × length xs.now ≤ 4096 }
+    requires size { length prefix ≤ 536870912 × length xs.now ≤ 16777216 }
     ensures { result ≡ prefix ++ specs.pack xs.now }
     ensures size { length result ≡ length prefix + length xs.now * 8 }
 {
@@ -22,7 +22,7 @@ fn append(prefix: Vec<u8>, xs: &[f64]) -> Vec<u8>
 
 #[total]
 fn read(bytes: &[u8], count: usize) -> Vec<f64>
-    requires size { count ≤ 4096 × count * 8 ≤ length bytes.now }
+    requires size { count ≤ 16777216 × count * 8 ≤ length bytes.now }
     ensures { result ≡ specs.unpack count bytes.now }
     ensures size { length result ≡ count }
 {
@@ -101,5 +101,29 @@ pub fn decode_values(bytes: &[u8], count: usize) -> Option<Vec<f64>>
     }
 {
     if count > 4096 || bytes.len() != count * 8 { return None; }
+    Some(read(bytes, count))
+}
+
+/// Append a single dense binary64 array in little-endian order. Callers
+/// supply the shape separately. BOROSLN1 limits are unchanged.
+#[total]
+pub fn append_values(prefix: Vec<u8>, xs: &[f64]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : List ℕ) → result ≡ Some out → out ≡ prefix ++ specs.pack xs.now
+    }
+{
+    if prefix.len() > 536870912 || xs.len() > 16777216 { return None; }
+    Some(append(prefix, xs))
+}
+
+/// Decode a complete array for a matrix of up to 4096 by 4096 entries.
+#[total]
+pub fn decode_array(bytes: &[u8], count: usize) -> Option<Vec<f64>>
+    ensures sound {
+        (xs : List specs.Float) → result ≡ Some xs →
+            (length bytes.now ≡ count * 8) × (xs ≡ specs.unpack count bytes.now)
+    }
+{
+    if count > 16777216 || bytes.len() != count * 8 { return None; }
     Some(read(bytes, count))
 }

@@ -31,7 +31,7 @@ capacity e i = nat (N.◌*◌ i (2 ^ e))
 
 -- Binary64's smallest step is 2^-1074. All the counts we need fit in
 -- the significand. The add_val premise below checks the exponent range.
-capacity-held : (e i : ℕ) → N.◌≤◌ i 4096 → Held binary64 (capacity e i)
+capacity-held : (e i : ℕ) → N.◌≤◌ i 16777216 → Held binary64 (capacity e i)
 capacity-held e i short =
     let one : step binary64 1074 ≡ 𝟙 =
         //_same (2 ^ 1074) (2 ^ 1074) 1 1 omega omega omega in
@@ -70,38 +70,40 @@ write-bound e i x safe h =
         (subst (λ q. q ≤ capacity e i) (sym eq) h) in
     grind_qf only small
 
-pub accumulate-at : (e i : ℕ) (x y : Float) → N.◌<◌ i 4096
-    → N.◌≤◌ (N.◌*◌ 4096 (2 ^ e)) (2 ^ 1020)
+-- A raw sum can span a whole matrix. A product reduction spans just
+-- one axis and its terms can be much larger, so use a separate limit.
+pub accumulate-at : (cap e i : ℕ) (x y : Float) → N.◌≤◌ cap 16777216 → N.◌<◌ i cap
+    → N.◌≤◌ (N.◌*◌ cap (2 ^ e)) (2 ^ 1020)
     → specs.subtotal e i x → specs.subtotal e 1 y → specs.subtotal e (suc i) (F.add binary64 x y)
-accumulate-at e i x y room range px py =
+accumulate-at cap e i x y fits room range px py =
     let (fx, a) = read-bound e i x px in
     let (fy, b) = read-bound e 1 y py in
     let c = capacity e (suc i) in
     let bound : abs (val x + val y) ≤ c =
         lin (abs-add ℚ_algebra (val x) (val y) & a & b & capacity-step e i)
           (reify atom) unfold follows in tt in
-    let ceiling = ≤_trans _ _ _ (capacity-limit e (suc i) 4096 room) (nat_mono _ _ range) in
+    let ceiling = ≤_trans _ _ _ (capacity-limit e (suc i) cap room) (nat_mono _ _ range) in
     let valid = in_range _ (≤_trans _ _ _ bound ceiling) in
     let (finite, eq) = add_val binary64 x y fx fy valid in
-    let rounded = fl_stays binary64 c (val x + val y) (capacity-held e (suc i) room) bound in
+    let rounded = fl_stays binary64 c (val x + val y) (capacity-held e (suc i) (omega only (room, fits))) bound in
     write-bound e (suc i) _ finite (subst (λ q. abs q ≤ c) (sym eq) rounded)
 
-pub accumulate : (i : ℕ) (x y : Float) → N.◌<◌ i 64 → specs.partial i x → specs.partial 1 y
+pub accumulate : (i : ℕ) (x y : Float) → N.◌<◌ i 4096 → specs.partial i x → specs.partial 1 y
     → specs.partial (suc i) (F.add binary64 x y)
-accumulate i x y room = accumulate-at 1000 i x y (omega only room) omega
+accumulate i x y room = accumulate-at 4096 1000 i x y omega room omega
 
-pub accumulated : (i : ℕ) (x : Float) → N.◌≤◌ i 64 → specs.partial i x → specs.summed x
+pub accumulated : (i : ℕ) (x : Float) → N.◌≤◌ i 4096 → specs.partial i x → specs.summed x
 unfolding val
 accumulated i x short h =
     let (finite, a) = read-bound 1000 i x h in
     let (fx, eq) = abs_val x finite in
-    let bound = ≤_trans _ _ _ a (capacity-limit 1000 i 64 short) in
+    let bound = ≤_trans _ _ _ a (capacity-limit 1000 i 4096 short) in
     let ok = (le_iff (with_sign false x) specs.summed_bound fx tt).1
-        (subst (λ q. q ≤ nat (2 ^ 1006)) (sym eq) bound) in
+        (subst (λ q. q ≤ nat (2 ^ 1012)) (sym eq) bound) in
     grind_qf only ok
 
-pub sum-limit : (i : ℕ) (x : Float) → N.◌≤◌ i 4096 → specs.subtotal 500 i x
+pub sum-limit : (i : ℕ) (x : Float) → N.◌≤◌ i 16777216 → specs.subtotal 500 i x
     → specs.within specs.sum_bound x
 sum-limit i x short h =
     let (finite, a) = read-bound 500 i x h in
-    write-bound 512 1 x finite (≤_trans _ _ _ a (capacity-limit 500 i 4096 short))
+    write-bound 524 1 x finite (≤_trans _ _ _ a (capacity-limit 500 i 16777216 short))

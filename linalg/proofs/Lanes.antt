@@ -46,7 +46,7 @@ restore _ [] (_ ∷ _) eq _ = grind_qf only eq
 restore _ (_ ∷ _) [] eq _ = grind_qf only eq
 
 -- Apply the same rounding argument independently to all lanes.
-advance : (t : ℕ) (xs ys : List Float) → t < 64
+advance : (t : ℕ) (xs ys : List Float) → t < 4096
     → specs.bounded (limit t) xs → specs.bounded (limit 1) ys
     → specs.bounded (limit (suc t)) (zip_with (add binary64) xs ys)
 unfolding zip_with
@@ -55,7 +55,7 @@ advance _ (_ ∷ _) [] _ _ _ = tt
 advance t (x ∷ xs) (y ∷ ys) room a b =
     (accumulate t x y room a.0 b.0, advance t xs ys room a.1 b.1)
 
-finish : (t : ℕ) (xs : List Float) → t ≤ 64
+finish : (t : ℕ) (xs : List Float) → t ≤ 4096
     → specs.bounded (limit t) xs → specs.all_summed xs
 finish _ [] _ _ = tt
 finish t (x ∷ xs) short ok = (accumulated t x short ok.0, finish t xs short ok.1)
@@ -166,7 +166,7 @@ lanes-group-loop-t-preserved generics known =
           at known.mul-p.ensures.value) size in
     let prior = known.loop-t.acc in
     let sums = zip_with (add binary64) prior products in
-    let room : t < 64 = omega only (known.loop-t-test.is, known.requires.bounds) in
+    let room : t < 4096 = omega only (known.loop-t-test.is, known.requires.bounds) in
     let small = advance t prior products room known.loop-t.invariant.2 size in
     let calculated = restore (limit (suc t)) known.add-acc.result sums
         (rw exact at known.add-acc.ensures.value) small in
@@ -190,7 +190,7 @@ pair-step : (k t width base : ℕ) (a b : List Float) (x : Float)
     (prior products sums : List Float)
     → get_elem? a (base + t) ≡ some x
     → specs.all_moderate a × specs.all_moderate b
-    → t < k → k ≤ 64 → length b ≡ k * width
+    → t < k → k ≤ 4096 → length b ≡ k * width
     → floats products ≡ zip_with (mul binary64) (replicate width x) (take width (drop (t * width) b))
     → floats sums ≡ zip_with (add binary64) prior products
     → prior ≡ specs.one_row t width width (specs.skip base a) b
@@ -253,7 +253,7 @@ lanes-pair-loop-t-preserved generics known =
 pub lanes-pair-returns-clause-magnitude {𝓁} : lanes-pair-returns-clause-magnitude-goal {𝓁}
 lanes-pair-returns-clause-magnitude generics known =
     let t = known.loop-t.t in
-    let short : t ≤ 64 = omega only (known.loop-t.invariant.0, known.requires.bounds) in
+    let short : t ≤ 4096 = omega only (known.loop-t.invariant.0, known.requires.bounds) in
     rw (known.to_array.ensures.value, known.to_array-2.ensures.value)
         (finish t known.loop-t.first short known.loop-t.invariant.3,
          finish t known.loop-t.second short known.loop-t.invariant.4)

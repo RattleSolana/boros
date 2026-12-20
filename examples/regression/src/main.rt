@@ -16,7 +16,7 @@ fn checked_cases() -> u8
     let Some(p) = linalg::checked_forward(&[], &w, &b, 2, 0, 1) else { return 11; };
     if p[0] != 2.0 || p[1] != 2.0 { return 12; }
     if linalg::checked_forward(&[], &[], &[], 0, 0, 0).is_some() { return 13; }
-    if linalg::checked_forward(&[], &[], &[0.0], 65, 0, 1).is_some() { return 14; }
+    if linalg::checked_forward(&[], &[], &[0.0], 4097, 0, 1).is_some() { return 14; }
     if linalg::checked_fit(&[], &[], &[0.0], &[], 0, 0, 1, -1.0, 0).is_some() { return 15; }
     if linalg::checked_fit(&[], &[], &[0.0], &[], 1, 0, 1, 0.0, 0).is_some() { return 16; }
 

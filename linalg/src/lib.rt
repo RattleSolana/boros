@@ -56,7 +56,7 @@ pub fn checked_matrix(xs: &[f64], m: usize, n: usize) -> Option<Vec<f64>>
     ensures accepts { specs.matrix_input m n xs.now → result ≡ Some xs.now }
     ensures valid { (v : List specs.Float) → result ≡ Some v → specs.matrix_input m n xs.now }
 {
-    if m > 64 || n > 64 || xs.len() != m * n || !all_moderate(xs) {
+    if m > 4096 || n > 4096 || xs.len() != m * n || !all_moderate(xs) {
         return None;
     }
     let mut out: Vec<f64> = Vec::with_capacity(m * n);
@@ -72,7 +72,7 @@ pub fn checked_matrix(xs: &[f64], m: usize, n: usize) -> Option<Vec<f64>>
 #[total]
 pub fn dot(xs: &[f64], ys: &[f64]) -> f64
     requires lengths { length xs.now ≡ length ys.now }
-    requires short { length xs.now ≤ 64 }
+    requires short { length xs.now ≤ 4096 }
     requires finite { specs.all_moderate xs.now × specs.all_moderate ys.now }
     ensures { result ≡ specs.dot xs.now ys.now }
     ensures magnitude { specs.summed result }
@@ -92,7 +92,7 @@ pub fn checked_dot(xs: &[f64], ys: &[f64]) -> Option<f64>
     ensures accepts { specs.dot_inputs xs.now ys.now → result ≡ Some (specs.dot xs.now ys.now) }
     ensures valid { (d : specs.Float) → result ≡ Some d → specs.dot_inputs xs.now ys.now × specs.summed d }
 {
-    if xs.len() > 64 || xs.len() != ys.len() || !all_moderate(xs) || !all_moderate(ys) {
+    if xs.len() > 4096 || xs.len() != ys.len() || !all_moderate(xs) || !all_moderate(ys) {
         return None;
     }
     Some(dot(xs, ys))
@@ -102,7 +102,7 @@ pub fn checked_dot(xs: &[f64], ys: &[f64]) -> Option<f64>
 #[total]
 pub fn matmul(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Vec<f64>
     requires shape { length a.now ≡ m * k × length b.now ≡ k * n }
-    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
     requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
     ensures { result ≡ specs.matmul m k n a.now b.now }
     ensures size { length result ≡ m * n }
@@ -115,7 +115,7 @@ pub fn matmul(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Vec<f64>
 #[total]
 pub fn matmul_lanes(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Vec<f64>
     requires shape { length a.now ≡ m * k × length b.now ≡ k * n }
-    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
     requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
     ensures { result ≡ specs.matmul m k n a.now b.now }
     ensures size { length result ≡ m * n }
@@ -129,7 +129,7 @@ pub fn matmul_lanes(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Vec<f
 #[total]
 fn product(a: &[f64], b: &[f64], m: usize, k: usize, n: usize, lanes: bool) -> Vec<f64>
     requires shape { length a.now ≡ m * k × length b.now ≡ k * n }
-    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
     requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
     ensures { result ≡ specs.matmul m k n a.now b.now }
     ensures size { length result ≡ m * n }
@@ -235,7 +235,7 @@ fn checked_product(a: &[f64], b: &[f64], m: usize, k: usize, n: usize, lanes: bo
             specs.product_inputs m k n a.now b.now × length v ≡ m * n × specs.all_summed v
     }
 {
-    if m > 64 || k > 64 || n > 64 || a.len() != m * k || b.len() != k * n {
+    if m > 4096 || k > 4096 || n > 4096 || a.len() != m * k || b.len() != k * n {
         return None;
     }
     if !all_moderate(a) || !all_moderate(b) { return None; }

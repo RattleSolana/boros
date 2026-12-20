@@ -139,7 +139,7 @@ fn select(value: f64, grad: f64) -> f64
 
 fn gate(values: &[f64], grads: &[f64]) -> Vec<f64>
     requires lengths { length values.now ≡ length grads.now }
-    requires short { length values.now ≤ 4096 }
+    requires short { length values.now ≤ 16777216 }
     ensures { result ≡ specs.gated values.now grads.now }
 {
     let count = values.len();
@@ -166,7 +166,7 @@ pub fn relu(input: &Tensor, grad: &Tensor) -> Option<Tensor>
     if input.rows() != grad.rows() || input.cols() != grad.cols() { return None; }
     let xs = input.values();
     let gs = grad.values();
-    if xs.len() != gs.len() || xs.len() > 4096 { return None; }
+    if xs.len() != gs.len() || xs.len() > 16777216 { return None; }
     let out = gate(xs, gs);
     Tensor::cpu(&out, input.rows(), input.cols())
 }

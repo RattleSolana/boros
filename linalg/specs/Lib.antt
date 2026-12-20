@@ -50,7 +50,7 @@ abbrev pub partial : ℕ → Float → Type 0
 partial = subtotal 1000
 
 abbrev pub sum_bound : Float
-sum_bound = fin false 1 (pos 512)
+sum_bound = fin false 1 (pos 524)
 
 abbrev pub pair_bound : Float
 pair_bound = fin false 2 (pos 500)
@@ -62,7 +62,7 @@ abbrev pub update_bound : Float
 update_bound = fin false 2 (pos 1000)
 
 abbrev pub summed_bound : Float
-summed_bound = fin false 1 (pos 1006)
+summed_bound = fin false 1 (pos 1012)
 
 abbrev pub summed : Float → Type 0
 summed = within summed_bound
@@ -71,10 +71,10 @@ abbrev pub all_summed : List Float → Type 0
 all_summed = bounded summed_bound
 
 abbrev pub matrix_input : ℕ → ℕ → List Float → Type 0
-matrix_input m n xs = (m ≤ 64) × (n ≤ 64) × (length xs ≡ m * n) × all_moderate xs
+matrix_input m n xs = (m ≤ 4096) × (n ≤ 4096) × (length xs ≡ m * n) × all_moderate xs
 
 abbrev pub dot_inputs : List Float → List Float → Type 0
-dot_inputs xs ys = (length xs ≡ length ys) × (length xs ≤ 64)
+dot_inputs xs ys = (length xs ≡ length ys) × (length xs ≤ 4096)
     × all_moderate xs × all_moderate ys
 
 abbrev pub product_inputs : ℕ → ℕ → ℕ → List Float → List Float → Type 0
@@ -245,7 +245,7 @@ mod _ (m k n : ℕ) (x w b y : List Float) (lr : Float) where
 
 abbrev pub layer_shape : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
 layer_shape m k n xl wl bl =
-    (m ≤ 64) × (k ≤ 64) × (1 ≤ n) × (n ≤ 64)
+    (m ≤ 4096) × (k ≤ 4096) × (1 ≤ n) × (n ≤ 4096)
     × (xl ≡ m * k) × (wl ≡ k * n) × (bl ≡ n)
 
 abbrev pub predict_inputs : ℕ → ℕ → ℕ → List Float → List Float → List Float → Type 0

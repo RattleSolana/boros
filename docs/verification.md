@@ -41,8 +41,8 @@ The specifications live in [boros/specs](../boros/specs/Lib.antt), [linalg/specs
 | --- | --- |
 | General tensor operand | 2^500 |
 | Product of two operands | 2^1000 |
-| Dot product or matrix entry, up to 64 terms | 2^1006 |
-| Sum, up to 4,096 operands | 2^512 |
+| Dot product or matrix entry, up to 4,096 terms | 2^1012 |
+| Sum, up to 16,777,216 operands | 2^524 |
 | Elementwise add or subtract | 2^501 |
 | ReLU | 2^500 |
 | Raw pointwise SGD, including the learning rate as a bounded operand | 2^1001 |

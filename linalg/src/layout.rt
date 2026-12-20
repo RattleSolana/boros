@@ -4,7 +4,7 @@
 
 #[total]
 pub fn full(count: usize, value: f64) -> Vec<f64>
-    requires short { count ≤ 4096 }
+    requires short { count ≤ 16777216 }
     requires finite { specs.moderate value }
     ensures { result ≡ specs.filled count value }
     ensures size { length result ≡ count }
@@ -23,7 +23,7 @@ pub fn full(count: usize, value: f64) -> Vec<f64>
 #[total]
 pub fn transpose(xs: &[f64], m: usize, n: usize) -> Vec<f64>
     requires shape { length xs.now ≡ m * n }
-    requires bounds { m ≤ 64 × n ≤ 64 }
+    requires bounds { m ≤ 4096 × n ≤ 4096 }
     requires finite { specs.all_moderate xs.now }
     ensures { result ≡ specs.transpose m n xs.now }
     ensures size { length result ≡ n * m }
@@ -45,7 +45,7 @@ pub fn transpose(xs: &[f64], m: usize, n: usize) -> Vec<f64>
 /// Repeat one bias row m times. Empty rows give an empty buffer.
 #[total]
 pub fn broadcast_rows(xs: &[f64], m: usize) -> Vec<f64>
-    requires bounds { m ≤ 64 × length xs.now ≤ 64 }
+    requires bounds { m ≤ 4096 × length xs.now ≤ 4096 }
     requires finite { specs.all_moderate xs.now }
     ensures { result ≡ specs.broadcast_rows m xs.now }
     ensures size { length result ≡ m * length xs.now }

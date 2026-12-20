@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Elementwise loops. Each one folds left to right, matching `specs`.
-// A tensor may be 64 by 64, so these buffers hold up to 4096 values.
+// A tensor may be 4096 by 4096, so these buffers hold up to 16777216 values.
 // The contracts specify the order of binary64 operations. Products of
 // moderate operands have magnitude at most 2^1000. A caller chaining two
 // operations must check that the first result meets the next input bound.
@@ -10,7 +10,7 @@
 
 #[total]
 pub fn sum(xs: &[f64]) -> f64
-    requires short { length xs.now ≤ 4096 }
+    requires short { length xs.now ≤ 16777216 }
     requires finite { specs.all_moderate xs.now }
     ensures { result ≡ specs.sum xs.now }
     ensures magnitude { specs.within specs.sum_bound result }
@@ -26,7 +26,7 @@ pub fn sum(xs: &[f64]) -> f64
 
 #[total]
 pub fn relu(xs: &[f64]) -> Vec<f64>
-    requires short { length xs.now ≤ 4096 }
+    requires short { length xs.now ≤ 16777216 }
     requires finite { specs.all_moderate xs.now }
     ensures { result ≡ specs.relu_all xs.now }
     ensures size { length result ≡ length xs.now }
@@ -47,7 +47,7 @@ pub fn relu(xs: &[f64]) -> Vec<f64>
 #[total]
 pub fn add(xs: &[f64], ys: &[f64]) -> Vec<f64>
     requires lengths { length xs.now ≡ length ys.now }
-    requires short { length xs.now ≤ 4096 }
+    requires short { length xs.now ≤ 16777216 }
     requires finite { specs.all_moderate xs.now × specs.all_moderate ys.now }
     ensures { result ≡ specs.zip_add xs.now ys.now }
     ensures size { length result ≡ length xs.now }
@@ -66,7 +66,7 @@ pub fn add(xs: &[f64], ys: &[f64]) -> Vec<f64>
 #[total]
 pub fn sub(xs: &[f64], ys: &[f64]) -> Vec<f64>
     requires lengths { length xs.now ≡ length ys.now }
-    requires short { length xs.now ≤ 4096 }
+    requires short { length xs.now ≤ 16777216 }
     requires finite { specs.all_moderate xs.now × specs.all_moderate ys.now }
     ensures { result ≡ specs.zip_sub xs.now ys.now }
     ensures size { length result ≡ length xs.now }
@@ -85,7 +85,7 @@ pub fn sub(xs: &[f64], ys: &[f64]) -> Vec<f64>
 #[total]
 pub fn mul(xs: &[f64], ys: &[f64]) -> Vec<f64>
     requires lengths { length xs.now ≡ length ys.now }
-    requires short { length xs.now ≤ 4096 }
+    requires short { length xs.now ≤ 16777216 }
     requires finite { specs.all_moderate xs.now × specs.all_moderate ys.now }
     ensures { result ≡ specs.zip_mul xs.now ys.now }
     ensures size { length result ≡ length xs.now }
@@ -104,7 +104,7 @@ pub fn mul(xs: &[f64], ys: &[f64]) -> Vec<f64>
 #[total]
 pub fn sgd(values: &[f64], grads: &[f64], lr: f64) -> Vec<f64>
     requires lengths { length values.now ≡ length grads.now }
-    requires short { length values.now ≤ 4096 }
+    requires short { length values.now ≤ 16777216 }
     requires finite {
         specs.all_moderate values.now × specs.all_moderate grads.now × specs.moderate lr
     }

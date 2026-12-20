@@ -107,6 +107,10 @@ impl Tensor {
     /// Construct a CPU tensor without panicking on invalid shape or values.
     /// Values must be finite and have magnitude at most 2^500.
     pub fn try_cpu(data: &[f64], rows: usize, cols: usize) -> Result<Self, ModelError> {
+        // The experimental nn API still uses the smaller layer and tape formats.
+        if rows > 64 || cols > 64 || data.len() != rows * cols {
+            return Err(ModelError::Shape);
+        }
         match linalg::checked_matrix(data, rows, cols) {
             Some(buffer) => Ok(Self {
                 data: buffer,
@@ -114,16 +118,11 @@ impl Tensor {
                 cols,
                 device: Device::Cpu,
             }),
-            None => {
-                if rows > 64 || cols > 64 || data.len() != rows * cols {
-                    return Err(ModelError::Shape);
-                }
-                Err(ModelError::NumericalDomain)
-            }
+            None => Err(ModelError::NumericalDomain),
         }
     }
     /// Copies `data`. `rows * cols` has to be its length, and neither
-    /// dimension may pass 64, which is the kernel's bound.
+    /// dimension may pass 64 in this interface.
     pub fn cpu(data: &[f64], rows: usize, cols: usize) -> Self {
         assert!(rows <= 64 && cols <= 64);
         assert!(data.len() == rows * cols);

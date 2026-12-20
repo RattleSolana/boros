@@ -83,7 +83,7 @@ abbrev pub gated : List Float → List Float → List Float
 gated = zip select
 
 abbrev pub can_relu : Matrix → Matrix → Type 0
-can_relu x g = matches x g × (length x.2 ≡ length g.2) × (length x.2 ≤ 4096)
+can_relu x g = matches x g × (length x.2 ≡ length g.2) × (length x.2 ≤ 16777216)
     × matrix_input x.0 x.1 (gated x.2 g.2)
 
 abbrev pub relu_grad : Matrix → Matrix → Matrix
