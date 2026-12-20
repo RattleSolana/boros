@@ -1,0 +1,44 @@
+#!/bin/sh
+# Release check. All compilation and execution take place on x86-64 Linux.
+set -eu
+case $# in
+    1|2) ;;
+    *) echo "usage: $0 RATTLE_ROOT [NEW_ARTIFACT_DIRECTORY]" >&2; exit 2 ;;
+esac
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+rattle=$(CDPATH= cd -- "$1" && pwd -P)
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONOPTIMIZE=0
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+export BOROS_STRICT_TOOLCHAIN=1
+# Some negative tests deliberately abort the experimental executables.
+ulimit -c 0
+sh "$root/scripts/check-rattle.sh" "$rattle"
+if [ "$#" -eq 2 ]; then
+    mkdir -- "$2"
+    out=$(CDPATH= cd -- "$2" && pwd -P)
+else
+    out=$(mktemp -d "${TMPDIR:-/tmp}/boros-check.XXXXXXXX")
+    trap 'rm -rf -- "$out"' EXIT
+    trap 'exit 1' HUP INT TERM
+fi
+
+cd "$root"
+echo "=== Python reference models ==="
+python3 check/reference.py
+echo "=== Proof-enabled builds, executions and negative controls ==="
+python3 check/proof.py "$rattle" --artifacts "$out/verified"
+echo "=== Unproved example executables ==="
+sh scripts/build-unproved.sh "$rattle" "$out/unproved"
+python3 check/binaries.py "$out/unproved"
+python3 check/csv_cli.py "$out/unproved/boros"
+echo "=== Unproved compiled differential, guard and persistence tests ==="
+for test in matmul_differential tensor_bounds model_errors linear_errors linear_grad checkpoint linear_persistence adam fit autodiff models; do
+    python3 "check/$test.py" "$rattle"
+done
+(
+    cd "$out"
+    sha256sum verified/* unproved/* > SHA256SUMS
+    sha256sum --check SHA256SUMS
+)
+echo "Boros release checks passed"

@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+//! In-memory BOROSLN1 codec. The filesystem is outside this crate.
+
+#![targets("x86_64-linux")]
+
+use core::slice::copy_chunk_at;
+
+#[total]
+fn append(prefix: Vec<u8>, xs: &[f64]) -> Vec<u8>
+    requires size { length prefix ≤ 33290 × length xs.now ≤ 4096 }
+    ensures { result ≡ prefix ++ specs.pack xs.now }
+    ensures size { length result ≡ length prefix + length xs.now * 8 }
+{
+    let mut out = prefix;
+    let mut i = 0;
+    while i < xs.len() {
+        out.extend_from_slice(&xs[i].to_le_bytes());
+        i += 1;
+    }
+    out
+}
+
+#[total]
+fn read(bytes: &[u8], count: usize) -> Vec<f64>
+    requires size { count ≤ 4096 × count * 8 ≤ length bytes.now }
+    ensures { result ≡ specs.unpack count bytes.now }
+    ensures size { length result ≡ count }
+{
+    let mut out: Vec<f64> = Vec::with_capacity(count);
+    let mut i = 0;
+    while i < count {
+        let word: [u8; 8] = copy_chunk_at(bytes, i * 8);
+        out.push(f64::from_le_bytes(word));
+        i += 1;
+    }
+    out
+}
+
+/// Encode k-by-n row-major weights and one bias row, preserving all bits.
+#[total]
+pub fn encode_linear(w: &[f64], b: &[f64], k: usize, n: usize) -> Option<Vec<u8>>
+    ensures accepts {
+        specs.model k n w.now b.now → result ≡ Some (specs.encoded k n w.now b.now)
+    }
+    ensures valid {
+        (file : List ℕ) → result ≡ Some file →
+            specs.model k n w.now b.now × length file ≡ 10 + (k * n + n) * 8
+    }
+    ensures readable {
+        (file : List ℕ) → result ≡ Some file → specs.represents file k n w.now b.now
+    }
+{
+    if k > 64 || n == 0 || n > 64 || w.len() != k * n || b.len() != n { return None; }
+    if !linalg::trainable(w) || !linalg::trainable(b) { return None; }
+    let mut bytes: Vec<u8> = Vec::with_capacity(10 + (k * n + n) * 8);
+    bytes.extend_from_slice(b"BOROSLN1");
+    bytes.push(k as u8);
+    bytes.push(n as u8);
+    let bytes = append(bytes, w);
+    Some(append(bytes, b))
+}
+
+/// Decode one complete checkpoint. No allocation depends on unchecked sizes.
+#[total]
+pub fn decode_linear(bytes: &[u8]) -> Option<(usize, usize, Vec<f64>, Vec<f64>)>
+    ensures accepts {
+        (k n : ℕ) (w b : List specs.Float) → specs.represents bytes.now k n w b →
+            result ≡ Some (k, n, w, b)
+    }
+    ensures valid {
+        (k n : ℕ) (w b : List specs.Float) → result ≡ Some (k, n, w, b) →
+            specs.represents bytes.now k n w b
+    }
+{
+    if bytes.len() < 10 { return None; }
+    let [a, b, c, d, e, f, g, h, rows, cols] = copy_chunk_at(bytes, 0);
+    if a != b'B' || b != b'O' || c != b'R' || d != b'O'
+        || e != b'S' || f != b'L' || g != b'N' || h != b'1' { return None; }
+    let k = rows as usize;
+    let n = cols as usize;
+    if k > 64 || n == 0 || n > 64 || bytes.len() != 10 + (k * n + n) * 8 {
+        return None;
+    }
+    let w = read(bytes.split_at(10).1, k * n);
+    let b = read(bytes.split_at(10 + k * n * 8).1, n);
+    if !linalg::trainable(&w) || !linalg::trainable(&b) { return None; }
+    Some((k, n, w, b))
+}

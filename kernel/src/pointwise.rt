@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+
+#[total]
+pub fn add_bias(rows: &[f64], bias: &[f64], n: usize) -> Vec<f64>
+    requires width { n ≥ 1 × n ≤ 64 × length bias.now ≡ n }
+    requires tiled { length rows.now % n ≡ 0 × length rows.now / n ≤ 64 }
+    requires finite { specs.all_summed rows.now × specs.all_moderate bias.now }
+    ensures { result ≡ specs.add_bias n rows.now bias.now }
+{
+    let mut out: Vec<f64> = Vec::new();
+    if n == 0 {
+        return out;
+    }
+    let mut base = 0;
+    while base < rows.len() {
+        let mut j = 0;
+        while j < n {
+            out.push(rows[base + j] + bias[j]);
+            j += 1;
+        }
+        base += n;
+    }
+    out
+}
+
+#[total]
+pub fn sse(pred: &[f64], target: &[f64]) -> f64
+    requires lengths { length pred.now ≡ length target.now }
+    requires short { length pred.now ≤ 4096 }
+    requires finite { specs.all_moderate pred.now × specs.all_moderate target.now }
+    ensures { result ≡ specs.sse pred.now target.now }
+{
+    let mut acc = 0.0;
+    let mut i = 0;
+    while i < pred.len() {
+        let diff = pred[i] - target[i];
+        acc = acc + diff * diff;
+        i += 1;
+    }
+    acc
+}

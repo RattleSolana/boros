@@ -1,0 +1,161 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Count the processed pairs directly in dot_from. The value is a left fold
+-- in binary64. The partial sum stays below i times the largest product.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from native.List use length, take
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+from Rattle.linalg.crate.given use bounded-given, checked_matrix-given, dot-given, product-given, lanes-group-given
+from RattleIeee.Float use fin
+from RattleIntegers.Integer use pos
+from std.Bool use false
+from RattleSep.Proofs.Ieee.Class use NotNan
+use Rattle.linalg.specs
+from Rattle.linalg.crate.given use
+    linear-fit-given,
+    layout-full-given, layout-transpose-given, layout-broadcast_rows-given,
+    pointwise-add-given, pointwise-sub-given, pointwise-mul-given, pointwise-sgd-given,
+    pointwise-relu-given, pointwise-sum-given
+
+abbrev pub linear-fit {𝓁} : linear-fit-given {𝓁, _}
+linear-fit = record {
+  loop-i = λ now. (now.i ≤ now.steps)
+      × ((now.weights, now.bias) ≡ specs.iterate now.m now.k now.n now.x.now
+          now.args.w now.args.b now.y.now now.lr now.i)
+      × specs.accepts now.m now.k now.n now.x.now now.args.w now.args.b now.y.now now.lr now.i
+      × specs.parameters now.k now.n now.weights now.bias;
+  loop-i-measure = λ now. now.steps - now.i;
+}
+
+abbrev pub layout-full {𝓁} : layout-full-given {𝓁, _}
+layout-full = record {
+  loop-i = λ now. (now.i ≤ now.count)
+      × (now.out ≡ specs.filled now.i now.value)
+      × (length now.out ≡ now.i) × specs.all_moderate now.out;
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub layout-transpose {𝓁} : layout-transpose-given {𝓁, _}
+layout-transpose = record {
+  loop-col = λ now. (now.col ≤ now.n)
+      × (now.out ≡ specs.columns now.col now.m now.n now.xs.now)
+      × (length now.out ≡ now.col * now.m) × specs.all_moderate now.out;
+  loop-col-measure = λ now. now.n - now.col;
+  loop-row = λ now. (now.row ≤ now.m)
+      × (now.out ≡ now.out-initial ++ specs.column now.row now.n now.col now.xs.now)
+      × (length now.out ≡ now.col * now.m + now.row) × specs.all_moderate now.out;
+  loop-row-measure = λ now. now.m - now.row;
+}
+
+abbrev pub layout-broadcast_rows {𝓁} : layout-broadcast_rows-given {𝓁, _}
+layout-broadcast_rows = record {
+  loop-row = λ now. (now.row ≤ now.m)
+      × (now.out ≡ specs.broadcast_rows now.row now.xs.now)
+      × (length now.out ≡ now.row * length now.xs.now) × specs.all_moderate now.out;
+  loop-row-measure = λ now. now.m - now.row;
+  loop-col = λ now. (now.col ≤ length now.xs.now)
+      × (now.out ≡ now.out-initial ++ take now.col now.xs.now)
+      × (length now.out ≡ now.row * length now.xs.now + now.col) × specs.all_moderate now.out;
+  loop-col-measure = λ now. length now.xs - now.col;
+}
+
+abbrev pub bounded {𝓁} : bounded-given {𝓁, _}
+bounded = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now)
+      × specs.bounded now.limit (take now.i now.xs.now);
+  loop-i-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub checked_matrix {𝓁} : checked_matrix-given {𝓁, _}
+checked_matrix = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now)
+      × (now.out ≡ take now.i now.xs.now);
+  loop-i-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub lanes-group {𝓁} : (generics : _) → lanes-group-given {𝓁, _} generics
+lanes-group generics = record {
+  loop-t = λ now. (now.t ≤ now.k)
+      × (now.acc ≡ specs.one_row now.t now.n generics.WIDTH
+          (specs.skip now.base now.a.now) (specs.skip now.col now.b.now))
+      × specs.bounded (fin false now.t (pos 1000)) now.acc;
+  loop-t-measure = λ now. now.k - now.t;
+}
+
+abbrev pub dot {𝓁} : dot-given {𝓁, _}
+dot = record {
+  loop-i = λ now. (now.i ≤ length now.args.xs.now)
+      × (now.acc ≡ specs.dot_pair specs.one now.i now.args.xs.now now.args.ys.now)
+      × NotNan now.acc × specs.partial now.i now.acc;
+  loop-i-measure = λ now. length now.args.xs - now.i;
+}
+
+-- The outer two loops finish rows and cells respectively. At the start of
+-- each cell the two slices point at the row and column being multiplied.
+abbrev pub product {𝓁} : product-given {𝓁, _}
+product = record {
+  loop-row = λ now. (now.row ≤ now.m)
+      × (now.out ≡ specs.rows now.row now.k now.n now.a.now now.b.now)
+      × specs.all_summed now.out;
+  loop-row-measure = λ now. now.m - now.row;
+  loop-col = λ now. (now.col ≤ now.n)
+      × (now.out ≡ now.out-initial ++ specs.one_row now.k now.n now.col
+          (specs.skip (now.row * now.k) now.a.now) now.b.now)
+      × specs.all_summed now.out;
+  loop-col-measure = λ now. now.n - now.col;
+  loop-t = λ now. (now.t ≤ now.k)
+      × (now.acc ≡ specs.dot_pair now.n now.t
+          (specs.skip (now.row * now.k) now.a.now) (specs.skip now.col now.b.now))
+      × NotNan now.acc × specs.partial now.t now.acc;
+  loop-t-measure = λ now. now.k - now.t;
+}
+
+abbrev pub pointwise-sum {𝓁} : pointwise-sum-given {𝓁, _}
+pointwise-sum = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now)
+      × (now.acc ≡ specs.sum (take now.i now.xs.now))
+      × NotNan now.acc × specs.subtotal 500 now.i now.acc;
+  loop-i-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub pointwise-relu {𝓁} : pointwise-relu-given {𝓁, _}
+pointwise-relu = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now)
+      × (now.out ≡ specs.relu_all (take now.i now.xs.now))
+      × (length now.out ≡ now.i) × specs.bounded specs.bound now.out;
+  loop-i-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub pointwise-add {𝓁} : pointwise-add-given {𝓁, _}
+pointwise-add = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now)
+      × (now.out ≡ specs.zip_add (take now.i now.xs.now) (take now.i now.ys.now))
+      × (length now.out ≡ now.i) × specs.bounded specs.pair_bound now.out;
+  loop-i-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub pointwise-sub {𝓁} : pointwise-sub-given {𝓁, _}
+pointwise-sub = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now)
+      × (now.out ≡ specs.zip_sub (take now.i now.xs.now) (take now.i now.ys.now))
+      × (length now.out ≡ now.i) × specs.bounded specs.pair_bound now.out;
+  loop-i-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub pointwise-mul {𝓁} : pointwise-mul-given {𝓁, _}
+pointwise-mul = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now)
+      × (now.out ≡ specs.zip_mul (take now.i now.xs.now) (take now.i now.ys.now))
+      × (length now.out ≡ now.i) × specs.bounded specs.product_bound now.out;
+  loop-i-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub pointwise-sgd {𝓁} : pointwise-sgd-given {𝓁, _}
+pointwise-sgd = record {
+  loop-i = λ now. (now.i ≤ length now.values.now)
+      × (now.out ≡ specs.sgd now.lr (take now.i now.values.now) (take now.i now.grads.now))
+      × (length now.out ≡ now.i) × specs.bounded specs.update_bound now.out;
+  loop-i-measure = λ now. length now.values - now.i;
+}

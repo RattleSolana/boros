@@ -1,0 +1,107 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The exact sum of two bounds does not bound a rounded addition in
+-- general. Here each bound is an exactly representable whole number of
+-- steps of size 2^e, so round-to-nearest stays inside it.
+use Prim.Native.Nat as N
+from Prim.Native.Nat use suc, ℕ, ◌^◌
+from native.Nat use mul-le-mul_right, one-mul, suc-mul
+from RattleFloats.Ieee use Float, binary64, fin, with_sign
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.ErrorFree use in_range
+from RattleFloats.Proofs.Exact use //_same, step-add
+from RattleFloats.Proofs.FloatOps use abs_val, add_val, le_iff
+from RattleFloats.Proofs.Held use Held, fl_stays
+from RattleFloats.Proofs.Rounding use fl_of_steps
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌
+from RattleFloats.Value use IsFinite, step, val
+from RattleIntegers.Integer use pos
+from RattleSep.Proofs.Ieee.Class use is_finite
+from RattleSep.Proofs.Ieee.Compare use finite_abs_le
+from RattleTriples.Tests use T
+from reals.Rational.Rat use abs, nat, ℚ, 𝟙, ◌*◌, ◌+◌, ◌≤◌
+from reals.Rational.RatLaws use nat-add, nat-mul, nat_mono, ℚ_algebra, ≤_trans
+from reals.Solver.Linear use ≤_of_≡
+from reals.Solver.Order use abs-add
+from std.Bool use false
+from std.Path use ap, subst, sym, ◌≡◌, ◌∙◌
+use Rattle.linalg.specs
+
+abbrev capacity : ℕ → ℕ → ℚ
+capacity e i = nat (N.◌*◌ i (2 ^ e))
+
+-- Binary64's smallest step is 2^-1074. All the counts we need fit in
+-- the significand. The add_val premise below checks the exponent range.
+capacity-held : (e i : ℕ) → N.◌≤◌ i 4096 → Held binary64 (capacity e i)
+capacity-held e i short =
+    let one : step binary64 1074 ≡ 𝟙 =
+        //_same (2 ^ 1074) (2 ^ 1074) 1 1 omega omega omega in
+    let unit : step binary64 (N.◌+◌ e 1074) ≡ nat (2 ^ e) =
+        step-add binary64 e 1074 ∙
+        lin (multiple (nat (2 ^ e)) one) (reify atom) unfold follows in tt in
+    let exact = fl_of_steps binary64 i (N.◌+◌ e 1074) (omega only short) in
+    subst (Held binary64) (ap (λ q. nat i * q) unit ∙ sym (nat-mul i (2 ^ e))) exact
+
+capacity-step : (e i : ℕ) → capacity e i + capacity e 1 ≤ capacity e (suc i)
+capacity-step e i = ≤_of_≡ ℚ_algebra _ _
+    (ap (λ n. capacity e i + nat n) (one-mul (2 ^ e)) ∙
+        sym (ap nat (suc-mul i (2 ^ e)) ∙ nat-add _ _))
+
+capacity-limit : (e i count : ℕ) → N.◌≤◌ i count → capacity e i ≤ capacity e count
+capacity-limit e i count h = nat_mono _ _ (mul-le-mul_right (2 ^ e) h)
+
+-- Bridge the executable Boolean comparison and the rational magnitude
+-- used by the rounding lemmas. A successful comparison excludes infinity.
+read-bound : (e i : ℕ) (x : Float) → specs.subtotal e i x
+    → IsFinite x × (abs (val x) ≤ capacity e i)
+unfolding is_finite val
+read-bound e i x h =
+    let limit = fin false i (pos e) in
+    let ok = subst T (sym h) tt in
+    let safe : IsFinite x = finite_abs_le x limit tt ok in
+    let (fx, eq) = abs_val x safe in
+    let small = (le_iff (with_sign false x) limit fx tt).0 ok in
+    (safe, subst (λ q. q ≤ capacity e i) eq small)
+
+write-bound : (e i : ℕ) (x : Float) → IsFinite x → abs (val x) ≤ capacity e i → specs.subtotal e i x
+unfolding val
+write-bound e i x safe h =
+    let (fx, eq) = abs_val x safe in
+    let small = (le_iff (with_sign false x) (fin false i (pos e)) fx tt).1
+        (subst (λ q. q ≤ capacity e i) (sym eq) h) in
+    grind_qf only small
+
+pub accumulate-at : (e i : ℕ) (x y : Float) → N.◌<◌ i 4096
+    → N.◌≤◌ (N.◌*◌ 4096 (2 ^ e)) (2 ^ 1020)
+    → specs.subtotal e i x → specs.subtotal e 1 y → specs.subtotal e (suc i) (F.add binary64 x y)
+accumulate-at e i x y room range px py =
+    let (fx, a) = read-bound e i x px in
+    let (fy, b) = read-bound e 1 y py in
+    let c = capacity e (suc i) in
+    let bound : abs (val x + val y) ≤ c =
+        lin (abs-add ℚ_algebra (val x) (val y) & a & b & capacity-step e i)
+          (reify atom) unfold follows in tt in
+    let ceiling = ≤_trans _ _ _ (capacity-limit e (suc i) 4096 room) (nat_mono _ _ range) in
+    let valid = in_range _ (≤_trans _ _ _ bound ceiling) in
+    let (finite, eq) = add_val binary64 x y fx fy valid in
+    let rounded = fl_stays binary64 c (val x + val y) (capacity-held e (suc i) room) bound in
+    write-bound e (suc i) _ finite (subst (λ q. abs q ≤ c) (sym eq) rounded)
+
+pub accumulate : (i : ℕ) (x y : Float) → N.◌<◌ i 64 → specs.partial i x → specs.partial 1 y
+    → specs.partial (suc i) (F.add binary64 x y)
+accumulate i x y room = accumulate-at 1000 i x y (omega only room) omega
+
+pub accumulated : (i : ℕ) (x : Float) → N.◌≤◌ i 64 → specs.partial i x → specs.summed x
+unfolding val
+accumulated i x short h =
+    let (finite, a) = read-bound 1000 i x h in
+    let (fx, eq) = abs_val x finite in
+    let bound = ≤_trans _ _ _ a (capacity-limit 1000 i 64 short) in
+    let ok = (le_iff (with_sign false x) specs.summed_bound fx tt).1
+        (subst (λ q. q ≤ nat (2 ^ 1006)) (sym eq) bound) in
+    grind_qf only ok
+
+pub sum-limit : (i : ℕ) (x : Float) → N.◌≤◌ i 4096 → specs.subtotal 500 i x
+    → specs.within specs.sum_bound x
+sum-limit i x short h =
+    let (finite, a) = read-bound 500 i x h in
+    write-bound 512 1 x finite (≤_trans _ _ _ a (capacity-limit 500 i 4096 short))

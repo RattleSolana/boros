@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Two layers a caller can hand to the trainer: one shared weight, then
+// one shared bias. The trainer does not know this arithmetic. It walks
+// the list and applies `value - lr * grad` to whatever gradient the
+// caller returns.
+//
+// Inputs and parameters stay within 2^80. The scale's output is their
+// product, at most 2^160, and that is the activation the shift accepts.
+// Adding the local bias keeps the prediction under 2^161. The weight
+// gradient stays under 2^249, and the update under 2^330.
+
+#[total]
+pub fn scale_forward(params: &[f64], input: &[f64]) -> Vec<f64>
+    requires shape { length params.now ≡ 1 }
+    requires short { length input.now ≤ 64 }
+    requires finite { specs.all_local params.now × specs.all_local input.now }
+    ensures { result ≡ specs.scale_by (specs.head params.now) input.now }
+{
+    let w = params[0];
+    let mut out: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < input.len() {
+        out.push(w * input[i]);
+        i += 1;
+    }
+    out
+}
+
+#[total]
+pub fn scale_backward(
+    params: &[f64],
+    input: &[f64],
+    upstream: &[f64],
+) -> (Vec<f64>, Vec<f64>)
+    requires shape { length params.now ≡ 1 × length input.now ≡ length upstream.now }
+    requires short { length input.now ≤ 64 }
+    requires finite {
+        specs.all_local params.now × specs.all_local input.now × specs.all_moderate upstream.now
+    }
+    ensures { result ≡ specs.scale_grad params.now input.now upstream.now }
+{
+    let w = params[0];
+    let mut grad_w = 0.0;
+    let mut grad_x: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < input.len() {
+        grad_w = grad_w + upstream[i] * input[i];
+        grad_x.push(upstream[i] * w);
+        i += 1;
+    }
+    let mut weight_grad: Vec<f64> = Vec::new();
+    weight_grad.push(grad_w);
+    (weight_grad, grad_x)
+}
+
+// The bias is local. The activation is allowed up to 2^160, which is
+// the product of two local values. Their sum stays under 2^161, so the
+// addition is finite. A local activation still fits: 2^80 is below 2^160.
+#[total]
+pub fn shift_forward(params: &[f64], input: &[f64]) -> Vec<f64>
+    requires shape { length params.now ≡ 1 }
+    requires short { length input.now ≤ 64 }
+    requires finite { specs.all_local params.now × specs.all_narrow input.now }
+    ensures { result ≡ specs.shift_by (specs.head params.now) input.now }
+{
+    let b = params[0];
+    let mut out: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < input.len() {
+        out.push(input[i] + b);
+        i += 1;
+    }
+    out
+}
+
+#[total]
+pub fn shift_backward(
+    params: &[f64],
+    input: &[f64],
+    upstream: &[f64],
+) -> (Vec<f64>, Vec<f64>)
+    requires shape {
+        length params.now ≡ 1 × length input.now ≡ length upstream.now
+    }
+    requires short { length input.now ≤ 64 }
+    requires finite { specs.all_moderate upstream.now }
+    ensures { result ≡ specs.shift_grad upstream.now }
+{
+    let _bias = params[0];
+    let mut grad_b = 0.0;
+    let mut grad_x: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < upstream.len() {
+        grad_b = grad_b + upstream[i];
+        grad_x.push(upstream[i]);
+        i += 1;
+    }
+    let _input = input.len();
+    let mut bias_grad: Vec<f64> = Vec::new();
+    bias_grad.push(grad_b);
+    (bias_grad, grad_x)
+}
+
+#[total]
+pub fn stack_step(w: f64, b: f64, x: &[f64], y: &[f64], lr: f64) -> (f64, f64)
+    requires shape { length x.now ≡ length y.now }
+    requires short { length x.now ≤ 64 }
+    requires finite {
+        specs.local w × specs.local b × specs.all_local x.now × specs.all_local y.now
+            × specs.local lr
+    }
+    ensures { result ≡ specs.stack_step w b x.now y.now lr }
+{
+    let mut weight: Vec<f64> = Vec::new();
+    weight.push(w);
+    let mut bias: Vec<f64> = Vec::new();
+    bias.push(b);
+    let hidden = scale_forward(&weight, x);
+    let pred = shift_forward(&bias, &hidden);
+    let mut upstream: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < pred.len() {
+        upstream.push((pred[i] - y[i]) * 2.0);
+        i += 1;
+    }
+    let (grad_b, hidden_grad) = shift_backward(&bias, &hidden, &upstream);
+    let (grad_w, _input_grad) = scale_backward(&weight, x, &hidden_grad);
+    (w - lr * grad_w[0], b - lr * grad_b[0])
+}

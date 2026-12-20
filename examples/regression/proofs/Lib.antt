@@ -1,0 +1,13 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.regression.crate.needs use resume-returns-else-decode_linear-goal
+
+-- The checkpoint writer promises precisely what the reader accepts.
+pub resume-returns-else-decode_linear {𝓁} : resume-returns-else-decode_linear-goal {𝓁}
+resume-returns-else-decode_linear known =
+    let encoded = known.encode_linear-bytes.ensures.readable _ known.in-Some-encode_linear.is in
+    let decoded = known.decode_linear-k.ensures.accepts 1 1 known.deref.result.now known.deref-2.result.now
+        (grind_qf only (known.deref-3.ensures.value, encoded)) in
+    grind_qf only (decoded, known.in-None-decode_linear.is)

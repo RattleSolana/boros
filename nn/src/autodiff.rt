@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Experimental reverse-mode differentiation. Each primitive records one
+//! immutable value. Parent indices always precede the result in the tape.
+
+use crate::{ModelError, Tensor};
+use std::rc::Rc;
+
+/// A variable is valid only in its originating tape. Its token outlives
+/// the tape, so a new allocation cannot silently reuse its identity.
+#[derive(Clone)]
+pub struct Var {
+    key: Rc<u8>,
+    index: usize,
+}
+
+#[derive(Copy, Clone)]
+enum Op {
+    Input,
+    Constant,
+    Add(usize, usize),
+    Sub(usize, usize),
+    Mul(usize, usize),
+    Matmul(usize, usize),
+    Relu(usize),
+    Transpose(usize),
+    Broadcast(usize),
+    Sum(usize),
+    Mean(usize),
+}
+
+struct Node {
+    value: Tensor,
+    op: Op,
+    tracked: bool,
+}
+
+/// Build one graph per forward pass. Dropping the tape releases its values.
+/// Backward reads the graph and returns a fresh set of accumulated gradients.
+pub struct Tape {
+    key: Rc<u8>,
+    nodes: Vec<Node>,
+}
+
+pub struct Gradients {
+    key: Rc<u8>,
+    values: Vec<Option<Tensor>>,
+}
+
+impl Gradients {
+    /// Disconnected variables have no gradient. A variable introduced after
+    /// this backward pass is outside the snapshot and returns WrongTape.
+    pub fn get(&self, var: &Var) -> Result<Option<&Tensor>, ModelError> {
+        if !Rc::ptr_eq(&self.key, &var.key) || var.index >= self.values.len() {
+            return Err(ModelError::WrongTape);
+        }
+        Ok(self.values[var.index].as_ref())
+    }
+
+    pub fn require(&self, var: &Var) -> Result<&Tensor, ModelError> {
+        self.get(var)?.ok_or(ModelError::NoGradient)
+    }
+}
+
+fn accumulate(slot: &mut Option<Tensor>, contribution: Tensor) -> Result<(), ModelError> {
+    let total = match slot.take() {
+        Some(prior) => prior.try_add(&contribution)?,
+        None => contribution,
+    };
+    *slot = Some(total);
+    Ok(())
+}
+
+impl Tape {
+    pub fn new() -> Self {
+        Self {
+            key: Rc::new(0),
+            nodes: Vec::new(),
+        }
+    }
+
+    /// Release all saved tensors and invalidate variables on this tape.
+    /// Existing gradient snapshots still support their original variables.
+    pub fn clear(&mut self) {
+        self.nodes.clear();
+        self.key = Rc::new(0);
+    }
+
+    /// Number of saved tensors, including inputs and constants.
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    fn record(&mut self, value: Tensor, op: Op) -> Var {
+        let index = self.nodes.len();
+        let tracked = match op {
+            Op::Input => true,
+            Op::Constant => false,
+            Op::Add(a, b) | Op::Sub(a, b) | Op::Mul(a, b) | Op::Matmul(a, b) => {
+                self.nodes[a].tracked || self.nodes[b].tracked
+            }
+            Op::Relu(a) | Op::Transpose(a) | Op::Broadcast(a) | Op::Sum(a) | Op::Mean(a) => {
+                self.nodes[a].tracked
+            }
+        };
+        self.nodes.push(Node { value, op, tracked });
+        Var {
+            key: self.key.clone(),
+            index,
+        }
+    }
+
+    /// Save a snapshot. Further changes to the caller's parameters cannot
+    /// affect a pass through this tape.
+    pub fn variable(&mut self, value: &Tensor) -> Result<Var, ModelError> {
+        value.check_moderate()?;
+        Ok(self.record(value.clone(), Op::Input))
+    }
+
+    /// Save a forward value whose gradient is never requested.
+    pub fn constant(&mut self, value: &Tensor) -> Result<Var, ModelError> {
+        value.check_moderate()?;
+        Ok(self.record(value.clone(), Op::Constant))
+    }
+
+    pub fn value(&self, var: &Var) -> Result<&Tensor, ModelError> {
+        if !Rc::ptr_eq(&self.key, &var.key) || var.index >= self.nodes.len() {
+            return Err(ModelError::WrongTape);
+        }
+        Ok(&self.nodes[var.index].value)
+    }
+
+    pub fn add(&mut self, a: &Var, b: &Var) -> Result<Var, ModelError> {
+        let value = self.value(a)?.try_add(self.value(b)?)?;
+        Ok(self.record(value, Op::Add(a.index, b.index)))
+    }
+
+    pub fn sub(&mut self, a: &Var, b: &Var) -> Result<Var, ModelError> {
+        let value = self.value(a)?.try_sub(self.value(b)?)?;
+        Ok(self.record(value, Op::Sub(a.index, b.index)))
+    }
+
+    pub fn mul(&mut self, a: &Var, b: &Var) -> Result<Var, ModelError> {
+        let value = self.value(a)?.try_mul(self.value(b)?)?;
+        Ok(self.record(value, Op::Mul(a.index, b.index)))
+    }
+
+    pub fn matmul(&mut self, a: &Var, b: &Var) -> Result<Var, ModelError> {
+        let value = self.value(a)?.try_matmul_wide(self.value(b)?)?;
+        Ok(self.record(value, Op::Matmul(a.index, b.index)))
+    }
+
+    pub fn relu(&mut self, x: &Var) -> Result<Var, ModelError> {
+        let value = self.value(x)?.try_relu()?;
+        Ok(self.record(value, Op::Relu(x.index)))
+    }
+
+    pub fn transpose(&mut self, x: &Var) -> Result<Var, ModelError> {
+        let value = self.value(x)?.try_transpose()?;
+        Ok(self.record(value, Op::Transpose(x.index)))
+    }
+
+    pub fn broadcast_rows(&mut self, x: &Var, rows: usize) -> Result<Var, ModelError> {
+        let value = self.value(x)?.try_broadcast_rows(rows)?;
+        Ok(self.record(value, Op::Broadcast(x.index)))
+    }
+
+    pub fn sum(&mut self, x: &Var) -> Result<Var, ModelError> {
+        let scalar = self.value(x)?.try_sum()?;
+        Ok(self.record(Tensor::try_full(1, 1, scalar)?, Op::Sum(x.index)))
+    }
+
+    pub fn mean(&mut self, x: &Var) -> Result<Var, ModelError> {
+        let scalar = self.value(x)?.try_mean()?;
+        Ok(self.record(Tensor::try_full(1, 1, scalar)?, Op::Mean(x.index)))
+    }
+
+    pub fn linear(&mut self, x: &Var, w: &Var, b: &Var) -> Result<Var, ModelError> {
+        let rows = self.value(x)?.rows;
+        if self.value(b)?.rows != 1 || self.value(b)?.cols != self.value(w)?.cols {
+            return Err(ModelError::Shape);
+        }
+        // Stage all fallible work before changing the graph. A rejected
+        // result must not leave hidden nodes behind on repeated attempts.
+        let product = self.value(x)?.try_matmul_wide(self.value(w)?)?;
+        let repeated = self.value(b)?.try_broadcast_rows(rows)?;
+        let output = product.try_add(&repeated)?;
+        let product = self.record(product, Op::Matmul(x.index, w.index));
+        let repeated = self.record(repeated, Op::Broadcast(b.index));
+        Ok(self.record(output, Op::Add(product.index, repeated.index)))
+    }
+
+    /// The two uses of residual must both contribute to its adjoint.
+    pub fn squared_error(&mut self, prediction: &Var, target: &Var) -> Result<Var, ModelError> {
+        let residual = self.value(prediction)?.try_sub(self.value(target)?)?;
+        let squares = residual.try_mul(&residual)?;
+        let output = Tensor::try_full(1, 1, squares.try_sum()?)?;
+        let residual = self.record(residual, Op::Sub(prediction.index, target.index));
+        let squares = self.record(squares, Op::Mul(residual.index, residual.index));
+        Ok(self.record(output, Op::Sum(squares.index)))
+    }
+
+    /// Differentiate a scalar loss. On error all partial gradients are
+    /// dropped, leaving the original graph available for another pass.
+    pub fn backward(&self, loss: &Var) -> Result<Gradients, ModelError> {
+        self.differentiate(loss, true)
+    }
+
+    /// Keep gradients for variables only. Adjoint buffers for intermediate
+    /// results are released as soon as their contributions are propagated.
+    pub fn backward_inputs(&self, loss: &Var) -> Result<Gradients, ModelError> {
+        self.differentiate(loss, false)
+    }
+
+    fn differentiate(&self, loss: &Var, keep_intermediates: bool) -> Result<Gradients, ModelError> {
+        let output = self.value(loss)?;
+        if output.rows != 1 || output.cols != 1 {
+            return Err(ModelError::Shape);
+        }
+        if !self.nodes[loss.index].tracked {
+            return Err(ModelError::NoGradient);
+        }
+        let mut grads: Vec<Option<Tensor>> = Vec::with_capacity(self.nodes.len());
+        for _ in 0..self.nodes.len() {
+            grads.push(None);
+        }
+        grads[loss.index] = Some(Tensor::try_full(1, 1, 1.0)?);
+
+        let mut i = loss.index + 1;
+        while i > 0 {
+            i -= 1;
+            let Some(up) = grads[i].take() else {
+                continue;
+            };
+            match self.nodes[i].op {
+                Op::Input | Op::Constant => (),
+                Op::Add(a, b) => {
+                    if self.nodes[a].tracked {
+                        accumulate(&mut grads[a], up.clone())?;
+                    }
+                    if self.nodes[b].tracked {
+                        accumulate(&mut grads[b], up.clone())?;
+                    }
+                }
+                Op::Sub(a, b) => {
+                    if self.nodes[a].tracked {
+                        accumulate(&mut grads[a], up.clone())?;
+                    }
+                    if self.nodes[b].tracked {
+                        let minus = Tensor::try_full(up.rows, up.cols, -1.0)?;
+                        accumulate(&mut grads[b], up.try_mul(&minus)?)?;
+                    }
+                }
+                Op::Mul(a, b) => {
+                    if self.nodes[a].tracked {
+                        accumulate(&mut grads[a], up.try_mul(&self.nodes[b].value)?)?;
+                    }
+                    if self.nodes[b].tracked {
+                        accumulate(&mut grads[b], up.try_mul(&self.nodes[a].value)?)?;
+                    }
+                }
+                Op::Matmul(a, b) => {
+                    if self.nodes[a].tracked {
+                        let right_t = self.nodes[b].value.try_transpose()?;
+                        accumulate(&mut grads[a], up.try_matmul_wide(&right_t)?)?;
+                    }
+                    if self.nodes[b].tracked {
+                        let left_t = self.nodes[a].value.try_transpose()?;
+                        accumulate(&mut grads[b], left_t.try_matmul_wide(&up)?)?;
+                    }
+                }
+                Op::Relu(a) => {
+                    let input = &self.nodes[a].value;
+                    let mut mask = Vec::with_capacity(input.data.len());
+                    for &x in input.values() {
+                        mask.push(if x > 0.0 { 1.0 } else { 0.0 });
+                    }
+                    let mask = Tensor::try_cpu(&mask, input.rows, input.cols)?;
+                    accumulate(&mut grads[a], up.try_mul(&mask)?)?;
+                }
+                Op::Transpose(a) => accumulate(&mut grads[a], up.try_transpose()?)?,
+                Op::Broadcast(a) => accumulate(&mut grads[a], up.try_sum_rows()?)?,
+                Op::Sum(a) => {
+                    let input = &self.nodes[a].value;
+                    accumulate(
+                        &mut grads[a],
+                        Tensor::try_full(input.rows, input.cols, up.data[0])?,
+                    )?;
+                }
+                Op::Mean(a) => {
+                    let input = &self.nodes[a].value;
+                    let share = up.data[0] / input.data.len() as f64;
+                    accumulate(
+                        &mut grads[a],
+                        Tensor::try_full(input.rows, input.cols, share)?,
+                    )?;
+                }
+            }
+            if keep_intermediates || matches!(self.nodes[i].op, Op::Input) {
+                grads[i] = Some(up);
+            }
+        }
+        Ok(Gradients {
+            key: self.key.clone(),
+            values: grads,
+        })
+    }
+}

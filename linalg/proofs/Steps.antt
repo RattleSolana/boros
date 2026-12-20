@@ -1,0 +1,93 @@
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- The spec consumes the fronts of lists. The loops append to prefixes.
+-- Connect the two without ever reassociating a floating-point sum.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌
+from Rattle.linalg.specs use dot_from, dot_pair, one, one_row, rows, skip
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use Float, binary64
+from native.List use drop, drop-drop, get_elem?, get_elem?-eq-get_or, length, length-append, take, take-suc
+from native.Nat use add_comm, suc-add, suc-mul, zero-add, zero-mul
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use none-ne-some, some, some-injective
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+pub extend-take : (xs : List Float) (i : ℕ) (x : Float) → i < length xs
+    → get_elem? xs i ≡ some x → take (suc i) xs ≡ take i xs ++ [ x ]
+extend-take xs i x bound at_i =
+    take-suc xs i x bound ∙ ap (λ z. take i xs ++ [ z ])
+        (some-injective _ x (sym (get_elem?-eq-get_or xs x bound) ∙ at_i))
+
+length-row : (k n cols : ℕ) (a b : List Float) → length (one_row k n cols a b) ≡ cols
+length-row _ _ zero _ _ = refl
+length-row k n (suc cols) a b = ap suc (length-row k n cols a (skip one b))
+
+pub length-rows : (m k n : ℕ) (a b : List Float) → length (rows m k n a b) ≡ m * n
+length-rows zero _ n _ _ = sym (zero-mul n)
+length-rows (suc m) k n a b =
+    length-append (one_row k n n a b) (rows m k n (skip k a) b)
+        ∙ rw (length-row k n n a b, length-rows m k n (skip k a) b, suc-mul m n) (add_comm n (m * n))
+
+pub drop-skip : (n : ℕ) (xs : List Float) → drop n xs ≡ skip n xs
+drop-skip zero _ = refl
+drop-skip (suc _) [] = refl
+drop-skip (suc n) (_ ∷ xs) = drop-skip n xs
+
+skip-twice : (m n : ℕ) (xs : List Float) → skip m (skip n xs) ≡ skip (n + m) xs
+skip-twice m n xs = rw (← drop-skip m, ← drop-skip n, drop-drop, drop-skip)
+
+pub lookup-skip : (n i : ℕ) (xs : List Float)
+    → get_elem? (skip n xs) i ≡ get_elem? xs (n + i)
+lookup-skip zero i xs = ap (get_elem? xs) (sym (zero-add i))
+lookup-skip (suc _) _ [] = refl
+lookup-skip (suc n) i (_ ∷ xs) = rw (suc-add n i) (lookup-skip n i xs)
+
+-- The initial accumulator must stay general in the induction. The first
+-- product is added before the recursive call, even for non-unit strides.
+pub extend-dot : (n i : ℕ) (acc : Float) (xs ys : List Float) (x y : Float)
+    → get_elem? xs i ≡ some x → get_elem? ys (i * n) ≡ some y
+    → dot_from n acc (suc i) xs ys
+        ≡ add binary64 (dot_from n acc i xs ys) (mul binary64 x y)
+extend-dot _ _ _ [] _ x _ hx _ = absurd (none-ne-some x hx)
+extend-dot _ _ _ (_ ∷ _) [] _ y _ hy = absurd (none-ne-some y hy)
+extend-dot n zero acc (a ∷ _) (b ∷ bs) x y hx hy =
+    let at_zero = rw (zero-mul n) at hy in
+    λ j. add binary64 acc (mul binary64 (some-injective a x hx j) (some-injective b y at_zero j))
+extend-dot n (suc i) acc (a ∷ xs) (b ∷ bs) x y hx hy =
+    let offset : n + i * n ≡ suc i * n = add_comm n (i * n) ∙ sym (suc-mul i n) in
+    extend-dot n i (add binary64 acc (mul binary64 a b)) xs (skip n (b ∷ bs)) x y hx
+        (lookup-skip n (i * n) (b ∷ bs) ∙ ap (get_elem? (b ∷ bs)) offset ∙ hy)
+
+pub extend-col : (k n col : ℕ) (a b : List Float)
+    → one_row k n (suc col) a b
+        ≡ one_row k n col a b ++ [ dot_pair n k a (skip col b) ]
+extend-col _ _ zero _ _ = refl
+extend-col k n (suc col) a b =
+    let index : one + col ≡ suc col = omega in
+    let rest : skip col (skip one b) ≡ skip (suc col) b =
+        skip-twice col one b ∙ ap (λ i. skip i b) index in
+    ap (λ xs. dot_pair n k a b ∷ xs) (extend-col k n col a (skip one b))
+        ∙ ap (λ bs. dot_pair n k a b ∷ (one_row k n col a (skip one b) ++ [ dot_pair n k a bs ])) rest
+
+pub extend-row : (row k n : ℕ) (a b : List Float)
+    → rows (suc row) k n a b
+        ≡ rows row k n a b ++ one_row k n n (skip (row * k) a) b
+extend-row zero k n a b = rw (zero-mul k, append-nil)
+extend-row (suc row) k n a b =
+    let offset : k + row * k ≡ suc row * k = add_comm k (row * k) ∙ sym (suc-mul row k) in
+    let rest = skip-twice (row * k) k a ∙ ap (λ i. skip i a) offset in
+    ap (λ xs. one_row k n n a b ++ xs) (extend-row row k n (skip k a) b)
+        ∙ ap (λ as'. one_row k n n a b ++ (rows row k n (skip k a) b ++ one_row k n n as' b)) rest
+        ∙ sym (append_assoc (one_row k n n a b) (rows row k n (skip k a) b)
+            (one_row k n n (skip (suc row * k) a) b))
+
+-- Appending any contiguous block of columns preserves the scalar row.
+pub extend-many : (k n col width : ℕ) (a b : List Float)
+    → one_row k n (col + width) a b
+        ≡ one_row k n col a b ++ one_row k n width a (skip col b)
+extend-many _ _ zero width _ _ = rw (zero-add width)
+extend-many k n (suc col) width a b =
+    let index : one + col ≡ suc col = omega in
+    let rest = skip-twice col one b ∙ ap (λ i. skip i b) index in
+    rw (suc-add col width, extend-many k n col width a (skip one b), rest)

@@ -1,0 +1,476 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The scalar and four-wide products share a single binary64 specification.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌
+from RattleIeee.Arithmetic use add, div, mul, sqrt, sub
+from RattleIeee.Compare use le, lt
+from RattleIeee.Float use Float, binary64, fin, with_sign
+from RattleIntegers.Integer use negsuc, pos
+from std.Bool use cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+pub from Rattle.linalg.specs use
+    all_moderate, all_summed, apply_sgd, bound, dot, dot_from, dot_pair, head, length_of, matmul,
+    moderate, one, one_row, relu, relu_all, rows, sgd, skip, sum, sum_from, zero_f,
+    summed, summed_bound, zip_add, zip_mul, zip_sub
+
+-- 2^200. Products of three such values, summed 64 times and scaled by
+-- two, stay finite. The line fit uses this. Matmul stays on `bound`.
+abbrev pub small_bound : Float
+small_bound = fin false 1 (pos 200)
+
+abbrev pub small : Float → Type 0
+small x = le (with_sign false x) small_bound ≡ true
+
+abbrev pub all_small : List Float → Type 0
+all_small [] = Unit
+all_small (x ∷ xs) = small x × all_small xs
+
+-- 2.0.
+abbrev pub two_f : Float
+two_f = fin false 1 (pos 1)
+
+abbrev pub take : ℕ → List Float → List Float
+take zero _ = []
+take (suc _) [] = []
+take (suc n) (x ∷ xs) = x ∷ take n xs
+
+-- Add `bias` to every row of width `n`. A zero width adds nothing.
+abbrev add_bias_fuel : ℕ → ℕ → List Float → List Float → List Float
+add_bias_fuel zero _ _ _ = []
+add_bias_fuel _ zero _ _ = []
+add_bias_fuel _ _ [] _ = []
+add_bias_fuel (suc fuel) (suc n) rows bias =
+    zip_add (take (suc n) rows) bias ++ add_bias_fuel fuel (suc n) (skip (suc n) rows) bias
+
+abbrev pub add_bias : ℕ → List Float → List Float → List Float
+add_bias n rows bias = add_bias_fuel (length_of rows) n rows bias
+
+-- `weight` is `k` by `n`, row-major, so this is `x` times `weight` plus
+-- one copy of `bias` on each row. There is no implicit broadcast.
+abbrev pub linear : (m k n : ℕ) → List Float → List Float → List Float → List Float
+linear m k n x weight bias = add_bias n (matmul m k n x weight) bias
+
+abbrev pub square : Float → Float
+square x = mul binary64 x x
+
+abbrev pub sqerr_from : Float → List Float → List Float → Float
+sqerr_from acc [] _ = acc
+sqerr_from acc _ [] = acc
+sqerr_from acc (p ∷ ps) (y ∷ ys) =
+    sqerr_from (add binary64 acc (square (sub binary64 p y))) ps ys
+
+abbrev pub sse : List Float → List Float → Float
+sse pred target = sqerr_from zero_f pred target
+
+abbrev pub affine : Float → Float → Float → Float
+affine w b x = add binary64 (mul binary64 w x) b
+
+abbrev pub predict : Float → Float → List Float → List Float
+predict _ _ [] = []
+predict w b (x ∷ xs) = affine w b x ∷ predict w b xs
+
+abbrev pub residual : Float → Float → List Float → List Float → List Float
+residual _ _ [] _ = []
+residual _ _ (_ ∷ _) [] = []
+residual w b (x ∷ xs) (y ∷ ys) = sub binary64 (affine w b x) y ∷ residual w b xs ys
+
+abbrev pub dot_from_err : Float → List Float → List Float → Float
+dot_from_err acc [] _ = acc
+dot_from_err acc _ [] = acc
+dot_from_err acc (e ∷ es) (x ∷ xs) =
+    dot_from_err (add binary64 acc (mul binary64 e x)) es xs
+
+-- Gradient of the sum of squared errors of `w x + b`, times two,
+-- which is the derivative of each square.
+abbrev pub line_grads : Float → Float → List Float → List Float → Float × Float
+line_grads w b xs ys =
+    (mul binary64 two_f (dot_from_err zero_f (residual w b xs ys) xs),
+     mul binary64 two_f (sum (residual w b xs ys)))
+
+abbrev pub line_step : Float → Float → List Float → List Float → Float → Float × Float
+line_step w b xs ys lr =
+    (apply_sgd lr w (mul binary64 two_f (dot_from_err zero_f (residual w b xs ys) xs)),
+     apply_sgd lr b (mul binary64 two_f (sum (residual w b xs ys))))
+
+-- A linear layer's residual and its written gradient. Weight is `k` by `n`.
+-- One example contributes the outer product of its input and its residual,
+-- added on the left, and the residual itself added onto the bias. The factor
+-- of two is the derivative of each square. Rows are summed left to right.
+abbrev pub zeros : ℕ → List Float
+zeros zero = []
+zeros (suc n) = zero_f ∷ zeros n
+
+abbrev pub scale_all : Float → List Float → List Float
+scale_all _ [] = []
+scale_all s (x ∷ xs) = mul binary64 s x ∷ scale_all s xs
+
+abbrev pub scale_row : Float → List Float → List Float
+scale_row _ [] = []
+scale_row x (e ∷ es) = mul binary64 e x ∷ scale_row x es
+
+abbrev pub outer : List Float → List Float → List Float
+outer [] _ = []
+outer (x ∷ xs) e = scale_row x e ++ outer xs e
+
+-- Fuel counts input elements. A zero width returns the gradient accumulator.
+-- For valid batch shapes, k = 0 makes x empty and n = 0 makes err empty.
+-- For malformed nonempty inputs with zero width, this defines a result where
+-- the earlier recursive equations could differ or fail to terminate.
+abbrev batch_grad_w_fuel : ℕ → ℕ → ℕ → List Float → List Float → List Float → List Float
+batch_grad_w_fuel zero _ _ acc _ _ = acc
+batch_grad_w_fuel _ zero _ acc _ _ = acc
+batch_grad_w_fuel _ _ zero acc _ _ = acc
+batch_grad_w_fuel _ _ _ acc [] _ = acc
+batch_grad_w_fuel _ _ _ acc _ [] = acc
+batch_grad_w_fuel (suc fuel) k n acc x err =
+    batch_grad_w_fuel fuel k n (zip_add acc (outer (take k x) (take n err))) (skip k x) (skip n err)
+
+abbrev pub batch_grad_w : (k n : ℕ) → List Float → List Float → List Float → List Float
+batch_grad_w k n acc x err = batch_grad_w_fuel (length_of x) k n acc x err
+
+abbrev batch_grad_b_fuel : ℕ → ℕ → List Float → List Float → List Float
+batch_grad_b_fuel zero _ acc _ = acc
+batch_grad_b_fuel _ zero acc _ = acc
+batch_grad_b_fuel _ _ acc [] = acc
+batch_grad_b_fuel (suc fuel) n acc err = batch_grad_b_fuel fuel n (zip_add acc (take n err)) (skip n err)
+
+abbrev pub batch_grad_b : ℕ → List Float → List Float → List Float
+batch_grad_b n acc err = batch_grad_b_fuel (length_of err) n acc err
+
+abbrev pub linear_grads : (k n : ℕ) → List Float → List Float → List Float × List Float
+linear_grads k n x err =
+    (scale_all two_f (batch_grad_w k n (zeros (k * n)) x err),
+     scale_all two_f (batch_grad_b n (zeros n) err))
+
+abbrev pub linear_step : (m k n : ℕ) → List Float → List Float → List Float → List Float → Float → List Float × List Float
+linear_step m k n x w b y lr =
+    (sgd lr w (scale_all two_f (batch_grad_w k n (zeros (k * n)) x (zip_sub (linear m k n x w b) y))),
+     sgd lr b (scale_all two_f (batch_grad_b n (zeros n) (zip_sub (linear m k n x w b) y))))
+
+-- 2^160. Two layers with dimensions at most 64 stay finite at this
+-- magnitude. A hidden unit stays under 2^327, a prediction under 2^494,
+-- and a parameter update under 2^990.
+abbrev pub narrow_bound : Float
+narrow_bound = fin false 1 (pos 160)
+
+abbrev pub narrow : Float → Type 0
+narrow x = le (with_sign false x) narrow_bound ≡ true
+
+abbrev pub all_narrow : List Float → Type 0
+all_narrow [] = Unit
+all_narrow (x ∷ xs) = narrow x × all_narrow xs
+
+-- ReLU's subgradient. At zero it contributes nothing: the gate is `0 < x`,
+-- so a zero pre-activation blocks the gradient. A positive value copies it.
+abbrev pub relu_grad : Float → Float → Float
+relu_grad pre grad = cond (lt zero_f pre) grad zero_f
+
+abbrev pub relu_grad_all : List Float → List Float → List Float
+relu_grad_all [] _ = []
+relu_grad_all (_ ∷ _) [] = []
+relu_grad_all (pre ∷ pres) (grad ∷ grads) =
+    relu_grad pre grad ∷ relu_grad_all pres grads
+
+-- One hidden row of `weight` against one residual row. `weight` is
+-- row-major, one row of width `n` at a time.
+-- A zero-width row has no representable entries, so these return [].
+-- For valid shapes n = 0 implies empty weights and residuals; malformed
+-- nonempty zero-width inputs formerly caused nontermination.
+abbrev upstream_row_fuel : ℕ → ℕ → List Float → List Float → List Float
+upstream_row_fuel zero _ _ _ = []
+upstream_row_fuel _ zero _ _ = []
+upstream_row_fuel _ _ [] _ = []
+upstream_row_fuel (suc fuel) n weight err =
+    dot (take n weight) err ∷ upstream_row_fuel fuel n (skip n weight) err
+
+abbrev pub upstream_row : ℕ → List Float → List Float → List Float
+upstream_row n weight err = upstream_row_fuel (length_of weight) n weight err
+
+abbrev back_rows_fuel : ℕ → ℕ → List Float → List Float → List Float
+back_rows_fuel zero _ _ _ = []
+back_rows_fuel _ zero _ _ = []
+back_rows_fuel _ _ _ [] = []
+back_rows_fuel (suc fuel) n weight err =
+    upstream_row n weight (take n err) ++ back_rows_fuel fuel n weight (skip n err)
+
+abbrev pub back_rows : ℕ → List Float → List Float → List Float
+back_rows n weight err = back_rows_fuel (length_of err) n weight err
+
+-- `x W1 + b1`, then ReLU, then that result times `W2` plus `b2`.
+abbrev pub mlp :
+    (m k h n : ℕ) → List Float → List Float → List Float → List Float → List Float → List Float
+mlp m k h n x w1 b1 w2 b2 =
+    linear m h n (relu_all (linear m k h x w1 b1)) w2 b2
+
+abbrev pub mlp_gated :
+    (m k h n : ℕ) → List Float → List Float → List Float → List Float → List Float → List Float
+        → List Float
+mlp_gated m k h n x w1 b1 w2 b2 y =
+    relu_grad_all (linear m k h x w1 b1)
+        (back_rows n w2 (zip_sub (mlp m k h n x w1 b1 w2 b2) y))
+
+-- One step of both layers. The first pair is `(W1, b1)`, the second is
+-- `(W2, b2)`. The factor of two is the derivative of each square.
+abbrev pub mlp_step :
+    (m k h n : ℕ) → List Float → List Float → List Float → List Float → List Float → List Float
+        → Float → (List Float × List Float) × (List Float × List Float)
+mlp_step m k h n x w1 b1 w2 b2 y lr =
+    ((sgd lr w1 (scale_all two_f (batch_grad_w k h (zeros (k * h)) x
+            (mlp_gated m k h n x w1 b1 w2 b2 y))),
+      sgd lr b1 (scale_all two_f (batch_grad_b h (zeros h)
+            (mlp_gated m k h n x w1 b1 w2 b2 y)))),
+     (sgd lr w2 (scale_all two_f (batch_grad_w h n (zeros (h * n))
+            (relu_all (linear m k h x w1 b1))
+            (zip_sub (mlp m k h n x w1 b1 w2 b2) y))),
+      sgd lr b2 (scale_all two_f (batch_grad_b n (zeros n)
+            (zip_sub (mlp m k h n x w1 b1 w2 b2) y)))))
+
+-- 1.0.
+abbrev pub one_f : Float
+one_f = fin false 1 (pos 0)
+
+-- 2^-10.
+abbrev pub pow_gap : Float
+pow_gap = fin false 1 (negsuc 9)
+
+-- 1 - 2^-10. Two values at most this multiply to 1 - 2^-9 + 2^-20,
+-- which is more than 2^-11 below the cap. Rounding below 1 moves a
+-- value by at most 2^-54, so the product stays at most the cap.
+abbrev pub beta_cap : Float
+beta_cap = sub binary64 one_f pow_gap
+
+abbrev pub beta_ok : Float → Type 0
+beta_ok b = le zero_f b ≡ true × le b beta_cap ≡ true
+
+-- 2^-40.
+abbrev pub eps_floor : Float
+eps_floor = fin false 1 (negsuc 39)
+
+abbrev pub eps_ok : Float → Type 0
+eps_ok e = le eps_floor e ≡ true × small e
+
+abbrev pub nonneg : Float → Type 0
+nonneg x = le zero_f x ≡ true
+
+abbrev pub all_nonneg : List Float → Type 0
+all_nonneg [] = Unit
+all_nonneg (x ∷ xs) = nonneg x × all_nonneg xs
+
+-- Left fold, ((1 * b) * b) * …. At step 0 this is 1.
+abbrev pub pow_f : Float → ℕ → Float
+pow_f _ zero = one_f
+pow_f b (suc n) = mul binary64 (pow_f b n) b
+
+-- One element. `d1` and `d2` are `1 - b1^t` and `1 - b2^t`.
+abbrev pub adam_rows :
+    Float → Float → Float → Float → Float → Float → List Float → List Float → List Float
+        → List Float → List Float × List Float × List Float
+adam_rows _ _ _ _ _ _ [] _ _ _ = ([], [], [])
+adam_rows _ _ _ _ _ _ (_ ∷ _) [] _ _ = ([], [], [])
+adam_rows _ _ _ _ _ _ (_ ∷ _) (_ ∷ _) [] _ = ([], [], [])
+adam_rows _ _ _ _ _ _ (_ ∷ _) (_ ∷ _) (_ ∷ _) [] = ([], [], [])
+adam_rows lr b1 b2 eps d1 d2 (p ∷ ps) (m ∷ ms) (v ∷ vs) (g ∷ gs) =
+    let m1 = add binary64 (mul binary64 b1 m) (mul binary64 (sub binary64 one_f b1) g) in
+    let v1 = add binary64 (mul binary64 b2 v) (mul binary64 (sub binary64 one_f b2) (mul binary64 g g)) in
+    let mhat = div binary64 m1 d1 in
+    let vhat = div binary64 v1 d2 in
+    let next = sub binary64 p (mul binary64 lr (div binary64 mhat (add binary64 (sqrt binary64 vhat) eps))) in
+    let rest = adam_rows lr b1 b2 eps d1 d2 ps ms vs gs in
+    (next ∷ rest.0, m1 ∷ rest.1, v1 ∷ rest.2)
+
+-- Adam step using externally supplied powers; the caller relates them to
+-- its own step count and checks both lie within beta_ok.
+abbrev pub adam_powers :
+    List Float → List Float → List Float → List Float → Float → Float → Float → Float → Float → Float
+        → List Float × List Float × List Float
+adam_powers param m v g lr b1 b2 eps power1 power2 =
+    adam_rows lr b1 b2 eps (sub binary64 one_f power1) (sub binary64 one_f power2) param m v g
+
+-- One Adam step. `t` counts from 1. Inputs besides the betas and eps
+-- are within 2^200, `v` is not negative, and each beta is in
+-- `[0, 1 - 2^-10]`. Epsilon is from 2^-40 up to 2^200. A square stays
+-- under 2^401, the new second moment under 2^404, and `vhat` under
+-- 2^414. Its square root stays under 2^208. The corrected first moment
+-- stays under 2^213, the quotient by `sqrt(vhat) + eps` under 2^254,
+-- the scaled step under 2^455, and the parameter under 2^456. The
+-- corrected denominators are at least 2^-10, so none of these divides
+-- by zero. There is no weight decay.
+abbrev pub adam_step :
+    List Float → List Float → List Float → List Float → Float → Float → Float → Float → ℕ
+        → List Float × List Float × List Float
+adam_step param m v g lr b1 b2 eps t =
+    adam_rows lr b1 b2 eps (sub binary64 one_f (pow_f b1 t)) (sub binary64 one_f (pow_f b2 t))
+        param m v g
+
+-- Two steps from the 2^200 box. The second call is only in the spec.
+-- The kernel writes that step out, because the first step's parameter
+-- can reach 2^456 and its second moment 2^404, outside `all_small`.
+-- With both gradients still within 2^200, the second first-moment stays
+-- under 2^215, the second moment under 2^405, and the parameter under
+-- 2^469. The corrected denominators at t = 2 are still at least 2^-10.
+-- A third step has no envelope here.
+abbrev pub adam_two :
+    List Float → List Float → List Float → List Float → List Float → Float → Float → Float
+        → Float → List Float × List Float × List Float
+adam_two param m v g1 g2 lr b1 b2 eps =
+    let first = adam_step param m v g1 lr b1 b2 eps one in
+    adam_step first.0 first.1 first.2 g2 lr b1 b2 eps (suc one)
+
+-- 2^80. A caller layer multiplies its weight by the input, adds a bias,
+-- and pushes a squared-error gradient back. At this magnitude, with at
+-- most 64 entries, a prediction stays under 2^161, the gradient of the
+-- weight under 2^249, and the parameter update under 2^330.
+abbrev pub local_bound : Float
+local_bound = fin false 1 (pos 80)
+
+abbrev pub local : Float → Type 0
+local x = le (with_sign false x) local_bound ≡ true
+
+abbrev pub all_local : List Float → Type 0
+all_local [] = Unit
+all_local (x ∷ xs) = local x × all_local xs
+
+-- One shared weight. Each output entry is `w * x`.
+abbrev pub scale_by : Float → List Float → List Float
+scale_by w xs = scale_all w xs
+
+-- One shared bias, added to every entry. This is not a broadcast of a
+-- longer tensor. The caller named the addition. The activation may be
+-- the product of two local values, so its magnitude is at most 2^160.
+-- The bias is local. Their sum stays under 2^161 and is finite.
+abbrev pub shift_by : Float → List Float → List Float
+shift_by _ [] = []
+shift_by b (x ∷ xs) = add binary64 x b ∷ shift_by b xs
+
+-- Scale, then shift. The residual's derivative is `2 * (prediction - target)`.
+-- The shift passes that gradient through and sums it into the bias.
+-- The scale dots it with the input. Each update is `value - lr * grad`.
+abbrev pub loss_grad : List Float → List Float → List Float
+loss_grad pred target = scale_all two_f (zip_sub pred target)
+
+abbrev pub scale_grad : List Float → List Float → List Float → List Float × List Float
+scale_grad params input upstream =
+    ((dot upstream input) ∷ [], scale_by (head params) upstream)
+
+abbrev pub shift_grad : List Float → List Float × List Float
+shift_grad upstream = ((sum upstream) ∷ [], upstream)
+
+abbrev pub stack_step : Float → Float → List Float → List Float → Float → Float × Float
+stack_step w b x y lr =
+    (apply_sgd lr w (dot (loss_grad (shift_by b (scale_by w x)) y) x),
+     apply_sgd lr b (sum (loss_grad (shift_by b (scale_by w x)) y)))
+
+-- Layer norm. Each row has its own mean and population variance. The
+-- width is at most 64, so the count is an exact binary64 integer. Inputs
+-- stay within 2^160. Eps is from 2^-40 up to 2^160. A normalized value
+-- stays under 2^184 and a prediction under 2^346. The loss gradient of
+-- that prediction stays under 2^349. The backward accepts a gradient
+-- under 2^360, which covers that loss. `dx` stays under 2^930, the gamma
+-- gradient under 2^560, and the beta gradient under 2^370. A parameter
+-- update stays under 2^720. The new gamma can leave 2^160, so a second
+-- step has no envelope here.
+abbrev pub norm_grad_bound : Float
+norm_grad_bound = fin false 1 (pos 360)
+
+abbrev pub norm_grad : Float → Type 0
+norm_grad x = le (with_sign false x) norm_grad_bound ≡ true
+
+abbrev pub all_norm_grad : List Float → Type 0
+all_norm_grad [] = Unit
+all_norm_grad (x ∷ xs) = norm_grad x × all_norm_grad xs
+
+abbrev pub norm_eps : Float → Type 0
+norm_eps e = le eps_floor e ≡ true × narrow e
+
+-- Right fold of `+ 1`. At a length of at most 64 this is the length.
+abbrev pub count_f : List Float → Float
+count_f [] = zero_f
+count_f (_ ∷ xs) = add binary64 (count_f xs) one_f
+
+-- Left fold of `(x - mean)^2`.
+abbrev pub sq_from : Float → Float → List Float → Float
+sq_from acc _ [] = acc
+sq_from acc mean (x ∷ xs) =
+    let d = sub binary64 x mean in
+    sq_from (add binary64 acc (mul binary64 d d)) mean xs
+
+abbrev pub xhats : Float → Float → List Float → List Float
+xhats _ _ [] = []
+xhats mean rstd (x ∷ xs) =
+    mul binary64 (sub binary64 x mean) rstd ∷ xhats mean rstd xs
+
+abbrev pub affine_row : Float → Float → List Float → List Float → List Float → List Float
+affine_row _ _ [] _ _ = []
+affine_row _ _ (_ ∷ _) [] _ = []
+affine_row _ _ (_ ∷ _) (_ ∷ _) [] = []
+affine_row mean rstd (x ∷ xs) (g ∷ gs) (b ∷ bs) =
+    let xhat = mul binary64 (sub binary64 x mean) rstd in
+    add binary64 (mul binary64 xhat g) b ∷ affine_row mean rstd xs gs bs
+
+abbrev pub norm_rows :
+    ℕ → ℕ → List Float → List Float → Float → List Float → List Float
+norm_rows zero _ _ _ _ _ = []
+norm_rows (suc left) cols gamma beta eps input =
+    let row = take cols input in
+    let n = count_f gamma in
+    let mean = div binary64 (sum row) n in
+    let var = div binary64 (sq_from zero_f mean row) n in
+    let rstd = div binary64 one_f (sqrt binary64 (add binary64 var eps)) in
+    affine_row mean rstd row gamma beta
+        ++ norm_rows left cols gamma beta eps (skip cols input)
+
+abbrev pub layer_norm :
+    ℕ → ℕ → List Float → List Float → List Float → Float → List Float
+layer_norm rows cols input gamma beta eps = norm_rows rows cols gamma beta eps input
+
+abbrev pub dxhat_row : List Float → List Float → List Float
+dxhat_row [] _ = []
+dxhat_row (_ ∷ _) [] = []
+dxhat_row (u ∷ us) (g ∷ gs) = mul binary64 u g ∷ dxhat_row us gs
+
+-- `scale * ((n * dxhat - sum_dxhat) - xhat * sum_prod)`.
+abbrev pub dx_from :
+    Float → Float → Float → Float → List Float → List Float → List Float
+dx_from _ _ _ _ [] _ = []
+dx_from _ _ _ _ (_ ∷ _) [] = []
+dx_from n scale sum_dxhat sum_prod (xhat ∷ xhat_rest) (dxhat ∷ dxhat_rest) =
+    let inside = sub binary64 (sub binary64 (mul binary64 n dxhat) sum_dxhat)
+        (mul binary64 xhat sum_prod) in
+    mul binary64 scale inside ∷ dx_from n scale sum_dxhat sum_prod xhat_rest dxhat_rest
+
+abbrev pub backward_rows :
+    ℕ → ℕ → List Float → List Float → Float → List Float → List Float → List Float
+        → List Float × List Float × List Float
+backward_rows zero _ _ _ _ _ acc_g acc_b = ([], acc_g, acc_b)
+backward_rows (suc left) cols input gamma eps upstream acc_g acc_b =
+    let row = take cols input in
+    let up = take cols upstream in
+    let n = count_f gamma in
+    let mean = div binary64 (sum row) n in
+    let var = div binary64 (sq_from zero_f mean row) n in
+    let rstd = div binary64 one_f (sqrt binary64 (add binary64 var eps)) in
+    let xhat = xhats mean rstd row in
+    let dxhat = dxhat_row up gamma in
+    let scale = div binary64 rstd n in
+    let dx = dx_from n scale (sum dxhat) (dot dxhat xhat) xhat dxhat in
+    let rest = backward_rows left cols (skip cols input) gamma eps (skip cols upstream)
+        (zip_add acc_g (zip_mul up xhat)) (zip_add acc_b up) in
+    (dx ++ rest.0, rest.1, rest.2)
+
+abbrev pub layer_norm_backward :
+    ℕ → ℕ → List Float → List Float → Float → List Float
+        → List Float × List Float × List Float
+layer_norm_backward rows cols input gamma eps upstream =
+    backward_rows rows cols input gamma eps upstream (zeros (length_of gamma))
+        (zeros (length_of gamma))
+
+abbrev pub layer_norm_step :
+    ℕ → ℕ → List Float → List Float → List Float → List Float → Float → Float
+        → List Float × List Float
+layer_norm_step rows cols input gamma beta target eps lr =
+    let pred = layer_norm rows cols input gamma beta eps in
+    let upstream = scale_all two_f (zip_sub pred target) in
+    let back = layer_norm_backward rows cols input gamma eps upstream in
+    (sgd lr gamma back.1, sgd lr beta back.2)

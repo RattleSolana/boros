@@ -1,0 +1,14 @@
+"""Boros, a machine learning core written in Rattle.
+
+The `rattle` module is the `rattle/` directory of https://github.com/anthropics/rattle
+(the directory that contains that repository's MODULE.bazel), not the git root.
+`scripts/link-rattle.sh` points `third_party/rattle` at it.
+"""
+
+module(name = "boros")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "third_party/rattle",
+)

@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+pub use linalg::{add, dot, matmul, matmul_lanes as matmul_wide, mul, relu, sgd, sub, sum};
+
+mod adam;
+mod fit;
+mod layer;
+mod mlp;
+mod norm;
+mod pointwise;
+mod stack;
+mod wide;
+
+pub use adam::{adam_step, adam_step_powers, adam_two};
+pub use fit::{line_sse, line_step, predict};
+pub use layer::{linear_predict, linear_sse, linear_step};
+pub use mlp::{mlp_predict, mlp_sse, mlp_step};
+pub use norm::{layer_norm, layer_norm_backward, layer_norm_step};
+pub use stack::{scale_backward, scale_forward, shift_backward, shift_forward, stack_step};
+pub use pointwise::{add_bias, sse};
+pub use wide::dot_wide;

@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Fit y = 2x + 1 without writing its gradient.
+#![dialect(Rust)]
+
+use nn::{Adam, ModelError, Tape, Tensor};
+
+fn run() -> Result<(), ModelError> {
+    let input = Tensor::try_cpu(&[-2.0, -1.0, 0.0, 1.0, 2.0], 5, 1)?;
+    let target = Tensor::try_cpu(&[-3.0, -1.0, 1.0, 3.0, 5.0], 5, 1)?;
+    let mut weight = Adam::try_new(Tensor::try_full(1, 1, 0.0)?, 0.05, 0.9, 0.999, 1e-8)?;
+    let mut bias = Adam::try_new(Tensor::try_full(1, 1, 0.0)?, 0.05, 0.9, 0.999, 1e-8)?;
+
+    let mut tape = Tape::new();
+    for _ in 0..250 {
+        tape.clear();
+        let x = tape.constant(&input)?;
+        let y = tape.constant(&target)?;
+        let w = tape.variable(weight.parameter())?;
+        let b = tape.variable(bias.parameter())?;
+        let prediction = tape.linear(&x, &w, &b)?;
+        let loss = tape.squared_error(&prediction, &y)?;
+        let gradients = tape.backward_inputs(&loss)?;
+        weight.try_step(gradients.require(&w)?)?;
+        bias.try_step(gradients.require(&b)?)?;
+    }
+
+    let product = input.try_matmul(weight.parameter())?;
+    let prediction = product.try_add(&bias.parameter().try_broadcast_rows(input.rows())?)?;
+    println!("weight {}", weight.parameter().values()[0]);
+    println!("bias {}", bias.parameter().values()[0]);
+    println!("sse {}", prediction.try_squared_error(&target)?);
+    Ok(())
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("training failed with {:?}", error);
+        std::process::exit(1);
+    }
+}

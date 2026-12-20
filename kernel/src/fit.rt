@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// One straight line, `w x + b`, and one step of gradient descent on the
+// sum of squared errors. The gradient is written out: each residual is
+// `prediction - target`, and the derivative of a square contributes the
+// factor of two. This is not a tape.
+
+#[total]
+pub fn predict(w: f64, b: f64, xs: &[f64]) -> Vec<f64>
+    requires short { length xs.now ≤ 64 }
+    requires finite { specs.small w × specs.small b × specs.all_small xs.now }
+    ensures { result ≡ specs.predict w b xs.now }
+{
+    let mut out: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < xs.len() {
+        out.push(w * xs[i] + b);
+        i += 1;
+    }
+    out
+}
+
+#[total]
+pub fn line_sse(w: f64, b: f64, xs: &[f64], ys: &[f64]) -> f64
+    requires lengths { length xs.now ≡ length ys.now }
+    requires short { length xs.now ≤ 64 }
+    requires finite { specs.small w × specs.small b × specs.all_small xs.now × specs.all_small ys.now }
+    ensures { result ≡ specs.sse (specs.predict w b xs.now) ys.now }
+{
+    let pred = predict(w, b, xs);
+    super::pointwise::sse(&pred, ys)
+}
+
+#[total]
+pub fn line_step(w: f64, b: f64, xs: &[f64], ys: &[f64], lr: f64) -> (f64, f64)
+    requires lengths { length xs.now ≡ length ys.now }
+    requires short { length xs.now ≤ 64 }
+    requires finite {
+        specs.small w × specs.small b × specs.small lr
+            × specs.all_small xs.now × specs.all_small ys.now
+    }
+    ensures { result ≡ specs.line_step w b xs.now ys.now lr }
+{
+    let mut acc_w = 0.0;
+    let mut acc_b = 0.0;
+    let mut i = 0;
+    while i < xs.len() {
+        let err = (w * xs[i] + b) - ys[i];
+        acc_w = acc_w + err * xs[i];
+        acc_b = acc_b + err;
+        i += 1;
+    }
+    let grad_w = acc_w * 2.0;
+    let grad_b = acc_b * 2.0;
+    (w - lr * grad_w, b - lr * grad_b)
+}

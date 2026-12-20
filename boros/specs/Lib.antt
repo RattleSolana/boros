@@ -1,0 +1,101 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Public models expose dimensions and row-major values without the storage representation.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌≤◌
+pub from RattleIeee.Float use Float
+pub from Rattle.linalg.specs use matrix_input, moderate, all_moderate, filled, transpose, matmul,
+    zip_add, zip_sub, zip_mul, sum, relu_all, dot, dot_inputs, sgd, broadcast_rows, zero_f
+from Rattle.linalg.specs use forward_ok, linear, accepts, iterate, fit_inputs
+from Rattle.checkpoint.specs use model
+pub from Rattle.checkpoint.specs use encoded, represents
+from std.List use List
+from RattleIeee.Compare use le
+from std.Bool use true
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub Matrix : Type 0
+Matrix = ℕ × ℕ × List Float
+
+abbrev pub sizes_ok : ℕ → ℕ → Type 0
+sizes_ok m n = (m ≤ 64) × (n ≤ 64)
+
+abbrev pub matches : Matrix → Matrix → Type 0
+matches x y = (x.0 ≡ y.0) × (x.1 ≡ y.1)
+
+abbrev pub product : Matrix → Matrix → List Float
+product a b = matmul a.0 a.1 b.1 a.2 b.2
+
+abbrev pub can_multiply : Matrix → Matrix → Type 0
+can_multiply a b = (a.1 ≡ b.0) × all_moderate (product a b)
+
+abbrev pub can_combine : Matrix → Matrix → List Float → Type 0
+can_combine a b output = matches a b × all_moderate output
+
+abbrev pub rate_ok : Float → Type 0
+rate_ok lr = le zero_f lr ≡ true × moderate lr
+
+abbrev pub vector : Matrix → Type 0
+vector x = (x.0 ≡ 1) ⊎ (x.1 ≡ 1)
+
+abbrev pub can_dot : Matrix → Matrix → Type 0
+can_dot x y = vector x × vector y × dot_inputs x.2 y.2
+
+mod _ (x y : Matrix) where
+  abbrev residual : List Float
+  residual = zip_sub x.2 y.2
+
+  abbrev pub can_score : Type 0
+  can_score = matches x y × all_moderate residual × all_moderate (zip_mul residual residual)
+
+  abbrev pub squared_error : Float
+  squared_error = sum (zip_mul residual residual)
+
+-- A layer's public model consists of its weight tensor and its bias row.
+abbrev pub Layer : Type 0
+Layer = Matrix × Matrix
+
+abbrev pub compatible : Matrix → Matrix → Type 0
+compatible w b = (b.0 ≡ 1) × (b.1 ≡ w.1) × model w.0 w.1 w.2 b.2
+
+abbrev pub parameters_of : ℕ → ℕ → List Float → List Float → Layer
+parameters_of k n w b = ((k, n, w), (1, n, b))
+
+abbrev pub layer_shape : ℕ → ℕ → Type 0
+layer_shape k n = sizes_ok k n × (1 ≤ n)
+
+abbrev pub zeros : ℕ → ℕ → Layer
+zeros k n = parameters_of k n (filled (k * n) zero_f) (filled n zero_f)
+
+mod _ (layer : Layer) where
+  abbrev k : ℕ
+  k = layer.0.0
+  abbrev n : ℕ
+  n = layer.0.1
+  abbrev w : List Float
+  w = layer.0.2
+  abbrev b : List Float
+  b = layer.1.2
+
+  abbrev pub bytes : List ℕ
+  bytes = encoded k n w b
+
+  abbrev pub readable : List ℕ → Type 0
+  readable file = represents file k n w b
+
+  mod _ (x : Matrix) where
+    abbrev pub can_predict : Type 0
+    can_predict = (x.1 ≡ k) × forward_ok x.0 k n x.2 w b
+
+    abbrev pub prediction : Matrix
+    prediction = (x.0, n, linear x.0 k n x.2 w b)
+
+    mod _ (y : Matrix) (rate : Float) (steps : ℕ) where
+      abbrev pub can_fit : Type 0
+      can_fit = (x.1 ≡ k) × (x.0 ≡ y.0) × (y.1 ≡ n)
+          × fit_inputs x.0 k n x.2 w b y.2 rate
+          × accepts x.0 k n x.2 w b y.2 rate steps
+
+      abbrev pub trained : Layer
+      trained =
+          let next = iterate x.0 k n x.2 w b y.2 rate steps in
+          parameters_of k n next.0 next.1

@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Bounded, unproved Adam optimizer with atomic checked updates.
+use crate::{is_bounded, Device, ModelError, Tensor, EPS_FLOOR, SMALL};
+use kernel::adam_step_powers;
+
+/// Adam without weight decay. All states must remain in the 2^200 box.
+pub struct Adam {
+    parameter: Tensor,
+    first: Vec<f64>,
+    second: Vec<f64>,
+    rate: f64,
+    beta1: f64,
+    beta2: f64,
+    eps: f64,
+    step: usize,
+    power1: f64,
+    power2: f64,
+}
+
+impl Adam {
+    /// Initialize zero moments. Betas are in [0, 1 - 2^-10], epsilon is
+    /// in [2^-40, 2^200], and the learning rate is in [0, 2^200].
+    pub fn try_new(
+        parameter: Tensor,
+        rate: f64,
+        beta1: f64,
+        beta2: f64,
+        eps: f64,
+    ) -> Result<Self, ModelError> {
+        if !is_bounded(&parameter.data, SMALL)
+            || !(rate >= 0.0 && rate <= SMALL)
+            || !(beta1 >= 0.0 && beta1 <= 0.9990234375)
+            || !(beta2 >= 0.0 && beta2 <= 0.9990234375)
+            || !(eps >= EPS_FLOOR && eps <= SMALL)
+        {
+            return Err(ModelError::NumericalDomain);
+        }
+        let count = parameter.data.len();
+        Ok(Self {
+            parameter,
+            first: vec![0.0; count],
+            second: vec![0.0; count],
+            rate,
+            beta1,
+            beta2,
+            eps,
+            step: 0,
+            power1: 1.0,
+            power2: 1.0,
+        })
+    }
+
+    pub fn parameter(&self) -> &Tensor {
+        &self.parameter
+    }
+    pub fn first_moment(&self) -> &[f64] {
+        &self.first
+    }
+    pub fn second_moment(&self) -> &[f64] {
+        &self.second
+    }
+    pub fn step_count(&self) -> usize {
+        self.step
+    }
+
+    /// Advance powers in the same left-fold order as adam_step, then validate
+    /// all returned state before changing self.
+    pub fn try_step(&mut self, gradient: &Tensor) -> Result<(), ModelError> {
+        if gradient.rows != self.parameter.rows || gradient.cols != self.parameter.cols {
+            return Err(ModelError::Shape);
+        }
+        if !is_bounded(&gradient.data, SMALL)
+            || !is_bounded(&self.parameter.data, SMALL)
+            || !is_bounded(&self.first, SMALL)
+            || !is_bounded(&self.second, SMALL)
+        {
+            return Err(ModelError::NumericalDomain);
+        }
+        for v in &self.second {
+            if *v < 0.0 {
+                return Err(ModelError::NumericalDomain);
+            }
+        }
+        let next_step = match self.step.checked_add(1) {
+            Some(value) => value,
+            None => return Err(ModelError::NumericalDomain),
+        };
+        let power1 = self.power1 * self.beta1;
+        let power2 = self.power2 * self.beta2;
+        if !(power1 >= 0.0 && power1 <= 0.9990234375) || !(power2 >= 0.0 && power2 <= 0.9990234375)
+        {
+            return Err(ModelError::NumericalDomain);
+        }
+        let (parameter, first, second) = adam_step_powers(
+            &self.parameter.data,
+            &self.first,
+            &self.second,
+            &gradient.data,
+            self.rate,
+            self.beta1,
+            self.beta2,
+            self.eps,
+            power1,
+            power2,
+        );
+        if !is_bounded(&parameter, SMALL)
+            || !is_bounded(&first, SMALL)
+            || !is_bounded(&second, SMALL)
+        {
+            return Err(ModelError::NumericalDomain);
+        }
+        for v in &second {
+            if *v < 0.0 {
+                return Err(ModelError::NumericalDomain);
+            }
+        }
+        self.parameter = Tensor {
+            data: parameter,
+            rows: self.parameter.rows,
+            cols: self.parameter.cols,
+            device: Device::Cpu,
+        };
+        self.first = first;
+        self.second = second;
+        self.step = next_step;
+        self.power1 = power1;
+        self.power2 = power2;
+        Ok(())
+    }
+}

@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rust)]
+
+use core::hint::black_box;
+use kernel::{matmul, matmul_wide};
+use nn::{Linear, ModelError, Tape, Tensor};
+use std::time::Instant;
+
+const WARMUPS: usize = 10;
+const STEPS: usize = 20;
+const RUNS: usize = 20;
+const RATE: f64 = 0.001;
+
+// Keep the timer outside the block and discard shorter calibration runs.
+fn measure<T, F: Fn() -> T>(mut reps: usize, run: F) -> (T, usize, u128) {
+    let mut result = black_box(run());
+    for _ in 1..WARMUPS {
+        result = black_box(run());
+    }
+    loop {
+        let start = Instant::now();
+        for _ in 0..reps {
+            result = black_box(run());
+        }
+        let ns = start.elapsed().as_nanos();
+        if ns >= 50_000_000 {
+            return (result, reps, ns);
+        }
+        reps = reps.checked_mul(2).unwrap();
+    }
+}
+
+fn bench_matmul(m: usize, k: usize, n: usize, start: usize, wide: bool, reverse: bool) {
+    let mut a = Vec::with_capacity(m * k);
+    let mut b = Vec::with_capacity(k * n);
+    for i in 0..m * k {
+        a.push(((i % 19) as f64 - 9.0) / 8.0);
+    }
+    for i in 0..k * n {
+        b.push(((i % 13) as f64 - 6.0) / 8.0);
+    }
+    let x = Tensor::try_cpu(&a, m, k).unwrap();
+    let y = Tensor::try_cpu(&b, k, n).unwrap();
+    let tag = if wide { "SIMD" } else { "MAT" };
+    for api in [reverse, !reverse] {
+        if api {
+            let (result, reps, ns) = measure(start, || {
+                if wide {
+                    x.try_matmul_wide(&y).unwrap()
+                } else {
+                    x.try_matmul(&y).unwrap()
+                }
+            });
+            println!("API_{} {} {} {} {} {}", tag, m, k, n, reps, ns);
+            for v in result.values() {
+                println!("{}", v);
+            }
+        } else {
+            let (result, reps, ns) = measure(start, || {
+                if wide {
+                    matmul_wide(&a, &b, m, k, n)
+                } else {
+                    matmul(&a, &b, m, k, n)
+                }
+            });
+            println!("{} {} {} {} {} {}", tag, m, k, n, reps, ns);
+            for v in result {
+                println!("{}", v);
+            }
+        }
+    }
+}
+
+fn initial(k: usize, n: usize) -> Result<(Tensor, Tensor), ModelError> {
+    if k == 16 && n == 8 {
+        return Ok((Tensor::try_full(k, n, 0.0)?, Tensor::try_full(1, n, 0.0)?));
+    }
+    let w = Tensor::try_cpu(&[0.125, -0.25, 0.375, 0.5, -0.125, 0.25], 3, 2)?;
+    let b = Tensor::try_cpu(&[0.0625, -0.125], 1, 2)?;
+    Ok((w, b))
+}
+
+fn manual(input: &Tensor, target: &Tensor) -> Result<(Tensor, Tensor), ModelError> {
+    let (w, b) = initial(input.cols(), target.cols())?;
+    let layer = Linear::try_new(w, b)?.try_fit(input, target, RATE, STEPS)?;
+    Ok(layer.into_parameters())
+}
+
+fn autodiff(input: &Tensor, target: &Tensor) -> Result<(Tensor, Tensor), ModelError> {
+    let (mut weight, mut bias) = initial(input.cols(), target.cols())?;
+    let mut tape = Tape::new();
+    for _ in 0..STEPS {
+        tape.clear();
+        let x = tape.constant(input)?;
+        let y = tape.constant(target)?;
+        let w = tape.variable(&weight)?;
+        let b = tape.variable(&bias)?;
+        let prediction = tape.linear(&x, &w, &b)?;
+        let loss = tape.squared_error(&prediction, &y)?;
+        let grads = tape.backward_inputs(&loss)?;
+        weight = weight.try_sgd(grads.require(&w)?, RATE)?;
+        bias = bias.try_sgd(grads.require(&b)?, RATE)?;
+    }
+    Ok((weight, bias))
+}
+
+fn bench_training(
+    input: &Tensor,
+    target: &Tensor,
+    tag: &str,
+    train: fn(&Tensor, &Tensor) -> Result<(Tensor, Tensor), ModelError>,
+) {
+    let (result, reps, ns) = measure(RUNS, || train(input, target).unwrap());
+    println!(
+        "{} {} {} {} {} {}",
+        tag,
+        input.rows(),
+        input.cols(),
+        target.cols(),
+        reps,
+        ns
+    );
+    for v in result.0.values() {
+        println!("{}", v);
+    }
+    for v in result.1.values() {
+        println!("{}", v);
+    }
+}
+
+fn products(reverse: bool) {
+    for wide in [reverse, !reverse] {
+        if reverse {
+            bench_matmul(64, 64, 64, 10, wide, reverse);
+            bench_matmul(32, 32, 32, 40, wide, reverse);
+            bench_matmul(13, 17, 11, 100, wide, reverse);
+        } else {
+            bench_matmul(13, 17, 11, 100, wide, reverse);
+            bench_matmul(32, 32, 32, 40, wide, reverse);
+            bench_matmul(64, 64, 64, 10, wide, reverse);
+        }
+    }
+}
+
+fn training(reverse: bool) {
+    let x = [
+        1.0, -2.0, 0.5, 0.25, 1.0, -1.0, -0.5, 0.75, 2.0, 1.25, -0.25, 0.75,
+    ];
+    let y = [1.0, -1.0, 0.5, 0.25, -0.75, 1.5, 0.125, -0.5];
+    let a = Tensor::try_cpu(&x, 4, 3).unwrap();
+    let b = Tensor::try_cpu(&y, 4, 2).unwrap();
+    let mut x = Vec::with_capacity(512);
+    let mut y = Vec::with_capacity(256);
+    for i in 0..512 {
+        x.push(((i % 19) as f64 - 9.0) / 8.0);
+    }
+    for i in 0..256 {
+        y.push(((i % 13) as f64 - 6.0) / 8.0);
+    }
+    let c = Tensor::try_cpu(&x, 32, 16).unwrap();
+    let d = Tensor::try_cpu(&y, 32, 8).unwrap();
+    for large in [reverse, !reverse] {
+        let (input, target) = if large { (&c, &d) } else { (&a, &b) };
+        if reverse {
+            bench_training(input, target, "AUTO", autodiff);
+            bench_training(input, target, "TRAIN", manual);
+        } else {
+            bench_training(input, target, "TRAIN", manual);
+            bench_training(input, target, "AUTO", autodiff);
+        }
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let reverse = args.len() == 2 && args[1] == "--reverse";
+    if args.len() != 1 && !reverse {
+        eprintln!("usage: benchmark [--reverse]");
+        std::process::exit(2);
+    }
+    if reverse {
+        training(true);
+        products(true);
+    } else {
+        products(false);
+        training(false);
+    }
+}

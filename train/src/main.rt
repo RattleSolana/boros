@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Fit `y = 2x + 1` on three points, starting from a zero line.
+// The loss at the true line is zero. One gradient step leaves zero
+// and lowers the loss. The points are small integers, so the sum of
+// squared errors at the start is the integer 83.
+
+#![dialect(Rust)]
+
+use kernel::{
+    adam_two, line_sse, line_step, scale_backward, scale_forward, shift_backward, shift_forward,
+    sse,
+};
+use nn::{LayerNorm, Linear, Mlp, Tensor, Written};
+
+fn main() {
+    let xs = [1.0, 2.0, 3.0];
+    let ys = [3.0, 5.0, 7.0];
+    let start = line_sse(0.0, 0.0, &xs, &ys);
+    let exact = line_sse(2.0, 1.0, &xs, &ys);
+    println!("line sse at zero {}", start);
+    println!("line sse at 2x+1 {}", exact);
+    assert!(start == 83.0);
+    assert!(exact == 0.0);
+
+    let (weight, bias) = line_step(0.0, 0.0, &xs, &ys, 0.001);
+    let after = line_sse(weight, bias, &xs, &ys);
+    println!("one step w {} b {} sse {}", weight, bias, after);
+    assert!(after < start);
+    assert!(weight > 0.0 && bias > 0.0);
+
+    // A 2×2 layer. Weight is (in, out). Bias is one row, added to each row.
+    // | 1 2 |   | 1 0 |   | 1 |   | 2 3 |
+    // | 3 4 | × | 0 1 | + | 1 | = | 4 5 |
+    let input = Tensor::cpu(&[1.0, 2.0, 3.0, 4.0], 2, 2);
+    let layer = Linear::new(
+        Tensor::cpu(&[1.0, 0.0, 0.0, 1.0], 2, 2),
+        Tensor::cpu(&[1.0, 1.0], 1, 2),
+    );
+    let hidden = layer.forward(&input).relu();
+    println!(
+        "linear+relu {} {} {} {}",
+        hidden.values()[0],
+        hidden.values()[1],
+        hidden.values()[2],
+        hidden.values()[3]
+    );
+    assert!(hidden.rows() == 2 && hidden.cols() == 2);
+    assert!(hidden.values()[0] == 2.0 && hidden.values()[1] == 3.0);
+    assert!(hidden.values()[2] == 4.0 && hidden.values()[3] == 5.0);
+
+    // Three examples of y = x * | 1 2 ; 3 4 | + | 1 1 |.
+    // At the zero layer the loss is 128. At the true layer it is 0.
+    let samples = Tensor::cpu(&[1.0, 0.0, 0.0, 1.0, 1.0, 1.0], 3, 2);
+    let targets = Tensor::cpu(&[2.0, 3.0, 4.0, 5.0, 5.0, 7.0], 3, 2);
+    let zero = Linear::new(
+        Tensor::cpu(&[0.0, 0.0, 0.0, 0.0], 2, 2),
+        Tensor::cpu(&[0.0, 0.0], 1, 2),
+    );
+    let at_zero = zero.forward(&samples);
+    let layer_start = sse(at_zero.values(), targets.values());
+    let trained = zero.step(&samples, &targets, 0.001);
+    let stepped = trained.forward(&samples);
+    let layer_after = sse(stepped.values(), targets.values());
+    let truth = Linear::new(
+        Tensor::cpu(&[1.0, 2.0, 3.0, 4.0], 2, 2),
+        Tensor::cpu(&[1.0, 1.0], 1, 2),
+    );
+    let at_truth = truth.forward(&samples);
+    let layer_exact = sse(at_truth.values(), targets.values());
+    println!(
+        "layer sse at zero {} after one step {} at the truth {}",
+        layer_start, layer_after, layer_exact
+    );
+    assert!(layer_start == 128.0);
+    assert!(layer_exact == 0.0);
+    assert!(layer_after < layer_start);
+
+    // Two layers with a ReLU between them. At zero weights every
+    // pre-activation is zero, so the first layer's gradient is zero
+    // and only the output bias moves. The true network is two copies
+    // of the identity, and its loss on these inputs is 0.
+    let net_x = Tensor::cpu(&[1.0, 0.0, 0.0, 1.0], 2, 2);
+    let net_y = Tensor::cpu(&[1.0, 0.0, 0.0, 1.0], 2, 2);
+    let zero_net = Mlp::new(
+        Linear::new(
+            Tensor::cpu(&[0.0, 0.0, 0.0, 0.0], 2, 2),
+            Tensor::cpu(&[0.0, 0.0], 1, 2),
+        ),
+        Linear::new(
+            Tensor::cpu(&[0.0, 0.0, 0.0, 0.0], 2, 2),
+            Tensor::cpu(&[0.0, 0.0], 1, 2),
+        ),
+    );
+    let net_at_zero = zero_net.forward(&net_x);
+    let net_start = sse(net_at_zero.values(), net_y.values());
+    let net_trained = zero_net.step(&net_x, &net_y, 0.001);
+    let net_stepped = net_trained.forward(&net_x);
+    let net_after = sse(net_stepped.values(), net_y.values());
+    let eye = Linear::new(
+        Tensor::cpu(&[1.0, 0.0, 0.0, 1.0], 2, 2),
+        Tensor::cpu(&[0.0, 0.0], 1, 2),
+    );
+    let eye_again = Linear::new(
+        Tensor::cpu(&[1.0, 0.0, 0.0, 1.0], 2, 2),
+        Tensor::cpu(&[0.0, 0.0], 1, 2),
+    );
+    let truth_net = Mlp::new(eye, eye_again);
+    let net_at_truth = truth_net.forward(&net_x);
+    let net_exact = sse(net_at_truth.values(), net_y.values());
+    println!(
+        "mlp sse at zero {} after one step {} at the truth {}",
+        net_start, net_after, net_exact
+    );
+    assert!(net_start == 2.0);
+    assert!(net_exact == 0.0);
+    assert!(net_after < net_start);
+
+    // Eight steps from the same zero network, each one `mlp_step`.
+    // The check repeats `mlp_step_loop` this many times. The loss at
+    // the end is below the start. A single step is not what this asserts.
+    let mut net = zero_net;
+    let mut loss = net_start;
+    let mut step = 0;
+    while step < 8 {
+        let stepped = net.step(&net_x, &net_y, 0.001);
+        let pred = stepped.forward(&net_x);
+        loss = sse(pred.values(), net_y.values());
+        println!("mlp sse after step {} {}", step + 1, loss);
+        net = stepped;
+        step += 1;
+    }
+    assert!(loss < net_start);
+
+    // The caller supplied these two functions. The trainer walks the
+    // list and applies `value - lr * grad`. The true map is `2x`.
+    let samples = [1.0, 2.0];
+    let targets = [2.0, 4.0];
+    let mut zero_weight: Vec<f64> = Vec::new();
+    zero_weight.push(0.0);
+    let mut zero_bias: Vec<f64> = Vec::new();
+    zero_bias.push(0.0);
+    let mut caller: Vec<Written> = Vec::new();
+    caller.push(Written::new(zero_weight, scale_forward, scale_backward));
+    caller.push(Written::new(zero_bias, shift_forward, shift_backward));
+    let caller_at_zero = Written::forward_all(&caller, &samples);
+    let caller_start = sse(&caller_at_zero, &targets);
+    Written::step_list(&mut caller, &samples, &targets, 0.001);
+    let caller_after_values = Written::forward_all(&caller, &samples);
+    let caller_after = sse(&caller_after_values, &targets);
+    let mut true_weight: Vec<f64> = Vec::new();
+    true_weight.push(2.0);
+    let mut true_bias: Vec<f64> = Vec::new();
+    true_bias.push(0.0);
+    let mut truth: Vec<Written> = Vec::new();
+    truth.push(Written::new(true_weight, scale_forward, scale_backward));
+    truth.push(Written::new(true_bias, shift_forward, shift_backward));
+    let caller_exact_values = Written::forward_all(&truth, &samples);
+    let caller_exact = sse(&caller_exact_values, &targets);
+    println!(
+        "caller sse at zero {} after one step {} at the truth {}",
+        caller_start, caller_after, caller_exact
+    );
+    assert!(caller_start == 20.0);
+    assert!(caller_exact == 0.0);
+    assert!(caller_after < caller_start);
+
+    // Two Adam steps from a state inside 2^200. The second update is
+    // not a second call of adam_step. These three values are exact.
+    let (param, moment, second) = adam_two(
+        &[1.0],
+        &[0.0],
+        &[0.0],
+        &[0.5],
+        &[0.5],
+        0.5,
+        0.5,
+        0.5,
+        0.5,
+    );
+    println!("adam two steps {} {} {}", param[0], moment[0], second[0]);
+    assert!(param[0] == 0.5);
+    assert!(moment[0] == 0.375);
+    assert!(second[0] == 0.1875);
+
+    // mean 0, variance 1, eps 3. The normalized row is [0.5, -0.5].
+    // Gamma [2, 4] and beta [1, 1] make [2, -1]. One step toward zero
+    // is value - lr * grad.
+    let norm = LayerNorm::new(
+        Tensor::cpu(&[2.0, 4.0], 1, 2),
+        Tensor::cpu(&[1.0, 1.0], 1, 2),
+        3.0,
+    );
+    let normed = norm.forward(&Tensor::cpu(&[1.0, -1.0], 1, 2));
+    println!("layer norm {} {}", normed.values()[0], normed.values()[1]);
+    assert!(normed.values()[0] == 2.0 && normed.values()[1] == -1.0);
+    let norm_step = norm.step(
+        &Tensor::cpu(&[1.0, -1.0], 1, 2),
+        &Tensor::cpu(&[0.0, 0.0], 1, 2),
+        0.5,
+    );
+    println!(
+        "layer norm step gamma {} {} beta {} {}",
+        norm_step.gamma()[0],
+        norm_step.gamma()[1],
+        norm_step.beta()[0],
+        norm_step.beta()[1]
+    );
+    assert!(norm_step.gamma()[0] == 1.0 && norm_step.gamma()[1] == 3.5);
+    assert!(norm_step.beta()[0] == -1.0 && norm_step.beta()[1] == 2.0);
+}

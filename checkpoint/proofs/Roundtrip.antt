@@ -1,0 +1,56 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A complete writer-to-reader round trip over represented binary64
+-- values. These are equal as Float constructors, including the sign bit
+-- of zero. No decimal formatting or numerical equality is involved.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.checkpoint.specs use Float, encoded, model, pack, read_word, represents, unpack, word
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from RattleIeee.Bits use to_bits
+from RattleIeee.Float use binary64
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits, to_bits-lt
+from RattleSep.Proofs.Ieee.Class use fits
+from RattleTriples.Tests use T
+from native.List use drop, drop-drop, get_elem?, length
+from native.Nat use add_comm, suc-mul
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+abbrev pub represented : List Float → Type 0
+represented xs = (i : ℕ) (x : Float) → get_elem? xs i ≡ some x → T (fits binary64 x)
+
+bits-back : (n : ℕ) → n < 2 ^ 64 → of_little_endian (little_endian 8 n) ≡ n
+bits-back n small = omega only small
+
+word-back : (x : Float) (suffix : List ℕ) → T (fits binary64 x)
+    → read_word (word x ++ suffix) ≡ x
+word-back x suffix fit =
+    let bits = bits-back (to_bits binary64 x) (to_bits-lt binary64 x fit) in
+    rw bits (of_bits-to_bits binary64 x fit)
+
+unpack-pack : (xs : List Float) (suffix : List ℕ) → represented xs
+    → unpack (length xs) (pack xs ++ suffix) ≡ xs
+unpack-pack [] _ _ = refl
+unpack-pack (x ∷ xs) suffix fits-all =
+    let value = word-back x (pack xs ++ suffix) (fits-all 0 x refl) in
+    let tail = unpack-pack xs suffix (λ i. fits-all (suc i)) in
+    λ j. value j ∷ tail j
+
+skip-weights : (xs : List Float) (tail : List ℕ)
+    → drop (length xs * 8) (pack xs ++ tail) ≡ tail
+skip-weights [] _ = refl
+skip-weights (_ ∷ xs) tail =
+    rw (suc-mul, add_comm (length xs * 8) 8, ← drop-drop (length xs * 8) 8) (skip-weights xs tail)
+
+pub roundtrip : (k n : ℕ) (w b : List Float) (file : List ℕ)
+    → represented w → represented b → model k n w b
+    → file ≡ encoded k n w b → length file ≡ 10 + (k * n + n) * 8
+    → represents file k n w b
+roundtrip k n w b file fw fb accepted bytes size =
+    let lengths = accepted.3 in
+    let weights = unpack-pack w (pack b) fw in
+    let bias = unpack-pack b [] fb in
+    (accepted, rw bytes, size,
+     rw (bytes, ← lengths.0) (sym weights),
+     rw (bytes, ← lengths.0, ← lengths.1, ← drop-drop (length w * 8) 10, skip-weights)
+        (sym (rw append-nil at bias)))

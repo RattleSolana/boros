@@ -1,0 +1,156 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Lanes ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Simd use floats
+from Rattle.linalg.crate.proofs.Accumulation use accumulate, accumulated
+from Rattle.linalg.crate.proofs.Bounds use product-size, moderate-at
+from Rattle.linalg.crate.proofs.Steps use drop-skip, extend-dot, lookup-skip
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use Float, binary64, canonicalize, fin, inf, nan
+from RattleIntegers.Integer use pos
+from native.List use drop, drop-drop, drop-eq-get_or-cons, get_elem?, get_elem?-eq-get_or, get_or,
+    length, length-drop, replicate, take
+from native.Nat use add_comm, mul-le-mul_right, suc-mul
+from std.Bool use false
+from std.List use List, [], zip_with, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+use Rattle.linalg.specs
+from Rattle.linalg.crate.needs use lanes-group-loop-t-init-goal, lanes-group-loop-t-preserved-goal,
+    lanes-group-returns-clause-magnitude-goal
+
+abbrev limit : ℕ → Float
+limit t = fin false t (pos 1000)
+
+-- SIMD operations specify their results up to the bits of a NaN.
+-- No bounded result can be a NaN, so equality is exact here.
+restore-one : (bound x y : Float) → canonicalize x ≡ y → specs.within bound y → x ≡ y
+restore-one _ (fin _ _ _) _ eq _ = eq
+restore-one _ (inf _) _ eq _ = eq
+restore-one _ (nan _ _ _) _ eq ok = grind_qf only (eq, ok)
+
+restore : (bound : Float) (xs ys : List Float)
+    → floats xs ≡ ys → specs.bounded bound ys → xs ≡ ys
+restore _ [] [] _ _ = refl
+restore bound (x ∷ xs) (y ∷ ys) eq ok =
+    let first = restore-one bound x y (grind_qf only eq) ok.0 in
+    let rest = restore bound xs ys (grind_qf only eq) ok.1 in
+    λ j. first j ∷ rest j
+restore _ [] (_ ∷ _) eq _ = grind_qf only eq
+restore _ (_ ∷ _) [] eq _ = grind_qf only eq
+
+-- Apply the same rounding argument independently to all lanes.
+advance : (t : ℕ) (xs ys : List Float) → t < 64
+    → specs.bounded (limit t) xs → specs.bounded (limit 1) ys
+    → specs.bounded (limit (suc t)) (zip_with (add binary64) xs ys)
+unfolding zip_with
+advance _ [] _ _ _ _ = tt
+advance _ (_ ∷ _) [] _ _ _ = tt
+advance t (x ∷ xs) (y ∷ ys) room a b =
+    (accumulate t x y room a.0 b.0, advance t xs ys room a.1 b.1)
+
+finish : (t : ℕ) (xs : List Float) → t ≤ 64
+    → specs.bounded (limit t) xs → specs.all_summed xs
+finish _ [] _ _ = tt
+finish t (x ∷ xs) short ok = (accumulated t x short ok.0, finish t xs short ok.1)
+
+-- A group starts with one positive zero per column, including for k = 0.
+zeros : (n width : ℕ) (a b : List Float) → replicate width specs.zero_f ≡ specs.one_row 0 n width a b
+unfolding replicate
+zeros _ zero _ _ = refl
+zeros n (suc width) a b = ap (λ xs. specs.zero_f ∷ xs) (zeros n width a (specs.skip specs.one b))
+
+zeros-small : (width : ℕ) → specs.bounded (limit 0) (replicate width specs.zero_f)
+unfolding replicate
+zeros-small zero = tt
+zeros-small (suc width) = (refl, zeros-small width)
+
+drop-safe : (i : ℕ) (xs : List Float) → specs.all_moderate xs → specs.all_moderate (drop i xs)
+drop-safe zero _ ok = ok
+drop-safe (suc _) [] _ = tt
+drop-safe (suc i) (_ ∷ xs) ok = drop-safe i xs ok.1
+
+take-safe : (i : ℕ) (xs : List Float) → specs.all_moderate xs → specs.all_moderate (take i xs)
+take-safe zero _ _ = tt
+take-safe (suc _) [] _ = tt
+take-safe (suc i) (_ ∷ xs) ok = (ok.0, take-safe i xs ok.1)
+
+products-safe : (width : ℕ) (x : Float) (ys : List Float) → specs.moderate x → specs.all_moderate ys
+    → specs.bounded (limit 1) (zip_with (mul binary64) (replicate width x) ys)
+unfolding zip_with replicate
+products-safe zero _ _ _ _ = tt
+products-safe (suc _) _ [] _ _ = tt
+products-safe (suc width) x (y ∷ ys) ok safe =
+    (product-size x y ok safe.0, products-safe width x ys ok safe.1)
+
+-- Recursing over columns leaves the summation order inside each dot unchanged.
+row-step : (n t width : ℕ) (a b : List Float) (x : Float)
+    → get_elem? a t ≡ some x → t * n + width ≤ length b
+    → specs.one_row (suc t) n width a b ≡ zip_with (add binary64)
+        (specs.one_row t n width a b)
+        (zip_with (mul binary64) (replicate width x) (take width (drop (t * n) b)))
+unfolding zip_with replicate
+row-step _ _ zero _ _ _ _ _ = refl
+row-step n t (suc width) a [] x hx room = absurd (omega only room)
+row-step n t (suc width) a (y ∷ ys) x hx room =
+    let b = y ∷ ys in
+    let j = t * n in
+    let in-range : j < length b = omega only room in
+    let first = extend-dot n t specs.zero_f a b x (get_or b j specs.zero_f)
+        hx (get_elem?-eq-get_or b specs.zero_f in-range) in
+    let rest = row-step n t width a ys x hx (omega only room) in
+    rw (drop-eq-get_or-cons b j specs.zero_f in-range) (λ i. first i ∷ rest i)
+
+pub lanes-group-loop-t-init {𝓁} : lanes-group-loop-t-init-goal {𝓁}
+lanes-group-loop-t-init generics known =
+    (omega, rw known.splat-acc.ensures.value
+        (zeros known.args.n generics.WIDTH (specs.skip known.args.base known.args.a.now)
+            (specs.skip known.args.col known.args.b.now)),
+     rw known.splat-acc.ensures.value (zeros-small generics.WIDTH))
+
+pub lanes-group-returns-clause-magnitude {𝓁} : lanes-group-returns-clause-magnitude-goal {𝓁}
+lanes-group-returns-clause-magnitude generics known = rw known.to_array.ensures.value
+    (finish known.loop-t.t known.loop-t.acc (omega only (known.loop-t.invariant.0, known.requires.bounds))
+        known.loop-t.invariant.2)
+
+pub lanes-group-loop-t-preserved {𝓁} : lanes-group-loop-t-preserved-goal {𝓁}
+lanes-group-loop-t-preserved generics known =
+    let width = generics.WIDTH in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let n = known.args.n in
+    let base = known.args.base in
+    let col = known.args.col in
+    let t = known.loop-t.t in
+    let j = known.j.result in
+    let x = known.element-a.value in
+    let hx = known.element-a.is in
+    let products = zip_with (mul binary64) (replicate width x) (take width (drop j b)) in
+    let safe = known.requires.finite in
+    let size = products-safe width x (take width (drop j b))
+        (moderate-at a (base + t) x safe.0 hx)
+        (take-safe width (drop j b) (drop-safe j b safe.1)) in
+    let exact = restore (limit 1) known.mul-p.result products
+        (rw (known.splat-x.ensures.value, known.from_array-y.ensures.value, known.copy_chunk_at.ensures.value)
+          at known.mul-p.ensures.value) size in
+    let prior = known.loop-t.acc in
+    let sums = zip_with (add binary64) prior products in
+    let room : t < 64 = omega only (known.loop-t-test.is, known.requires.bounds) in
+    let small = advance t prior products room known.loop-t.invariant.2 size in
+    let calculated = restore (limit (suc t)) known.add-acc.result sums
+        (rw exact at known.add-acc.ensures.value) small in
+    let ib : suc t ≤ known.args.k = omega only known.loop-t-test.is in
+    let below = mul-le-mul_right n ib in
+    let remaining : t * n + width ≤ length (specs.skip col b) =
+        rw (← drop-skip col b, length-drop)
+            (omega only (below, suc-mul t n, known.requires.bounds, known.requires.shape)) in
+    let step = row-step n t width (specs.skip base a) (specs.skip col b) x
+        (lookup-skip base t a ∙ hx) remaining in
+    let offset : drop (t * n) (specs.skip col b) ≡ drop j b =
+        rw (← drop-skip col b, drop-drop, add_comm col (t * n), known.j.is) in
+    let next : known.t.result ≡ suc t = omega only known.t.is in
+    (omega only (known.t.is, known.loop-t-test.is),
+     rw (next, calculated, known.loop-t.invariant.1) (sym (rw offset at step)),
+     rw (next, calculated) small)

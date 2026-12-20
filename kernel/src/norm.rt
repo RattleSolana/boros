@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Layer norm over the last dimension of a row-major batch. Each row is
+// its own mean and variance. The variance divides by the row length,
+// which is what PyTorch does. There is no tape: the backward recomputes
+// the row.
+//
+//   mean = sum / n
+//   var  = sum((x - mean)^2) / n
+//   y    = (x - mean) / sqrt(var + eps) * gamma + beta
+//
+// The sums run left to right. `n` is that same count, built by adding
+// one, so a width of at most 64 is an exact integer.
+//
+// The input, gamma, beta, target, and learning rate stay within 2^160,
+// and eps stays between 2^-40 and 2^160. A normalized value stays under
+// 2^184, a prediction under 2^346, and the loss gradient under 2^349.
+// The backward accepts a gradient under 2^360. From there `dx` stays
+// under 2^930, the gamma gradient under 2^560, and the beta gradient
+// under 2^370. The parameter update stays under 2^720. All of those are
+// finite. The updated gamma can leave 2^160, so this bound does not
+// cover a second step.
+
+#[total]
+pub fn layer_norm(
+    input: &[f64],
+    gamma: &[f64],
+    beta: &[f64],
+    eps: f64,
+    rows: usize,
+    cols: usize,
+) -> Vec<f64>
+    requires shape {
+        length input.now ≡ rows * cols × length gamma.now ≡ cols × length beta.now ≡ cols
+    }
+    requires bounds { rows ≤ 64 × cols ≤ 64 × cols ≥ 1 }
+    requires finite {
+        specs.all_narrow input.now × specs.all_narrow gamma.now × specs.all_narrow beta.now
+            × specs.norm_eps eps
+    }
+    ensures { result ≡ specs.layer_norm rows cols input.now gamma.now beta.now eps }
+{
+    let mut n = 0.0;
+    let mut t = 0;
+    while t < cols {
+        n = n + 1.0;
+        t += 1;
+    }
+    let mut out: Vec<f64> = Vec::new();
+    let mut row = 0;
+    while row < rows {
+        let mut sum = 0.0;
+        let mut c = 0;
+        while c < cols {
+            sum = sum + input[row * cols + c];
+            c += 1;
+        }
+        let mean = sum / n;
+        let mut sq = 0.0;
+        c = 0;
+        while c < cols {
+            let d = input[row * cols + c] - mean;
+            sq = sq + d * d;
+            c += 1;
+        }
+        let var = sq / n;
+        let rstd = 1.0 / (var + eps).sqrt();
+        c = 0;
+        while c < cols {
+            let xhat = (input[row * cols + c] - mean) * rstd;
+            out.push(xhat * gamma[c] + beta[c]);
+            c += 1;
+        }
+        row += 1;
+    }
+    out
+}
+
+#[total]
+pub fn layer_norm_backward(
+    input: &[f64],
+    gamma: &[f64],
+    eps: f64,
+    upstream: &[f64],
+    rows: usize,
+    cols: usize,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>)
+    requires shape {
+        length input.now ≡ rows * cols × length upstream.now ≡ rows * cols
+            × length gamma.now ≡ cols
+    }
+    requires bounds { rows ≤ 64 × cols ≤ 64 × cols ≥ 1 }
+    requires finite {
+        specs.all_narrow input.now × specs.all_narrow gamma.now × specs.norm_eps eps
+            × specs.all_norm_grad upstream.now
+    }
+    ensures {
+        result ≡ specs.layer_norm_backward rows cols input.now gamma.now eps upstream.now
+    }
+{
+    let mut n = 0.0;
+    let mut t = 0;
+    while t < cols {
+        n = n + 1.0;
+        t += 1;
+    }
+    let mut dx: Vec<f64> = Vec::new();
+    let mut xhat_all: Vec<f64> = Vec::new();
+    let mut row = 0;
+    while row < rows {
+        let mut sum = 0.0;
+        let mut c = 0;
+        while c < cols {
+            sum = sum + input[row * cols + c];
+            c += 1;
+        }
+        let mean = sum / n;
+        let mut sq = 0.0;
+        c = 0;
+        while c < cols {
+            let d = input[row * cols + c] - mean;
+            sq = sq + d * d;
+            c += 1;
+        }
+        let var = sq / n;
+        let rstd = 1.0 / (var + eps).sqrt();
+        let mut xhat_row: Vec<f64> = Vec::new();
+        let mut dxhat_row: Vec<f64> = Vec::new();
+        let mut sum_dxhat = 0.0;
+        let mut sum_dxhat_xhat = 0.0;
+        c = 0;
+        while c < cols {
+            let xhat = (input[row * cols + c] - mean) * rstd;
+            let dxhat = upstream[row * cols + c] * gamma[c];
+            xhat_row.push(xhat);
+            xhat_all.push(xhat);
+            dxhat_row.push(dxhat);
+            sum_dxhat = sum_dxhat + dxhat;
+            sum_dxhat_xhat = sum_dxhat_xhat + dxhat * xhat;
+            c += 1;
+        }
+        let scale = rstd / n;
+        c = 0;
+        while c < cols {
+            let inside = n * dxhat_row[c] - sum_dxhat - xhat_row[c] * sum_dxhat_xhat;
+            dx.push(scale * inside);
+            c += 1;
+        }
+        row += 1;
+    }
+    let mut dgamma: Vec<f64> = Vec::new();
+    let mut dbeta: Vec<f64> = Vec::new();
+    let mut c = 0;
+    while c < cols {
+        let mut acc_g = 0.0;
+        let mut acc_b = 0.0;
+        row = 0;
+        while row < rows {
+            let up = upstream[row * cols + c];
+            acc_g = acc_g + up * xhat_all[row * cols + c];
+            acc_b = acc_b + up;
+            row += 1;
+        }
+        dgamma.push(acc_g);
+        dbeta.push(acc_b);
+        c += 1;
+    }
+    (dx, dgamma, dbeta)
+}
+
+// One parameter step. The loss gradient is `2 * (prediction - target)`.
+// Gamma and beta are updated in place in the result. The kernel writes
+// `value - lr * grad` here: the gradient can leave the moderate box, so
+// this does not call `sgd`.
+#[total]
+pub fn layer_norm_step(
+    input: &[f64],
+    gamma: &[f64],
+    beta: &[f64],
+    target: &[f64],
+    eps: f64,
+    lr: f64,
+    rows: usize,
+    cols: usize,
+) -> (Vec<f64>, Vec<f64>)
+    requires shape {
+        length input.now ≡ rows * cols × length target.now ≡ rows * cols
+            × length gamma.now ≡ cols × length beta.now ≡ cols
+    }
+    requires bounds { rows ≤ 64 × cols ≤ 64 × cols ≥ 1 }
+    requires finite {
+        specs.all_narrow input.now × specs.all_narrow gamma.now × specs.all_narrow beta.now
+            × specs.all_narrow target.now × specs.norm_eps eps × specs.narrow lr
+    }
+    ensures {
+        result ≡ specs.layer_norm_step rows cols input.now gamma.now beta.now target.now eps lr
+    }
+{
+    let pred = layer_norm(input, gamma, beta, eps, rows, cols);
+    let mut upstream: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < pred.len() {
+        upstream.push((pred[i] - target[i]) * 2.0);
+        i += 1;
+    }
+    let (_dx, dgamma, dbeta) = layer_norm_backward(input, gamma, eps, &upstream, rows, cols);
+    let mut new_gamma: Vec<f64> = Vec::new();
+    let mut new_beta: Vec<f64> = Vec::new();
+    i = 0;
+    while i < gamma.len() {
+        new_gamma.push(gamma[i] - lr * dgamma[i]);
+        new_beta.push(beta[i] - lr * dbeta[i]);
+        i += 1;
+    }
+    (new_gamma, new_beta)
+}

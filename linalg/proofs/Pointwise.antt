@@ -1,0 +1,231 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Pointwise ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.linalg.crate.needs use
+    pointwise-sum-not_nan_add-acc-goal,
+    pointwise-sum-loop-i-preserved-goal,
+    pointwise-sum-returns-goal,
+    pointwise-sum-returns-clause-magnitude-goal,
+    pointwise-relu-loop-i-preserved-goal,
+    pointwise-relu-returns-goal,
+    pointwise-add-not_nan_add-xs-goal,
+    pointwise-add-loop-i-preserved-goal,
+    pointwise-add-returns-goal,
+    pointwise-sub-not_nan_sub-xs-goal,
+    pointwise-sub-loop-i-preserved-goal,
+    pointwise-sub-returns-goal,
+    pointwise-mul-not_nan_mul-xs-goal,
+    pointwise-mul-loop-i-preserved-goal,
+    pointwise-mul-returns-goal,
+    pointwise-sgd-not_nan_mul-lr-goal,
+    pointwise-sgd-not_nan_sub-values-goal,
+    pointwise-sgd-loop-i-preserved-goal,
+    pointwise-sgd-returns-goal
+from Rattle.linalg.crate.proofs.Accumulation use accumulate-at, sum-limit
+from Rattle.linalg.crate.proofs.Bounds use
+    add-finite, bounded-snoc, finite-at, finite-product, moderate-at, neg-bound, product-at,
+    product-size, size-at, widen-value
+from Rattle.linalg.crate.proofs.Steps use extend-take
+from RattleIeee.Arithmetic use add, mul, sub
+from RattleIeee.Float use Float, binary64, neg
+from RattleSep.Proofs.Ieee.Class use NotNan, finite_no_nan
+from RattleSep.Proofs.Ieee.Nan use sub_finite
+from native.List use length, length-append, take, take_of_length-le, get_elem?
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌≡◌
+use Rattle.linalg.specs
+
+-- A paired prefix ends with corresponding elements or an index is invalid.
+-- No algebraic property of the operator is needed.
+zip-step : (op : Float → Float → Float) (i : ℕ) (xs ys : List Float) (x y : Float)
+    → get_elem? xs i ≡ some x → get_elem? ys i ≡ some y
+    → specs.zip op (take (suc i) xs) (take (suc i) ys)
+        ≡ specs.zip op (take i xs) (take i ys) ++ [ op x y ]
+zip-step _ _ [] _ x _ hx _ = absurd (none-ne-some x hx)
+zip-step _ _ (_ ∷ _) [] _ y _ hy = absurd (none-ne-some y hy)
+zip-step op zero (a ∷ _) (b ∷ _) x y hx hy =
+    λ j. [ op (some-injective a x hx j) (some-injective b y hy j) ]
+zip-step op (suc i) (a ∷ xs) (b ∷ ys) x y hx hy =
+    ap (λ rest. op a b ∷ rest) (zip-step op i xs ys x y hx hy)
+
+sum-step : (acc : Float) (xs : List Float) (x : Float)
+    → specs.sum_from acc (xs ++ [ x ]) ≡ add binary64 (specs.sum_from acc xs) x
+sum-step _ [] _ = refl
+sum-step acc (a ∷ xs) x = sum-step (add binary64 acc a) xs x
+
+relu-step : (xs : List Float) (x : Float)
+    → specs.relu_all (xs ++ [ x ]) ≡ specs.relu_all xs ++ [ specs.relu x ]
+relu-step [] _ = refl
+relu-step (a ∷ xs) x = ap (λ rest. specs.relu a ∷ rest) (relu-step xs x)
+
+pub pointwise-sum-not_nan_add-acc {𝓁} : pointwise-sum-not_nan_add-acc-goal {𝓁}
+pointwise-sum-not_nan_add-acc known = add-finite _ _ known.loop-i.invariant.2
+    (finite-at known.args.xs.now _ _ known.requires.finite known.element-xs.is)
+
+pub pointwise-sum-loop-i-preserved {𝓁} : pointwise-sum-loop-i-preserved-goal {𝓁}
+pointwise-sum-loop-i-preserved known =
+    let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+    let step = extend-take known.args.xs.now known.loop-i.i _
+        (omega only (known.len.ensures.value, known.loop-i-test.is)) known.element-xs.is in
+    (omega only (known.i.is, known.len.ensures.value, known.loop-i-test.is),
+     rw (next, step, known.acc.is, known.loop-i.invariant.1, sum-step),
+     subst NotNan (sym known.acc.is) (add-finite _ _ known.loop-i.invariant.2
+        (finite-at known.args.xs.now _ _ known.requires.finite known.element-xs.is)),
+     rw (next, known.acc.is) (accumulate-at 500 known.loop-i.i _ _
+        (omega only (known.len.ensures.value, known.loop-i-test.is, known.requires.short)) omega
+        known.loop-i.invariant.3
+        (moderate-at known.args.xs.now _ _ known.requires.finite known.element-xs.is)))
+
+pub pointwise-sum-returns-clause-magnitude {𝓁} : pointwise-sum-returns-clause-magnitude-goal {𝓁}
+pointwise-sum-returns-clause-magnitude known =
+    sum-limit known.loop-i.i known.loop-i.acc
+        (omega only (known.loop-i.invariant.0, known.requires.short)) known.loop-i.invariant.3
+
+pub pointwise-relu-loop-i-preserved {𝓁} : pointwise-relu-loop-i-preserved-goal {𝓁}
+pointwise-relu-loop-i-preserved known =
+    let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+    let step = extend-take known.args.xs.now known.loop-i.i _
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is)) known.element-xs.is in
+    let y : known.if-x-lt0.y ≡ specs.relu known.element-xs.value =
+        grind_qf only known.if-x-lt0.branch in
+    (omega only (known.i.is, known.len-count.ensures.value, known.loop-i-test.is),
+     rw (next, step, known.push.ensures.value, y, known.loop-i.invariant.1, relu-step),
+     rw (known.push.ensures.value, length-append, known.loop-i.invariant.2, known.i.is),
+     rw known.push.ensures.value
+         (bounded-snoc specs.bound known.loop-i.out _ known.loop-i.invariant.3
+            (grind_qf only (known.if-x-lt0.branch, moderate-at known.args.xs.now _ _
+               known.requires.finite known.element-xs.is))))
+
+pub pointwise-add-not_nan_add-xs {𝓁} : pointwise-add-not_nan_add-xs-goal {𝓁}
+pointwise-add-not_nan_add-xs known = add-finite _ _
+    (finite_no_nan _ (finite-at known.args.xs.now _ _ known.requires.finite.0 known.element-xs.is))
+    (finite-at known.args.ys.now _ _ known.requires.finite.1 known.element-ys.is)
+
+pub pointwise-sub-not_nan_sub-xs {𝓁} : pointwise-sub-not_nan_sub-xs-goal {𝓁}
+pointwise-sub-not_nan_sub-xs known = sub_finite binary64 _ _
+    (finite_no_nan _ (finite-at known.args.xs.now _ _ known.requires.finite.0 known.element-xs.is))
+    (finite-at known.args.ys.now _ _ known.requires.finite.1 known.element-ys.is)
+
+pub pointwise-mul-not_nan_mul-xs {𝓁} : pointwise-mul-not_nan_mul-xs-goal {𝓁}
+pointwise-mul-not_nan_mul-xs known = finite_no_nan _
+    (product-at known.args.xs.now known.args.ys.now _ _ _ _
+        known.requires.finite known.element-xs.is known.element-ys.is)
+
+pub pointwise-sgd-not_nan_mul-lr {𝓁} : pointwise-sgd-not_nan_mul-lr-goal {𝓁}
+pointwise-sgd-not_nan_mul-lr known = finite_no_nan _
+    (finite-product known.args.lr known.element-grads.value known.requires.finite.2
+        (moderate-at known.args.grads.now _ _ known.requires.finite.1 known.element-grads.is))
+
+pub pointwise-sgd-not_nan_sub-values {𝓁} : pointwise-sgd-not_nan_sub-values-goal {𝓁}
+pointwise-sgd-not_nan_sub-values known = sub_finite binary64 _ _
+    (finite_no_nan _ (finite-at known.args.values.now _ _ known.requires.finite.0 known.element-values.is))
+    (finite-product known.args.lr known.element-grads.value known.requires.finite.2
+        (moderate-at known.args.grads.now _ _ known.requires.finite.1 known.element-grads.is))
+
+pub pointwise-add-loop-i-preserved {𝓁} : pointwise-add-loop-i-preserved-goal {𝓁}
+pointwise-add-loop-i-preserved known =
+    let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+    let step = zip-step (add binary64) known.loop-i.i known.args.xs.now known.args.ys.now
+        _ _ known.element-xs.is known.element-ys.is in
+    (omega only (known.i.is, known.len-count.ensures.value, known.loop-i-test.is),
+     rw (next, step, known.push.ensures.value, known.loop-i.invariant.1),
+     rw (known.push.ensures.value, length-append, known.loop-i.invariant.2, known.i.is),
+     rw known.push.ensures.value
+         (bounded-snoc specs.pair_bound known.loop-i.out _ known.loop-i.invariant.3
+            (accumulate-at 500 1 known.element-xs.value known.element-ys.value omega omega
+               (moderate-at known.args.xs.now _ _ known.requires.finite.0 known.element-xs.is)
+               (moderate-at known.args.ys.now _ _ known.requires.finite.1 known.element-ys.is))))
+
+pub pointwise-sub-loop-i-preserved {𝓁} : pointwise-sub-loop-i-preserved-goal {𝓁}
+pointwise-sub-loop-i-preserved known =
+    let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+    let step = zip-step (sub binary64) known.loop-i.i known.args.xs.now known.args.ys.now
+        _ _ known.element-xs.is known.element-ys.is in
+    (omega only (known.i.is, known.len-count.ensures.value, known.loop-i-test.is),
+     rw (next, step, known.push.ensures.value, known.loop-i.invariant.1),
+     rw (known.push.ensures.value, length-append, known.loop-i.invariant.2, known.i.is),
+     rw known.push.ensures.value
+         (bounded-snoc specs.pair_bound known.loop-i.out _ known.loop-i.invariant.3
+            (accumulate-at 500 1 known.element-xs.value (neg known.element-ys.value) omega omega
+               (moderate-at known.args.xs.now _ _ known.requires.finite.0 known.element-xs.is)
+               (neg-bound specs.bound known.element-ys.value
+                   (moderate-at known.args.ys.now _ _ known.requires.finite.1 known.element-ys.is)))))
+
+pub pointwise-mul-loop-i-preserved {𝓁} : pointwise-mul-loop-i-preserved-goal {𝓁}
+pointwise-mul-loop-i-preserved known =
+    let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+    let step = zip-step (mul binary64) known.loop-i.i known.args.xs.now known.args.ys.now
+        _ _ known.element-xs.is known.element-ys.is in
+    (omega only (known.i.is, known.len-count.ensures.value, known.loop-i-test.is),
+     rw (next, step, known.push.ensures.value, known.loop-i.invariant.1),
+     rw (known.push.ensures.value, length-append, known.loop-i.invariant.2, known.i.is),
+     rw known.push.ensures.value
+         (bounded-snoc specs.product_bound known.loop-i.out _ known.loop-i.invariant.3
+            (size-at known.args.xs.now known.args.ys.now _ _ _ _ known.requires.finite
+               known.element-xs.is known.element-ys.is)))
+
+pub pointwise-sgd-loop-i-preserved {𝓁} : pointwise-sgd-loop-i-preserved-goal {𝓁}
+pointwise-sgd-loop-i-preserved known =
+    let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+    let product = mul binary64 known.args.lr known.element-grads.value in
+    let step = zip-step (specs.apply_sgd known.args.lr) known.loop-i.i known.args.values.now known.args.grads.now
+        _ _ known.element-values.is known.element-grads.is in
+    (omega only (known.i.is, known.len-count.ensures.value, known.loop-i-test.is),
+     rw (next, step, known.push.ensures.value, known.loop-i.invariant.1),
+     rw (known.push.ensures.value, length-append, known.loop-i.invariant.2, known.i.is),
+     rw known.push.ensures.value
+         (bounded-snoc specs.update_bound known.loop-i.out _ known.loop-i.invariant.3
+            (accumulate-at 1000 1 known.element-values.value (neg product) omega omega
+               (widen-value 500 1000 known.element-values.value omega
+                 (moderate-at known.args.values.now _ _
+                   known.requires.finite.0 known.element-values.is))
+               (neg-bound specs.product_bound product
+                 (product-size known.args.lr known.element-grads.value known.requires.finite.2
+                   (moderate-at known.args.grads.now _ _ known.requires.finite.1 known.element-grads.is))))))
+
+pub pointwise-sum-returns {𝓁} : pointwise-sum-returns-goal {𝓁}
+pointwise-sum-returns known =
+    let done = take_of_length-le known.args.xs.now {i = known.loop-i.i}
+        (omega only (known.len.ensures.value, known.loop-i-test.is)) in
+    rw done at known.loop-i.invariant.1
+
+pub pointwise-relu-returns {𝓁} : pointwise-relu-returns-goal {𝓁}
+pointwise-relu-returns known =
+    let done = take_of_length-le known.args.xs.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is)) in
+    rw done at known.loop-i.invariant.1
+
+pub pointwise-add-returns {𝓁} : pointwise-add-returns-goal {𝓁}
+pointwise-add-returns known =
+    let done = take_of_length-le known.args.xs.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is)) in
+    let other = take_of_length-le known.args.ys.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is, known.requires.lengths)) in
+    rw (done, other) at known.loop-i.invariant.1
+
+pub pointwise-sub-returns {𝓁} : pointwise-sub-returns-goal {𝓁}
+pointwise-sub-returns known =
+    let done = take_of_length-le known.args.xs.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is)) in
+    let other = take_of_length-le known.args.ys.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is, known.requires.lengths)) in
+    rw (done, other) at known.loop-i.invariant.1
+
+pub pointwise-mul-returns {𝓁} : pointwise-mul-returns-goal {𝓁}
+pointwise-mul-returns known =
+    let done = take_of_length-le known.args.xs.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is)) in
+    let other = take_of_length-le known.args.ys.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is, known.requires.lengths)) in
+    rw (done, other) at known.loop-i.invariant.1
+
+pub pointwise-sgd-returns {𝓁} : pointwise-sgd-returns-goal {𝓁}
+pointwise-sgd-returns known =
+    let done = take_of_length-le known.args.values.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is)) in
+    let other = take_of_length-le known.args.grads.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is, known.requires.lengths)) in
+    rw (done, other) at known.loop-i.invariant.1

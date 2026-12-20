@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// One Adam step, the standard moment update and no weight decay.
+//   m = b1*m + (1-b1)*g
+//   v = b2*v + (1-b2)*g*g
+//   param - lr * mhat / (sqrt(vhat) + eps)
+// with mhat = m / (1 - b1^t) and vhat = v / (1 - b2^t). The powers
+// multiply on the left, starting from 1, and `t` counts from 1.
+//
+// The parameter, both moments, the gradient, and the learning rate are
+// within 2^200. `v` is not negative. Each beta is in [0, 1 - 2^-10],
+// and eps is from 2^-40 up to 2^200. A square of such a gradient stays
+// under 2^401 and the new second moment under 2^404. Dividing by at
+// least 2^-10 leaves `vhat` under 2^414, so its square root stays under
+// 2^208. The corrected first moment stays under 2^213. Dividing by at
+// least 2^-40 leaves the quotient under 2^254, the scaled step under
+// 2^455, and the parameter under 2^456. A product of two values at most
+// 1 - 2^-10 is more than 2^-11 below that cap, and rounding below 1
+// moves a value by at most 2^-54, so every positive power stays inside
+// the cap and neither corrected denominator is zero. That envelope does
+// not let a caller invoke this function on its own result. `adam_two`
+// takes both gradients from inside the same box and writes the second
+// update out.
+
+#[total]
+pub fn adam_step(
+    param: &[f64],
+    m: &[f64],
+    v: &[f64],
+    grad: &[f64],
+    lr: f64,
+    b1: f64,
+    b2: f64,
+    eps: f64,
+    t: usize,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>)
+    requires lengths {
+        length param.now ≡ length m.now × length param.now ≡ length v.now
+            × length param.now ≡ length grad.now
+    }
+    requires short { length param.now ≤ 4096 }
+    requires count { t ≥ 1 }
+    requires finite {
+        specs.all_small param.now × specs.all_small m.now × specs.all_small v.now
+            × specs.all_nonneg v.now × specs.all_small grad.now × specs.small lr
+            × specs.beta_ok b1 × specs.beta_ok b2 × specs.eps_ok eps
+    }
+    ensures { result ≡ specs.adam_step param.now m.now v.now grad.now lr b1 b2 eps t }
+{
+    let mut pow_b1 = 1.0;
+    let mut pow_b2 = 1.0;
+    let mut s = 0;
+    while s < t {
+        pow_b1 = pow_b1 * b1;
+        pow_b2 = pow_b2 * b2;
+        s += 1;
+    }
+    adam_step_powers(param, m, v, grad, lr, b1, b2, eps, pow_b1, pow_b2)
+}
+
+/// Adam update with already computed positive-step beta powers. Powers must
+/// each lie in [0, 1 - 2^-10]; callers establish their own recurrence.
+#[total]
+pub fn adam_step_powers(
+    param: &[f64], m: &[f64], v: &[f64], grad: &[f64],
+    lr: f64, b1: f64, b2: f64, eps: f64, pow_b1: f64, pow_b2: f64,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>)
+    requires lengths {
+        length param.now ≡ length m.now × length param.now ≡ length v.now
+            × length param.now ≡ length grad.now
+    }
+    requires short { length param.now ≤ 4096 }
+    requires finite {
+        specs.all_small param.now × specs.all_small m.now × specs.all_small v.now
+            × specs.all_nonneg v.now × specs.all_small grad.now × specs.small lr
+            × specs.beta_ok b1 × specs.beta_ok b2 × specs.eps_ok eps
+            × specs.beta_ok pow_b1 × specs.beta_ok pow_b2
+    }
+    ensures { result ≡ specs.adam_powers param.now m.now v.now grad.now lr b1 b2 eps pow_b1 pow_b2 }
+{
+    let d1 = 1.0 - pow_b1;
+    let d2 = 1.0 - pow_b2;
+    let mut next: Vec<f64> = Vec::new();
+    let mut next_m: Vec<f64> = Vec::new();
+    let mut next_v: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < param.len() {
+        let g = grad[i];
+        let m1 = b1 * m[i] + (1.0 - b1) * g;
+        let v1 = b2 * v[i] + (1.0 - b2) * (g * g);
+        let mhat = m1 / d1;
+        let vhat = v1 / d2;
+        next.push(param[i] - lr * (mhat / (vhat.sqrt() + eps)));
+        next_m.push(m1);
+        next_v.push(v1);
+        i += 1;
+    }
+    (next, next_m, next_v)
+}
+
+// Two Adam steps from the same 2^200 box, no weight decay. The first
+// step is `adam_step` at t = 1. Its parameter can reach 2^456 and its
+// second moment 2^404, so the second step does not call `adam_step`:
+// that function still requires every input within 2^200.
+//
+// The second gradient is within 2^200. The first moment entering that
+// step is under 2^213, so the updated first moment stays under 2^215.
+// The second moment stays under 2^405. At t = 2 the corrected
+// denominators are still at least 2^-10. The corrected first moment
+// stays under 2^226, `vhat` under 2^416, and its square root under
+// 2^209. Dividing by at least 2^-40 leaves the quotient under 2^267,
+// the scaled step under 2^468, and the parameter under 2^469. The
+// second moment stays non-negative, so the square root is not of a
+// negative value. Nothing here covers a third step.
+#[total]
+pub fn adam_two(
+    param: &[f64],
+    m: &[f64],
+    v: &[f64],
+    grad1: &[f64],
+    grad2: &[f64],
+    lr: f64,
+    b1: f64,
+    b2: f64,
+    eps: f64,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>)
+    requires lengths {
+        length param.now ≡ length m.now × length param.now ≡ length v.now
+            × length param.now ≡ length grad1.now
+            × length param.now ≡ length grad2.now
+    }
+    requires short { length param.now ≤ 4096 }
+    requires finite {
+        specs.all_small param.now × specs.all_small m.now × specs.all_small v.now
+            × specs.all_nonneg v.now × specs.all_small grad1.now
+            × specs.all_small grad2.now × specs.small lr × specs.beta_ok b1
+            × specs.beta_ok b2 × specs.eps_ok eps
+    }
+    ensures {
+        result ≡ specs.adam_two param.now m.now v.now grad1.now grad2.now lr b1 b2 eps
+    }
+{
+    let (p1, m1, v1) = adam_step(param, m, v, grad1, lr, b1, b2, eps, 1);
+    let mut pow_b1 = 1.0;
+    let mut pow_b2 = 1.0;
+    let mut s = 0;
+    while s < 2 {
+        pow_b1 = pow_b1 * b1;
+        pow_b2 = pow_b2 * b2;
+        s += 1;
+    }
+    let d1 = 1.0 - pow_b1;
+    let d2 = 1.0 - pow_b2;
+    let mut next: Vec<f64> = Vec::new();
+    let mut next_m: Vec<f64> = Vec::new();
+    let mut next_v: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < p1.len() {
+        let g = grad2[i];
+        let m2 = b1 * m1[i] + (1.0 - b1) * g;
+        let v2 = b2 * v1[i] + (1.0 - b2) * (g * g);
+        let mhat = m2 / d1;
+        let vhat = v2 / d2;
+        next.push(p1[i] - lr * (mhat / (vhat.sqrt() + eps)));
+        next_m.push(m2);
+        next_v.push(v2);
+        i += 1;
+    }
+    (next, next_m, next_v)
+}

@@ -1,0 +1,25 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.checkpoint.crate.given use append-given, read-given
+from native.List use length, take
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+use Rattle.checkpoint.specs
+
+abbrev pub append {𝓁} : append-given {𝓁, _}
+append = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now)
+      × (now.out ≡ now.args.prefix ++ specs.pack (take now.i now.xs.now))
+      × (length now.out ≡ length now.args.prefix + now.i * 8);
+  loop-i-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub read {𝓁} : read-given {𝓁, _}
+read = record {
+  loop-i = λ now. (now.i ≤ now.count)
+      × (now.out ≡ specs.unpack now.i now.bytes.now)
+      × (length now.out ≡ now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}

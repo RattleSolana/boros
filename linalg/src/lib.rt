@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Scalar CPU products. Both operations use the same binary64 left fold.
+// Callers must establish the input contracts before calling these routines.
+
+#![targets("x86_64-linux")]
+
+mod layout;
+mod lanes;
+mod linear;
+mod pointwise;
+pub use layout::{broadcast_rows, full, transpose};
+pub use linear::{checked_fit, checked_forward, fit, forward, step};
+pub use pointwise::{add, mul, relu, sgd, sub, sum};
+
+/// Test the absolute value of each element against the supplied limit.
+/// An unordered comparison (NaN) fails this test as well.
+#[total]
+pub fn bounded(xs: &[f64], limit: f64) -> bool
+    ensures { result ≡ true ↔ specs.bounded limit xs.now }
+{
+    let mut i = 0;
+    while i < xs.len() {
+        if !(xs[i].abs() <= limit) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[total]
+pub fn all_moderate(xs: &[f64]) -> bool
+    ensures { result ≡ true ↔ specs.all_moderate xs.now }
+{
+    bounded(xs, 3.273390607896142e150) // 2^500
+}
+
+#[total]
+pub fn trainable(xs: &[f64]) -> bool
+    ensures { result ≡ true ↔ specs.trainable xs.now }
+    ensures usable { result ≡ true → specs.all_moderate xs.now }
+{
+    bounded(xs, 1.6069380442589903e60) // 2^200
+}
+
+/// Validate shape and values before copying an owned row-major buffer.
+#[total]
+pub fn checked_matrix(xs: &[f64], m: usize, n: usize) -> Option<Vec<f64>>
+    ensures accepts { specs.matrix_input m n xs.now → result ≡ Some xs.now }
+    ensures valid { (v : List specs.Float) → result ≡ Some v → specs.matrix_input m n xs.now }
+{
+    if m > 64 || n > 64 || xs.len() != m * n || !all_moderate(xs) {
+        return None;
+    }
+    let mut out: Vec<f64> = Vec::with_capacity(m * n);
+    let mut i = 0;
+    while i < xs.len() {
+        out.push(xs[i]);
+        i += 1;
+    }
+    Some(out)
+}
+
+/// Dot product of two equal-length slices.
+#[total]
+pub fn dot(xs: &[f64], ys: &[f64]) -> f64
+    requires lengths { length xs.now ≡ length ys.now }
+    requires short { length xs.now ≤ 64 }
+    requires finite { specs.all_moderate xs.now × specs.all_moderate ys.now }
+    ensures { result ≡ specs.dot xs.now ys.now }
+    ensures magnitude { specs.summed result }
+{
+    let mut acc = 0.0;
+    let mut i = 0;
+    while i < xs.len() {
+        acc = acc + xs[i] * ys[i];
+        i += 1;
+    }
+    acc
+}
+
+/// No caller preconditions. None means that at least one check failed.
+#[total]
+pub fn checked_dot(xs: &[f64], ys: &[f64]) -> Option<f64>
+    ensures accepts { specs.dot_inputs xs.now ys.now → result ≡ Some (specs.dot xs.now ys.now) }
+    ensures valid { (d : specs.Float) → result ≡ Some d → specs.dot_inputs xs.now ys.now × specs.summed d }
+{
+    if xs.len() > 64 || xs.len() != ys.len() || !all_moderate(xs) || !all_moderate(ys) {
+        return None;
+    }
+    Some(dot(xs, ys))
+}
+
+/// Row-major product of an `m`×`k` matrix and a `k`×`n` matrix.
+#[total]
+pub fn matmul(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Vec<f64>
+    requires shape { length a.now ≡ m * k × length b.now ≡ k * n }
+    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
+    ensures { result ≡ specs.matmul m k n a.now b.now }
+    ensures size { length result ≡ m * n }
+    ensures magnitude { specs.all_summed result }
+{
+    product(a, b, m, k, n, false)
+}
+
+/// Adjacent groups of columns with the scalar order within each lane.
+#[total]
+pub fn matmul_lanes(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Vec<f64>
+    requires shape { length a.now ≡ m * k × length b.now ≡ k * n }
+    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
+    ensures { result ≡ specs.matmul m k n a.now b.now }
+    ensures size { length result ≡ m * n }
+    ensures magnitude { specs.all_summed result }
+{
+    if n < 4 { return matmul(a, b, m, k, n); }
+    product(a, b, m, k, n, true)
+}
+
+#[inline(always)]
+#[total]
+fn product(a: &[f64], b: &[f64], m: usize, k: usize, n: usize, lanes: bool) -> Vec<f64>
+    requires shape { length a.now ≡ m * k × length b.now ≡ k * n }
+    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
+    ensures { result ≡ specs.matmul m k n a.now b.now }
+    ensures size { length result ≡ m * n }
+    ensures magnitude { specs.all_summed result }
+{
+    let mut out: Vec<f64> = Vec::with_capacity(m * n);
+    let mut row = 0;
+    while row < m {
+        let mut col = 0;
+        while col < n {
+            if lanes && col + 16 <= n {
+                let values = lanes::group::<16>(a, b, row * k, col, k, n);
+                out.extend_from_slice(&values);
+                col += 16;
+                continue;
+            }
+            if lanes && col + 8 <= n {
+                let values = lanes::group::<8>(a, b, row * k, col, k, n);
+                out.extend_from_slice(&values);
+                col += 8;
+                continue;
+            }
+            if lanes && col + 4 <= n {
+                let values = lanes::group::<4>(a, b, row * k, col, k, n);
+                out.extend_from_slice(&values);
+                col += 4;
+                continue;
+            }
+            let mut acc = 0.0;
+            let mut t = 0;
+            while t < k {
+                acc = acc + a[row * k + t] * b[t * n + col];
+                t += 1;
+            }
+            out.push(acc);
+            col += 1;
+        }
+        row += 1;
+    }
+    out
+}
+
+/// Check dimensions before multiplying them. A zero inner dimension gives
+/// an m by n buffer of positive zeros, even when both inputs are empty.
+#[total]
+pub fn checked_matmul(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Option<Vec<f64>>
+    ensures accepts {
+        specs.product_inputs m k n a.now b.now → result ≡ Some (specs.matmul m k n a.now b.now)
+    }
+    ensures valid {
+        (v : List specs.Float) → result ≡ Some v →
+            specs.product_inputs m k n a.now b.now × length v ≡ m * n × specs.all_summed v
+    }
+{
+    checked_product(a, b, m, k, n, false)
+}
+
+/// Accept the same shapes and values as checked_matmul and process adjacent columns together.
+#[total]
+pub fn checked_matmul_lanes(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Option<Vec<f64>>
+    ensures accepts {
+        specs.product_inputs m k n a.now b.now → result ≡ Some (specs.matmul m k n a.now b.now)
+    }
+    ensures valid {
+        (v : List specs.Float) → result ≡ Some v →
+            specs.product_inputs m k n a.now b.now × length v ≡ m * n × specs.all_summed v
+    }
+{
+    checked_product(a, b, m, k, n, true)
+}
+
+#[inline(always)]
+#[total]
+fn checked_product(a: &[f64], b: &[f64], m: usize, k: usize, n: usize, lanes: bool) -> Option<Vec<f64>>
+    ensures accepts {
+        specs.product_inputs m k n a.now b.now → result ≡ Some (specs.matmul m k n a.now b.now)
+    }
+    ensures valid {
+        (v : List specs.Float) → result ≡ Some v →
+            specs.product_inputs m k n a.now b.now × length v ≡ m * n × specs.all_summed v
+    }
+{
+    if m > 64 || k > 64 || n > 64 || a.len() != m * k || b.len() != k * n {
+        return None;
+    }
+    if !all_moderate(a) || !all_moderate(b) { return None; }
+    if lanes { return Some(matmul_lanes(a, b, m, k, n)); }
+    Some(matmul(a, b, m, k, n))
+}

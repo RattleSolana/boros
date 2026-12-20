@@ -1,0 +1,77 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Roundtrip
+from Rattle.checkpoint.crate.proofs.Roundtrip use roundtrip
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌
+from native.Nat use add_comm, suc-mul
+from native.List use drop, drop-drop, get_elem?-eq-get_or, length, length-append, take,
+    take-suc, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some-injective
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+from Rattle.checkpoint.crate.needs use
+    append-loop-i-init-goal, append-loop-i-preserved-goal, append-returns-goal,
+    read-loop-i-preserved-goal, encode_linear-returns-clause-readable-goal
+from Rattle.checkpoint.specs use Float, pack, read_word, unpack, word
+
+pub encode_linear-returns-clause-readable {𝓁} : encode_linear-returns-clause-readable-goal {𝓁}
+encode_linear-returns-clause-readable known file ok =
+    let args = known.args in
+    roundtrip args.k args.n args.w.now args.b.now file
+        (λ i x found. (known.ranges.w-items i x found).0)
+        (λ i x found. (known.ranges.b-items i x found).0)
+        grind_qf grind_qf grind_qf
+
+-- Bridge the specification, which consumes from the head, to each loop,
+-- which extends its result with the next complete binary64 word.
+pack-next : (xs : List Float) (x : Float) → pack (xs ++ [ x ]) ≡ pack xs ++ word x
+pack-next [] x = refl
+pack-next (a ∷ xs) x = ap (λ tail. word a ++ tail) (pack-next xs x)
+
+unpack-next : (i : ℕ) (bytes : List ℕ)
+    → unpack (suc i) bytes ≡ unpack i bytes ++ [ read_word (drop (i * 8) bytes) ]
+unpack-next zero bytes = refl
+unpack-next (suc i) bytes =
+    let offset : 8 + i * 8 ≡ suc i * 8 = add_comm 8 (i * 8) ∙ sym (suc-mul i 8) in
+    let rest = drop 8 bytes in
+    let same = drop-drop (i * 8) 8 bytes ∙ ap (λ j. drop j bytes) offset in
+    ap (λ tail. read_word bytes ∷ tail)
+        (unpack-next i rest ∙ ap (λ suffix. unpack i rest ++ [ read_word suffix ]) same)
+
+pub append-loop-i-init {𝓁} : append-loop-i-init-goal {𝓁}
+append-loop-i-init known = (omega, sym (append-nil known.args.prefix), omega)
+
+pub append-loop-i-preserved {𝓁} : append-loop-i-preserved-goal {𝓁}
+append-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let xs = known.args.xs.now in
+    let x = known.element-xs.value in
+    let next : known.i.result ≡ suc i = omega only known.i.is in
+    let bound : Prim.Native.Nat.◌<◌ i (length xs) =
+        omega only (known.len.ensures.value, known.loop-i-test.is) in
+    let step = take-suc xs i x bound ∙ ap (λ z. take i xs ++ [ z ])
+        (some-injective _ x (sym (get_elem?-eq-get_or xs x bound) ∙ known.element-xs.is)) in
+    let pushed = equal_appends known.extend_from_slice.ensures.value in
+    (omega only (next, bound),
+     rw (next, step, pack-next, pushed, known.loop-i.invariant.1, known.to_le_bytes.ensures.value,
+         append_assoc),
+     rw (pushed, length-append)
+         (omega only (known.to_le_bytes.range-length, known.loop-i.invariant.2, known.i.is)))
+
+pub append-returns {𝓁} : append-returns-goal {𝓁}
+append-returns known =
+    let done = take_of_length-le known.args.xs.now {i = known.loop-i.i}
+        (omega only (known.len.ensures.value, known.loop-i-test.is)) in
+    rw done at known.loop-i.invariant.1
+
+pub read-loop-i-preserved {𝓁} : read-loop-i-preserved-goal {𝓁}
+read-loop-i-preserved known =
+    let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+    (omega only (next, known.loop-i-test.is),
+     rw (next, unpack-next, known.push.ensures.value, known.loop-i.invariant.1,
+         known.from_le_bytes.ensures.value, known.copy_chunk_at-word.ensures.value),
+     rw (known.push.ensures.value, length-append, known.loop-i.invariant.2, known.i.is))

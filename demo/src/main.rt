@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Two fixed products. The claim lives on `matmul` and `matmul_wide`.
+// These entries are small integers, so binary64 agrees with the
+// integer product and both kernels print the same four numbers.
+//
+//   | 1 2 |   | 5 6 |   | 19 22 |
+//   | 3 4 | × | 7 8 | = | 43 50 |
+//
+//   | 1 2 3 |   |  7  8 |   |  58  64 |
+//   | 4 5 6 | × |  9 10 | = | 139 154 |
+//                 | 11 12 |
+
+#![dialect(Rust)]
+
+use kernel::{matmul, matmul_wide};
+
+fn main() {
+    let a = [1.0, 2.0, 3.0, 4.0];
+    let b = [5.0, 6.0, 7.0, 8.0];
+    let scalar = matmul(&a, &b, 2, 2, 2);
+    let wide = matmul_wide(&a, &b, 2, 2, 2);
+    println!(
+        "2x2 scalar {} {} {} {}",
+        scalar[0], scalar[1], scalar[2], scalar[3]
+    );
+    println!("2x2 wide   {} {} {} {}", wide[0], wide[1], wide[2], wide[3]);
+    assert!(scalar[0] == 19.0 && scalar[1] == 22.0);
+    assert!(scalar[2] == 43.0 && scalar[3] == 50.0);
+    assert!(wide[0] == scalar[0] && wide[1] == scalar[1]);
+    assert!(wide[2] == scalar[2] && wide[3] == scalar[3]);
+
+    let c = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    let d = [7.0, 8.0, 9.0, 10.0, 11.0, 12.0];
+    let scalar3 = matmul(&c, &d, 2, 3, 2);
+    let wide3 = matmul_wide(&c, &d, 2, 3, 2);
+    println!(
+        "2x3 scalar {} {} {} {}",
+        scalar3[0], scalar3[1], scalar3[2], scalar3[3]
+    );
+    println!(
+        "2x3 wide   {} {} {} {}",
+        wide3[0], wide3[1], wide3[2], wide3[3]
+    );
+    assert!(scalar3[0] == 58.0 && scalar3[1] == 64.0);
+    assert!(scalar3[2] == 139.0 && scalar3[3] == 154.0);
+    assert!(wide3[0] == scalar3[0] && wide3[1] == scalar3[1]);
+    assert!(wide3[2] == scalar3[2] && wide3[3] == scalar3[3]);
+}

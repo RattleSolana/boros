@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The verdict covers the call sites as well as the arithmetic library.
+// Exit status zero means the products and updates matched the expected values.
+
+#![targets("x86_64-linux")]
+
+#[total]
+fn lanes() -> u8
+    ensures { result ≡ 0 }
+{
+    // Full vectors, a partial row and a second inner dimension.
+    let a = [2.0, -1.0];
+    let b = [
+        0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0,
+        1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+    ];
+    let v = linalg::matmul_lanes(&a, &b, 1, 2, 17);
+    if v[0] != -1.0 || v[7] != 13.0 || v[15] != 29.0 || v[16] != 31.0 { return 21; }
+    let v = linalg::matmul_lanes(&[1.0], &[1.0, 2.0, 3.0, 4.0], 1, 1, 4);
+    if v[1] != 2.0 || v[3] != 4.0 { return 22; }
+    let v = linalg::matmul_lanes(&[], &[], 2, 0, 8);
+    if v.len() != 16 || v[15] != 0.0 { return 23; }
+    0
+}
+
+#[total]
+fn update() -> u8
+    ensures { result ≡ 0 }
+{
+    let x = [1.0, 2.0];
+    let y = [2.0, 1.0];
+    let residual = linalg::sub(&x, &y);
+    let positive = linalg::relu(&residual);
+    if positive[0] != 0.0 || positive[1] != 1.0 { return 15; }
+    let squared = linalg::mul(&residual, &residual);
+    if linalg::sum(&squared) != 2.0 { return 16; }
+    let gradient = linalg::add(&residual, &residual);
+    let next = linalg::sgd(&x, &gradient, 0.25);
+    if next[0] != 1.5 || next[1] != 1.5 { return 17; }
+    let bias = linalg::broadcast_rows(&y, 3);
+    let t = linalg::transpose(&bias, 3, 2);
+    if t.len() != 6 || t[2] != 2.0 || t[3] != 1.0 { return 18; }
+    let zeros = linalg::full(2, 0.0);
+    if zeros[0] != 0.0 || zeros[1] != 0.0 { return 19; }
+    let empty = linalg::transpose(&[], 0, 3);
+    if empty.len() != 0 { return 20; }
+    0
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let x = [1.0, 2.0];
+    let y = [3.0, 4.0];
+    let w = [3.0, 5.0, 4.0, 6.0];
+    let d = linalg::dot(&x, &y);
+    let z = linalg::matmul(&x, &w, 1, 2, 2);
+    if d != 11.0 { return 1; }
+    if z.len() != 2 { return 2; }
+    if z[0] != d { return 3; }
+    if z[1] != 17.0 { return 4; }
+    let Some(a) = linalg::checked_matrix(&x, 1, 2) else { return 5; };
+    let Some(p) = linalg::checked_matmul(&a, &w, 1, 2, 2) else { return 6; };
+    if p.len() != 2 || p[0] != 11.0 || p[1] != 17.0 { return 7; }
+    let Some(s) = linalg::checked_dot(&a, &y) else { return 8; };
+    if s != 11.0 { return 9; }
+    if linalg::checked_dot(&x, &[1.0]).is_some() { return 10; }
+    if linalg::checked_matrix(&x, 1, 65).is_some() { return 11; }
+    if linalg::checked_matrix(&[1.0e155], 1, 1).is_some() { return 12; }
+    let Some(empty) = linalg::checked_matmul(&[], &[], 1, 0, 2) else { return 13; };
+    if empty.len() != 2 || empty[0] != 0.0 || empty[1] != 0.0 { return 14; }
+    if update() != 0 { return 24; }
+    lanes()
+}

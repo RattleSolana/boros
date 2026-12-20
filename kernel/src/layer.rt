@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// One linear layer, `x` times `weight` plus a bias on every row, and one
+// step on the sum of squared errors. The gradient is the outer product of
+// each input row and that row's residual, summed left to right, times two.
+// This is the same derivative as `line_step`, written for a matrix.
+
+#[total]
+pub fn linear_predict(
+    x: &[f64],
+    weight: &[f64],
+    bias: &[f64],
+    m: usize,
+    k: usize,
+    n: usize,
+) -> Vec<f64>
+    requires shape { length x.now ≡ m * k × length weight.now ≡ k * n × length bias.now ≡ n }
+    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires finite { specs.all_small x.now × specs.all_small weight.now × specs.all_small bias.now }
+    ensures { result ≡ specs.linear m k n x.now weight.now bias.now }
+{
+    // A zero-width result has no rows to which a bias can be applied.
+    // add_bias requires a nonzero width, even for an empty buffer.
+    if n == 0 { return Vec::new(); }
+    let product = super::matmul(x, weight, m, k, n);
+    super::pointwise::add_bias(&product, bias, n)
+}
+
+#[total]
+pub fn linear_sse(
+    x: &[f64],
+    weight: &[f64],
+    bias: &[f64],
+    y: &[f64],
+    m: usize,
+    k: usize,
+    n: usize,
+) -> f64
+    requires shape {
+        length x.now ≡ m * k × length weight.now ≡ k * n × length bias.now ≡ n × length y.now ≡ m * n
+    }
+    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires finite {
+        specs.all_small x.now × specs.all_small weight.now × specs.all_small bias.now
+            × specs.all_small y.now
+    }
+    ensures { result ≡ specs.sse (specs.linear m k n x.now weight.now bias.now) y.now }
+{
+    let pred = linear_predict(x, weight, bias, m, k, n);
+    super::pointwise::sse(&pred, y)
+}
+
+#[total]
+pub fn linear_step(
+    x: &[f64],
+    weight: &[f64],
+    bias: &[f64],
+    y: &[f64],
+    m: usize,
+    k: usize,
+    n: usize,
+    lr: f64,
+) -> (Vec<f64>, Vec<f64>)
+    requires shape {
+        length x.now ≡ m * k × length weight.now ≡ k * n × length bias.now ≡ n × length y.now ≡ m * n
+    }
+    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires finite {
+        specs.all_small x.now × specs.all_small weight.now × specs.all_small bias.now
+            × specs.all_small y.now × specs.small lr
+    }
+    ensures { result ≡ specs.linear_step m k n x.now weight.now bias.now y.now lr }
+{
+    let pred = linear_predict(x, weight, bias, m, k, n);
+    let mut acc_w: Vec<f64> = Vec::new();
+    let mut filled = 0;
+    while filled < k * n {
+        acc_w.push(0.0);
+        filled += 1;
+    }
+    let mut acc_b: Vec<f64> = Vec::new();
+    let mut j0 = 0;
+    while j0 < n {
+        acc_b.push(0.0);
+        j0 += 1;
+    }
+
+    let mut row = 0;
+    while row < m {
+        let mut next_w: Vec<f64> = Vec::new();
+        let mut t = 0;
+        while t < k {
+            let mut j = 0;
+            while j < n {
+                let err = pred[row * n + j] - y[row * n + j];
+                let index = t * n + j;
+                next_w.push(acc_w[index] + err * x[row * k + t]);
+                j += 1;
+            }
+            t += 1;
+        }
+        acc_w = next_w;
+
+        let mut next_b: Vec<f64> = Vec::new();
+        let mut j = 0;
+        while j < n {
+            let err = pred[row * n + j] - y[row * n + j];
+            next_b.push(acc_b[j] + err);
+            j += 1;
+        }
+        acc_b = next_b;
+        row += 1;
+    }
+
+    let mut new_w: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < weight.len() {
+        new_w.push(weight[i] - lr * (acc_w[i] * 2.0));
+        i += 1;
+    }
+    let mut new_b: Vec<f64> = Vec::new();
+    let mut j = 0;
+    while j < bias.len() {
+        new_b.push(bias[j] - lr * (acc_b[j] * 2.0));
+        j += 1;
+    }
+    (new_w, new_b)
+}

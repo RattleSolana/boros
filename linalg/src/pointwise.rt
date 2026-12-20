@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Elementwise loops. Each one folds left to right, matching `specs`.
+// A tensor may be 64 by 64, so these buffers hold up to 4096 values.
+// The contracts specify the order of binary64 operations. Products of
+// moderate operands have magnitude at most 2^1000. A caller chaining two
+// operations must check that the first result meets the next input bound.
+// `relu` copies a negative input to zero and leaves every other value
+// untouched, including a zero of either sign.
+
+#[total]
+pub fn sum(xs: &[f64]) -> f64
+    requires short { length xs.now ≤ 4096 }
+    requires finite { specs.all_moderate xs.now }
+    ensures { result ≡ specs.sum xs.now }
+    ensures magnitude { specs.within specs.sum_bound result }
+{
+    let mut acc = 0.0;
+    let mut i = 0;
+    while i < xs.len() {
+        acc = acc + xs[i];
+        i += 1;
+    }
+    acc
+}
+
+#[total]
+pub fn relu(xs: &[f64]) -> Vec<f64>
+    requires short { length xs.now ≤ 4096 }
+    requires finite { specs.all_moderate xs.now }
+    ensures { result ≡ specs.relu_all xs.now }
+    ensures size { length result ≡ length xs.now }
+    ensures magnitude { specs.bounded specs.bound result }
+{
+    let count = xs.len();
+    let mut out: Vec<f64> = Vec::with_capacity(count);
+    let mut i = 0;
+    while i < count {
+        let x = xs[i];
+        let y = if x < 0.0 { 0.0 } else { x };
+        out.push(y);
+        i += 1;
+    }
+    out
+}
+
+#[total]
+pub fn add(xs: &[f64], ys: &[f64]) -> Vec<f64>
+    requires lengths { length xs.now ≡ length ys.now }
+    requires short { length xs.now ≤ 4096 }
+    requires finite { specs.all_moderate xs.now × specs.all_moderate ys.now }
+    ensures { result ≡ specs.zip_add xs.now ys.now }
+    ensures size { length result ≡ length xs.now }
+    ensures magnitude { specs.bounded specs.pair_bound result }
+{
+    let count = xs.len();
+    let mut out: Vec<f64> = Vec::with_capacity(count);
+    let mut i = 0;
+    while i < count {
+        out.push(xs[i] + ys[i]);
+        i += 1;
+    }
+    out
+}
+
+#[total]
+pub fn sub(xs: &[f64], ys: &[f64]) -> Vec<f64>
+    requires lengths { length xs.now ≡ length ys.now }
+    requires short { length xs.now ≤ 4096 }
+    requires finite { specs.all_moderate xs.now × specs.all_moderate ys.now }
+    ensures { result ≡ specs.zip_sub xs.now ys.now }
+    ensures size { length result ≡ length xs.now }
+    ensures magnitude { specs.bounded specs.pair_bound result }
+{
+    let count = xs.len();
+    let mut out: Vec<f64> = Vec::with_capacity(count);
+    let mut i = 0;
+    while i < count {
+        out.push(xs[i] - ys[i]);
+        i += 1;
+    }
+    out
+}
+
+#[total]
+pub fn mul(xs: &[f64], ys: &[f64]) -> Vec<f64>
+    requires lengths { length xs.now ≡ length ys.now }
+    requires short { length xs.now ≤ 4096 }
+    requires finite { specs.all_moderate xs.now × specs.all_moderate ys.now }
+    ensures { result ≡ specs.zip_mul xs.now ys.now }
+    ensures size { length result ≡ length xs.now }
+    ensures magnitude { specs.bounded specs.product_bound result }
+{
+    let count = xs.len();
+    let mut out: Vec<f64> = Vec::with_capacity(count);
+    let mut i = 0;
+    while i < count {
+        out.push(xs[i] * ys[i]);
+        i += 1;
+    }
+    out
+}
+
+#[total]
+pub fn sgd(values: &[f64], grads: &[f64], lr: f64) -> Vec<f64>
+    requires lengths { length values.now ≡ length grads.now }
+    requires short { length values.now ≤ 4096 }
+    requires finite {
+        specs.all_moderate values.now × specs.all_moderate grads.now × specs.moderate lr
+    }
+    ensures { result ≡ specs.sgd lr values.now grads.now }
+    ensures size { length result ≡ length values.now }
+    ensures magnitude { specs.bounded specs.update_bound result }
+{
+    let count = values.len();
+    let mut out: Vec<f64> = Vec::with_capacity(count);
+    let mut i = 0;
+    while i < count {
+        out.push(values[i] - lr * grads[i]);
+        i += 1;
+    }
+    out
+}

@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+//! An adjacent group of independent scalar products. All lanes visit t in increasing order.
+
+use core::simd::{LaneCount, Simd, SupportedLaneCount};
+use core::slice::copy_chunk_at;
+
+#[total]
+#[inline(always)]
+pub(super) fn group<const WIDTH: usize>(
+    a: &[f64], b: &[f64], base: usize, col: usize, k: usize, n: usize,
+) -> [f64; WIDTH]
+where
+    LaneCount<WIDTH>: SupportedLaneCount,
+    requires bounds { k ≤ 64 × n ≤ 64 × col + WIDTH ≤ n }
+    requires shape { base + k ≤ length a.now × length b.now ≡ k * n }
+    requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
+    ensures { result ≡ specs.one_row k n WIDTH (specs.skip base a.now) (specs.skip col b.now) }
+    ensures magnitude { specs.all_summed result }
+{
+    let mut acc = Simd::<f64, WIDTH>::splat(0.0);
+    let mut t = 0;
+    while t < k {
+        let x = Simd::<f64, WIDTH>::splat(a[base + t]);
+        let j = t * n + col;
+        let y = Simd::<f64, WIDTH>::from_array(copy_chunk_at(b, j));
+        let p = x * y;
+        acc = acc + p;
+        t += 1;
+    }
+    acc.to_array()
+}

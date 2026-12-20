@@ -1,0 +1,260 @@
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- Matrices are stored in row-major order. Each cell uses the same
+-- accumulator as a contiguous dot, with stride n in the second matrix.
+-- Every product is rounded to binary64 before its addition is rounded.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from RattleIeee.Arithmetic use add, mul, sub
+from RattleIeee.Compare use le, lt
+pub from RattleIeee.Float use Float
+from RattleIeee.Float use binary64, fin, with_sign
+from RattleIntegers.Integer use pos
+from native.List use get_or, length
+from std.Bool use cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub zero_f : Float
+zero_f = fin false 0 (pos 0)
+
+-- 2^500. Copied from the quadratic example's `huge`.
+abbrev pub bound : Float
+bound = fin false 1 (pos 500)
+
+abbrev pub training_bound : Float
+training_bound = fin false 1 (pos 200)
+
+abbrev pub within : Float → Float → Type 0
+within limit x = le (with_sign false x) limit ≡ true
+
+abbrev pub bounded : Float → List Float → Type 0
+bounded _ [] = Unit
+bounded limit (x ∷ xs) = within limit x × bounded limit xs
+
+abbrev pub moderate : Float → Type 0
+moderate = within bound
+
+abbrev pub all_moderate : List Float → Type 0
+all_moderate = bounded bound
+
+abbrev pub trainable : List Float → Type 0
+trainable = bounded training_bound
+
+-- An accumulator with i terms is bounded by i times 2^e. The
+-- comparison is on IEEE values. Its right operand need not be canonical.
+abbrev pub subtotal : ℕ → ℕ → Float → Type 0
+subtotal e i = within (fin false i (pos e))
+
+abbrev pub partial : ℕ → Float → Type 0
+partial = subtotal 1000
+
+abbrev pub sum_bound : Float
+sum_bound = fin false 1 (pos 512)
+
+abbrev pub pair_bound : Float
+pair_bound = fin false 2 (pos 500)
+
+abbrev pub product_bound : Float
+product_bound = fin false 1 (pos 1000)
+
+abbrev pub update_bound : Float
+update_bound = fin false 2 (pos 1000)
+
+abbrev pub summed_bound : Float
+summed_bound = fin false 1 (pos 1006)
+
+abbrev pub summed : Float → Type 0
+summed = within summed_bound
+
+abbrev pub all_summed : List Float → Type 0
+all_summed = bounded summed_bound
+
+abbrev pub matrix_input : ℕ → ℕ → List Float → Type 0
+matrix_input m n xs = (m ≤ 64) × (n ≤ 64) × (length xs ≡ m * n) × all_moderate xs
+
+abbrev pub dot_inputs : List Float → List Float → Type 0
+dot_inputs xs ys = (length xs ≡ length ys) × (length xs ≤ 64)
+    × all_moderate xs × all_moderate ys
+
+abbrev pub product_inputs : ℕ → ℕ → ℕ → List Float → List Float → Type 0
+product_inputs m k n a b = matrix_input m k a × matrix_input k n b
+
+abbrev pub head : List Float → Float
+head [] = zero_f
+head (x ∷ _) = x
+
+abbrev pub skip : ℕ → List Float → List Float
+skip zero xs = xs
+skip (suc n) [] = []
+skip (suc n) (_ ∷ xs) = skip n xs
+
+abbrev pub length_of : List Float → ℕ
+length_of [] = zero
+length_of (_ ∷ xs) = suc (length_of xs)
+
+-- One step along a list. `one` is named so a clause can say `skip one`.
+abbrev pub one : ℕ
+one = suc zero
+
+-- Dot `left` pairs onto an accumulator, left to right. `b` is positioned
+-- at the current column; each step drops one factor of `a` and one whole
+-- row of `b`. The add is `acc + product`, which is the loop's order.
+-- A right fold is a different binary64 value once a sum is large enough
+-- that a following 1 no longer changes it.
+abbrev pub dot_from : (n : ℕ) → Float → ℕ → List Float → List Float → Float
+dot_from _ acc zero _ _ = acc
+dot_from _ acc (suc _) [] _ = acc
+dot_from n acc (suc left) (x ∷ xs) b =
+    dot_from n (add binary64 acc (mul binary64 x (head b))) left xs (skip n b)
+
+abbrev pub dot_pair : (n left : ℕ) → List Float → List Float → Float
+dot_pair n left xs b = dot_from n zero_f left xs b
+
+abbrev pub one_row : (k n cols : ℕ) → List Float → List Float → List Float
+one_row _ _ zero _ _ = []
+one_row k n (suc cols) a b =
+    dot_pair n k a b ∷ one_row k n cols a (skip one b)
+
+abbrev pub rows : (m k n : ℕ) → List Float → List Float → List Float
+rows zero _ _ _ _ = []
+rows (suc m) k n a b = one_row k n n a b ++ rows m k n (skip k a) b
+
+abbrev pub matmul : (m k n : ℕ) → List Float → List Float → List Float
+matmul m k n a b = rows m k n a b
+
+-- The same dot, on two lists. `dot_pair` is what `matmul` uses.
+-- When the lists have equal length this walks them in lockstep.
+abbrev pub dot : List Float → List Float → Float
+dot xs ys = dot_pair one (length_of xs) xs ys
+
+abbrev pub sum_from : Float → List Float → Float
+sum_from acc [] = acc
+sum_from acc (x ∷ xs) = sum_from (add binary64 acc x) xs
+
+abbrev pub sum : List Float → Float
+sum xs = sum_from zero_f xs
+
+abbrev pub relu : Float → Float
+relu x = cond (lt x zero_f) zero_f x
+
+abbrev pub relu_all : List Float → List Float
+relu_all [] = []
+relu_all (x ∷ xs) = relu x ∷ relu_all xs
+
+-- These operations pair corresponding values. The callers require
+-- equal lengths, so no entries are discarded.
+abbrev pub zip : (Float → Float → Float) → List Float → List Float → List Float
+zip _ [] _ = []
+zip _ (_ ∷ _) [] = []
+zip op (x ∷ xs) (y ∷ ys) = op x y ∷ zip op xs ys
+
+abbrev pub zip_add : List Float → List Float → List Float
+zip_add = zip (add binary64)
+
+abbrev pub zip_sub : List Float → List Float → List Float
+zip_sub = zip (sub binary64)
+
+abbrev pub zip_mul : List Float → List Float → List Float
+zip_mul = zip (mul binary64)
+
+abbrev pub apply_sgd : Float → Float → Float → Float
+apply_sgd lr value grad = sub binary64 value (mul binary64 lr grad)
+
+abbrev pub sgd : Float → List Float → List Float → List Float
+sgd lr = zip (apply_sgd lr)
+
+abbrev pub filled : ℕ → Float → List Float
+filled zero _ = []
+filled (suc count) value = filled count value ++ [ value ]
+
+-- A column in row-major input is read at offsets col, n + col, ...
+-- The proof uses a successful lookup for every one of these offsets.
+abbrev pub column : ℕ → ℕ → ℕ → List Float → List Float
+column zero _ _ _ = []
+column (suc m) n col xs = column m n col xs ++ [ get_or xs (m * n + col) zero_f ]
+
+abbrev pub columns : ℕ → ℕ → ℕ → List Float → List Float
+columns zero _ _ _ = []
+columns (suc cols) m n xs = columns cols m n xs ++ column m n cols xs
+
+abbrev pub transpose : ℕ → ℕ → List Float → List Float
+transpose m n xs = columns n m n xs
+
+abbrev pub broadcast_rows : ℕ → List Float → List Float
+broadcast_rows zero _ = []
+broadcast_rows (suc rows) xs = broadcast_rows rows xs ++ xs
+
+-- A model with k input features and n outputs, and one row of biases.
+abbrev pub parameters : ℕ → ℕ → List Float → List Float → Type 0
+parameters k n w b = (length w ≡ k * n) × (length b ≡ n)
+    × all_moderate w × all_moderate b × trainable w × trainable b
+
+-- Fixed for every step in a full-batch run.
+abbrev pub prepared : ℕ → ℕ → List Float → List Float → List Float → Type 0
+prepared m k x xt ones =
+    (xt ≡ transpose m k x) × (ones ≡ filled m (fin false 1 (pos 0)))
+    × (length xt ≡ k * m) × (length ones ≡ m)
+    × all_moderate xt × all_moderate ones
+
+mod _ (m k n : ℕ) (x w b : List Float) where
+  abbrev pub linear : List Float
+  linear = zip_add (matmul m k n x w) (broadcast_rows m b)
+
+  abbrev pub forward_ok : Type 0
+  forward_ok = all_moderate (matmul m k n x w) × all_moderate linear
+
+  mod _ (y : List Float) (lr : Float) where
+    abbrev residual : List Float
+    residual = zip_sub linear y
+
+    abbrev dw_sum : List Float
+    dw_sum = matmul k m n (transpose m k x) residual
+
+    abbrev db_sum : List Float
+    db_sum = matmul 1 m n (filled m (fin false 1 (pos 0))) residual
+
+    abbrev pub update : List Float × List Float
+    update = (sgd lr w (zip_add dw_sum dw_sum), sgd lr b (zip_add db_sum db_sum))
+
+    -- All intermediate vectors used as input to another bounded operation
+    -- have to be accepted, as do both parameters of the next model.
+    abbrev pub step_ok : Type 0
+    step_ok = forward_ok × all_moderate residual × all_moderate dw_sum × all_moderate db_sum
+        × all_moderate (zip_add dw_sum dw_sum) × all_moderate (zip_add db_sum db_sum)
+        × all_moderate update.0 × all_moderate update.1
+        × trainable update.0 × trainable update.1
+
+mod _ (m k n : ℕ) (x w b y : List Float) (lr : Float) where
+  -- A mathematical iterate is defined at every count. An executable
+  -- result is promised exactly when every prefix meets step_ok.
+  abbrev pub iterate : ℕ → List Float × List Float
+  iterate zero = (w, b)
+  iterate (suc i) =
+      let before = iterate i in
+      update m k n x before.0 before.1 y lr
+
+  abbrev pub at_step : ℕ → Type 0
+  at_step i =
+      let before = iterate i in
+      step_ok m k n x before.0 before.1 y lr
+
+  abbrev pub accepts : ℕ → Type 0
+  accepts zero = Unit
+  accepts (suc i) = accepts i × at_step i
+
+abbrev pub layer_shape : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+layer_shape m k n xl wl bl =
+    (m ≤ 64) × (k ≤ 64) × (1 ≤ n) × (n ≤ 64)
+    × (xl ≡ m * k) × (wl ≡ k * n) × (bl ≡ n)
+
+abbrev pub predict_inputs : ℕ → ℕ → ℕ → List Float → List Float → List Float → Type 0
+predict_inputs m k n x w b =
+    layer_shape m k n (length x) (length w) (length b)
+    × all_moderate x × trainable w × trainable b
+
+abbrev pub fit_inputs : ℕ → ℕ → ℕ → List Float → List Float → List Float → List Float → Float → Type 0
+fit_inputs m k n x w b y lr =
+    layer_shape m k n (length x) (length w) (length b) × (length y ≡ m * n)
+    × trainable x × trainable w × trainable b × trainable y
+    × (le zero_f lr ≡ true) × within training_bound lr

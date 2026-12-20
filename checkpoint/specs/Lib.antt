@@ -1,0 +1,43 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- BOROSLN1 is a fixed header followed by two arrays of binary64 values.
+-- Sizes are in bytes. No alignment or host byte order is assumed.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌≤◌
+pub from RattleIeee.Float use Float
+from RattleIeee.Float use binary64
+from RattleIeee.Bits use of_bits, to_bits
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.linalg.specs use parameters
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub header : ℕ → ℕ → List ℕ
+header k n = [ 66, 79, 82, 79, 83, 76, 78, 49, k, n ]
+
+abbrev pub model : ℕ → ℕ → List Float → List Float → Type 0
+model k n w b = (k ≤ 64) × (1 ≤ n) × (n ≤ 64) × parameters k n w b
+
+abbrev pub word : Float → List ℕ
+word x = little_endian 8 (to_bits binary64 x)
+
+abbrev pub pack : List Float → List ℕ
+pack [] = []
+pack (x ∷ xs) = word x ++ pack xs
+
+abbrev pub encoded : ℕ → ℕ → List Float → List Float → List ℕ
+encoded k n w b = (header k n ++ pack w) ++ pack b
+
+abbrev pub read_word : List ℕ → Float
+read_word bytes = of_bits binary64 (of_little_endian (take 8 bytes))
+
+abbrev pub unpack : ℕ → List ℕ → List Float
+unpack zero _ = []
+unpack (suc count) bytes = read_word bytes ∷ unpack count (drop 8 bytes)
+
+-- This predicate determines all four returned fields. An exact length
+-- rules out truncation and trailing data, even a single extra byte.
+abbrev pub represents : List ℕ → ℕ → ℕ → List Float → List Float → Type 0
+represents bytes k n w b = model k n w b × (take 10 bytes ≡ header k n)
+    × (length bytes ≡ 10 + (k * n + n) * 8)
+    × (w ≡ unpack (k * n) (drop 10 bytes))
+    × (b ≡ unpack n (drop (10 + k * n * 8) bytes))

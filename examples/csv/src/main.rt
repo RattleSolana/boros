@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rust)]
+use nn::{Linear, Tensor};
+use std::io::Read;
+
+const MAX_BYTES: usize = 1024 * 1024;
+
+struct Table {
+    rows: usize,
+    cols: usize,
+    data: Vec<f64>,
+}
+
+fn csv(path: &str) -> Result<Table, String> {
+    let mut file = std::fs::File::open(path).map_err(|e| format!("{}: {:?}", path, e))?;
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut buffer = [0u8; 4096];
+    loop {
+        let count = file
+            .read(&mut buffer)
+            .map_err(|e| format!("{}: {:?}", path, e))?;
+        if count == 0 {
+            break;
+        }
+        if bytes.len() + count > MAX_BYTES {
+            return Err(format!("{}: file exceeds 1 MiB", path));
+        }
+        bytes.extend_from_slice(&buffer[..count]);
+    }
+    let text = String::from_utf8(bytes).map_err(|_| format!("{}: invalid UTF-8", path))?;
+    let mut data = Vec::new();
+    let mut cols = 0;
+    let mut rows = 0;
+    for line in text.lines() {
+        rows += 1;
+        if rows > 64 {
+            return Err(format!("{}: more than 64 rows", path));
+        }
+        if line.trim().is_empty() {
+            return Err(format!("{}: line {}: empty row", path, rows));
+        }
+        let mut count = 0;
+        for field in line.split(',') {
+            count += 1;
+            if count > 128 {
+                return Err(format!("{}: line {}: too many fields", path, rows));
+            }
+            let value: f64 = field
+                .trim()
+                .parse()
+                .map_err(|_| format!("{}: line {}, field {}: invalid number", path, rows, count))?;
+            if !value.is_finite() {
+                return Err(format!(
+                    "{}: line {}, field {}: non-finite number",
+                    path, rows, count
+                ));
+            }
+            if value < -3.273390607896142e150 || value > 3.273390607896142e150 {
+                return Err(format!(
+                    "{}: line {}, field {}: value outside tensor domain",
+                    path, rows, count
+                ));
+            }
+            data.push(value);
+        }
+        if rows == 1 {
+            cols = count;
+        } else if count != cols {
+            return Err(format!(
+                "{}: line {}: expected {} fields, found {}",
+                path, rows, cols, count
+            ));
+        }
+    }
+    if rows == 0 {
+        return Err(format!("{}: empty file", path));
+    }
+    Ok(Table { rows, cols, data })
+}
+
+fn tensors(table: &Table, inputs: usize, outputs: usize) -> Result<(Tensor, Tensor), String> {
+    if inputs == 0 || inputs > 64 || outputs == 0 || outputs > 64 || table.cols != inputs + outputs
+    {
+        return Err(format!(
+            "expected {} input and {} target columns, found {}",
+            inputs, outputs, table.cols
+        ));
+    }
+    let mut x = Vec::with_capacity(table.rows * inputs);
+    let mut y = Vec::with_capacity(table.rows * outputs);
+    for row in 0..table.rows {
+        let base = row * table.cols;
+        x.extend_from_slice(&table.data[base..base + inputs]);
+        y.extend_from_slice(&table.data[base + inputs..base + inputs + outputs]);
+    }
+    let x = Tensor::try_cpu(&x, table.rows, inputs).map_err(|e| format!("inputs: {:?}", e))?;
+    let y = Tensor::try_cpu(&y, table.rows, outputs).map_err(|e| format!("targets: {:?}", e))?;
+    Ok((x, y))
+}
+
+fn output(label: &str, values: &[f64]) {
+    print!("{}", label);
+    for value in values {
+        print!(" {}", value);
+    }
+    println!("");
+}
+
+fn train(model: Linear, table: &Table, steps: usize, rate: f64, path: &str) -> Result<(), String> {
+    let (x, y) = tensors(table, model.weight().rows(), model.weight().cols())?;
+    let before = model
+        .try_forward(&x)
+        .map_err(|e| format!("forward: {:?}", e))?
+        .try_squared_error(&y)
+        .map_err(|e| format!("initial loss: {:?}", e))?;
+    let updated = model
+        .try_fit(&x, &y, rate, steps)
+        .map_err(|e| format!("training: {:?}", e))?;
+    let after = updated
+        .try_forward(&x)
+        .map_err(|e| format!("forward: {:?}", e))?
+        .try_squared_error(&y)
+        .map_err(|e| format!("final loss: {:?}", e))?;
+    updated
+        .save_new(path)
+        .map_err(|e| format!("saving {}: {:?}", path, e))?;
+    println!("sse_before {}", before);
+    println!("sse_after {}", after);
+    Ok(())
+}
+
+fn run(args: &[String], steps: usize, rate: f64, outputs: usize) -> Result<(), String> {
+    match args[1].as_str() {
+        "fit" => {
+            let table = csv(&args[2])?;
+            if outputs == 0 || outputs > 64 || table.cols <= outputs || table.cols - outputs > 64 {
+                return Err(
+                    "training data must have 1..64 input and 1..64 target columns".to_string(),
+                );
+            }
+            let inputs = table.cols - outputs;
+            let w =
+                Tensor::try_full(inputs, outputs, 0.0).map_err(|e| format!("weights: {:?}", e))?;
+            let b = Tensor::try_full(1, outputs, 0.0).map_err(|e| format!("bias: {:?}", e))?;
+            let model = Linear::try_new(w, b).map_err(|e| format!("model: {:?}", e))?;
+            train(model, &table, steps, rate, &args[6])
+        }
+        "resume" => {
+            let model =
+                Linear::load(&args[2]).map_err(|e| format!("loading {}: {:?}", &args[2], e))?;
+            let table = csv(&args[3])?;
+            train(model, &table, steps, rate, &args[6])
+        }
+        "predict" => {
+            let model =
+                Linear::load(&args[2]).map_err(|e| format!("loading {}: {:?}", &args[2], e))?;
+            let table = csv(&args[3])?;
+            if table.cols != model.weight().rows() {
+                return Err(format!(
+                    "expected {} input columns, found {}",
+                    model.weight().rows(),
+                    table.cols
+                ));
+            }
+            let x = Tensor::try_cpu(&table.data, table.rows, table.cols)
+                .map_err(|e| format!("inputs: {:?}", e))?;
+            let result = model
+                .try_forward(&x)
+                .map_err(|e| format!("prediction: {:?}", e))?;
+            for row in 0..result.rows() {
+                for col in 0..result.cols() {
+                    if col > 0 {
+                        print!(",");
+                    }
+                    print!("{}", result.values()[row * result.cols() + col]);
+                }
+                println!("");
+            }
+            Ok(())
+        }
+        "inspect" => {
+            let model =
+                Linear::load(&args[2]).map_err(|e| format!("loading {}: {:?}", &args[2], e))?;
+            println!("inputs {}", model.weight().rows());
+            println!("outputs {}", model.weight().cols());
+            output("weights", model.weight().values());
+            output("bias", model.bias().values());
+            Ok(())
+        }
+        _ => Err("unknown command".to_string()),
+    }
+}
+
+const USAGE: &str = "boros fit TRAIN.csv OUTPUTS STEPS RATE NEW.bin\nboros resume IN.bin TRAIN.csv STEPS RATE NEW.bin\nboros predict IN.bin X.csv\nboros inspect IN.bin";
+
+fn usage() {
+    eprintln!("{}", USAGE);
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 2 {
+        usage();
+        std::process::exit(2);
+    }
+    let command = args[1].as_str();
+    if args.len() == 2 && (command == "--help" || command == "-h" || command == "help") {
+        println!("{}", USAGE);
+        println!("Read headerless numeric CSV with up to 64 rows. The final OUTPUTS columns are targets.");
+        println!("Training saves a new BOROSLN1 checkpoint. Existing files are preserved.");
+        println!("Experimental unproved build. Use trusted ordinary files.");
+        return;
+    }
+    let valid = match command {
+        "fit" | "resume" => args.len() == 7,
+        "predict" => args.len() == 4,
+        "inspect" => args.len() == 3,
+        _ => false,
+    };
+    if !valid {
+        usage();
+        std::process::exit(2);
+    }
+    let mut steps = 0;
+    let mut rate = 0.0;
+    let mut outputs = 0;
+    if command == "fit" || command == "resume" {
+        steps = match args[4].parse::<usize>() {
+            Ok(n) => n,
+            _ => {
+                eprintln!("STEPS must be a nonnegative integer");
+                std::process::exit(2);
+            }
+        };
+        rate = match args[5].parse::<f64>() {
+            Ok(n) if n >= 0.0 && n <= 1.6069380442589903e60 => n,
+            _ => {
+                eprintln!("RATE must be a finite number in [0, 2^200]");
+                std::process::exit(2);
+            }
+        };
+        if command == "fit" {
+            outputs = match args[3].parse::<usize>() {
+                Ok(n) if n >= 1 && n <= 64 => n,
+                _ => {
+                    eprintln!("OUTPUTS must be an integer from 1 to 64");
+                    std::process::exit(2);
+                }
+            };
+        }
+    }
+    if let Err(error) = run(&args, steps, rate, outputs) {
+        eprintln!("{}", error);
+        std::process::exit(1);
+    }
+}

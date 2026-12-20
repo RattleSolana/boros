@@ -1,0 +1,126 @@
+<p align="center">
+  <img src="assets/boros.jpg" width="112" height="112" alt="Boros, a pixel-art ouroboros on terracotta">
+</p>
+
+<h1 align="center">Boros</h1>
+
+<p align="center"><strong>A machine learning framework in Rattle with a formally verified CPU core.</strong></p>
+
+<p align="center">
+  <a href="#run-the-proof">Quick start</a> ·
+  <a href="docs/api.md">API</a> ·
+  <a href="docs/verification.md">Proofs</a> ·
+  <a href="benchmark/README.md">Benchmarks</a> ·
+  <a href="#use-your-own-data">CSV example</a>
+</p>
+
+Boros lets you fit a linear model, serialize it and resume training in a program whose x86 executable has a checked proof. The matrix kernels process up to 16 columns together while preserving the exact order of each scalar dot product.
+
+**CPU alpha** · x86-64 Linux with AVX2 · binary64 · row-major tensors up to 64 × 64 · [Apache-2.0](LICENSE)
+
+## Train, save and resume
+
+The [proof-enabled example](examples/workflow/src/main.rt) learns `y = 2x + 1` from two observations. It starts at zero, takes four full-batch SGD steps and writes a 26-byte checkpoint in memory. The fifth step uses the decoded parameters.
+
+```rust
+use boros::{Linear, Tensor};
+
+// Inside the example's main function, each failure has a distinct exit code.
+let Some(x) = Tensor::cpu(&[1.0, -1.0], 2, 1) else { return 1; };
+let Some(y) = Tensor::cpu(&[3.0, -1.0], 2, 1) else { return 2; };
+let Some(model) = Linear::zeros(1, 1) else { return 3; };
+let Some(fitted) = model.fit(&x, &y, 0.125, 4) else { return 4; };
+
+let bytes = fitted.to_bytes();
+let Some(saved) = Linear::from_bytes(&bytes) else { return 9; };
+let Some(next) = saved.fit(&x, &y, 0.125, 1) else { return 10; };
+```
+
+![The sum of squared errors falls from 10 to 0.0390625 at step four and 0.009765625 after reload. The final weight is 1.9375 and bias is 0.96875.](assets/workflow.png)
+
+The proof checks these results for the example. The library contracts establish the binary64 update rule and bit-preserving checkpoint round trip for supported inputs. A training run can reject invalid shapes, nonfinite values or an out-of-range intermediate. The proof makes no claim that every dataset will converge.
+
+## Run the proof
+
+Use x86-64 Linux with AVX2, Git, GCC, Bash, the GNU command-line tools, Python 3.11+ and Bazelisk installed as `bazel`. The [Bazel version](.bazelversion) is pinned. Boros uses a bootstrapped compiler at `$RATTLE/rattle/build/rattle`.
+
+<details>
+<summary><strong>Starting from scratch? Get the pinned Rattle compiler</strong></summary>
+
+Install rustup and read the [upstream bootstrap instructions](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source). The first bootstrap requires network access and can take several hours. Upstream recommends 32 GiB of memory for this step.
+
+```sh
+git clone https://github.com/RattleSolana/boros.git
+cd boros
+export RATTLE="$(dirname "$PWD")/rattle"
+git clone https://github.com/anthropics/rattle.git "$RATTLE"
+git -C "$RATTLE" checkout --detach "$(cat RATTLE_REVISION)"
+(cd "$RATTLE/antt" && rustup target add x86_64-unknown-linux-musl)
+(cd "$RATTLE/rattle" && ./bootstrap.sh)
+```
+
+</details>
+
+From the Boros root, point `RATTLE` at the root of your [pinned checkout](RATTLE_REVISION) and run
+
+```sh
+export RATTLE="${RATTLE:-../rattle}"
+sh scripts/link-rattle.sh "$RATTLE"
+bazel build --jobs=1 --lockfile_mode=error //examples/workflow
+./bazel-bin/examples/workflow/workflow && echo 'Verified training and reload passed'
+```
+
+The program is silent on success. The full release check builds three executables in a fresh workspace, compares their bytes with Rattle's verdicts, runs them and checks that nine deliberate mistakes fail for the expected reasons.
+
+<details>
+<summary><strong>Run the full check and audit the benchmark</strong></summary>
+
+```sh
+run=$(mktemp -d)
+sh scripts/check.sh "$RATTLE" "$run/artifacts"
+(cd "$run/artifacts" && sha256sum --check SHA256SUMS)
+python3 -B benchmark/validate.py
+```
+
+The output directory must be new. Omit the second argument to `scripts/check.sh` for a disposable check. This requires a clean Rattle checkout and the recorded [compiler digest](RATTLE_COMPILER.sha256). If your digest differs, review your compiler build before claiming reproduction. Installing CPU PyTorch adds optional gradient comparisons. The benchmark audit uses only Python's standard library.
+
+</details>
+
+**Try breaking the proof.** In [the SIMD loop](linalg/src/lanes.rt), replacing `acc = acc + p;` with `acc = acc + acc;` drops the new product. That code type-checks, but it violates the [ordered accumulation proof](linalg/proofs/Lanes.antt). The [negative tests](check/proof.py) do this in disposable copies.
+
+## Use your own data
+
+The experimental CLI accepts headerless numeric CSV. The final column in this example is the target. Each save requires a new filename.
+
+```sh
+run=$(mktemp -d)
+sh examples/csv/build.sh "$RATTLE" "$run/boros"
+"$run/boros" fit examples/csv/train.csv 1 4 0.125 "$run/model.bin"
+"$run/boros" inspect "$run/model.bin"
+"$run/boros" predict "$run/model.bin" examples/csv/predict.csv
+"$run/boros" resume "$run/model.bin" examples/csv/train.csv 1 0.125 "$run/next.bin"
+```
+
+This example prints predictions of `2.8125` and `-0.9375` before the last update. See [CSV examples and limits](examples/csv/README.md).
+
+| What you want to do | Start here | Verification |
+| --- | --- | --- |
+| Build tensors and train a Linear layer | [Typed workflow](examples/workflow/README.md) | Proof-enabled |
+| Check scalar and SIMD arithmetic | [Products](examples/products/README.md) | Proof-enabled |
+| Inspect update rules, rejection and checkpoint bytes | [Regression](examples/regression/README.md) | Proof-enabled |
+| Read and write local models | [CLI](examples/csv/README.md) · [File API](examples/linear/README.md) | Experimental |
+| Differentiate a loss and optimize with Adam | [Autodiff example](examples/autodiff/README.md) | Experimental |
+
+The [`boros` API](boros/src/lib.rt) is the proof-enabled entry point. The [`nn` API](nn/src/lib.rt), autodiff, extra layers, ordinary-file I/O and all benchmarks use `--unproved`. Only use trusted inputs and ordinary files with those executables. See [proof scope and assumptions](docs/verification.md).
+
+## How fast is it?
+
+On a single CPU thread, Boros took **24.80 µs** for the small 20-step Linear fit below. PyTorch led the 64 × 64 matrix product at **9.78 µs**. These workloads include different amounts of framework and language overhead.
+
+![Median times in microseconds for Boros, Candle, NumPy and PyTorch respectively. The fit took 24.80, 65.80, 154.60 and 305.98. Matrix multiplication took 17.88, 10.09, 11.85 and 9.78.](assets/comparison.png)
+
+These are small CPU workloads with explicit gradients and single-threaded binary64 arithmetic. The [benchmark report](benchmark/README.md) also covers reverse-mode differentiation, a C control, both Boros build modes and the [raw samples](benchmark/results.json). The results do not establish general framework parity.
+
+---
+
+[Quick start](#run-the-proof) · [Verification evidence](docs/verification.md) · [Numerical limits](docs/api.md) · [License](LICENSE)

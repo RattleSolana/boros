@@ -1,0 +1,116 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The IEEE facts shared by scalar products and pointwise operations.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use Float, binary64, down, fin, inf, nan, neg
+from RattleIntegers.Integer use pos
+from RattleSep.Proofs.Ieee.Chain use le_in, le_out
+from RattleSep.Proofs.Ieee.Numbers use pow_mono
+from native.Nat use mul-le-mul_right
+from std.Bool use false
+from RattleSep.Proofs.Ieee.Class use IsFinite, NotNan, finite_no_nan, finite_not_infinite, is_finite
+from RattleSep.Proofs.Ieee.Compare use finite_abs_le
+from RattleSep.Proofs.Ieee.Monotone use mul_mono
+from RattleSep.Proofs.Ieee.Nan use finite_mul_finite, is_nan-add
+from RattleSep.Proofs.Ieee.Signs use abs, abs-mul, abs_size
+from RattleTriples.Tests use T
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use none-ne-some, some, some-injective
+from std.Path use subst, sym, ◌≡◌
+use native.List as lists
+use Rattle.linalg.specs
+
+-- Absolute bounds survive a sign change and can only become weaker
+-- when the positive exponent of the limit increases.
+pub neg-bound : (limit x : Float) → specs.within limit x → specs.within limit (neg x)
+neg-bound _ (fin _ _ _) ok = ok
+neg-bound _ (inf _) ok = ok
+neg-bound _ (nan _ _ _) ok = ok
+
+pub widen-value : (i j : ℕ) (x : Float) → i ≤ j → specs.subtotal i 1 x → specs.subtotal j 1 x
+widen-value i j (fin sign m e) increase ok =
+    let small = le_out false m e false 1 (pos i) (subst T (sym ok) tt) in
+    let larger = mul-le-mul_right (down e) (pow_mono {i = i} {j = j} increase) in
+    let bound = le_in false m e false 1 (pos j) (omega only (small, larger)) in
+    grind_qf only bound
+widen-value _ _ _ _ ok = grind_qf only ok
+
+pub widen : (xs : List Float) → specs.trainable xs → specs.all_moderate xs
+widen [] _ = tt
+widen (x ∷ xs) ok = (widen-value 200 500 x omega ok.0, widen xs ok.1)
+
+pub bounded-at : (limit : Float) (xs : List Float) (i : ℕ) (x : Float)
+    → specs.bounded limit xs → lists.get_elem? xs i ≡ some x → specs.within limit x
+bounded-at _ [] _ x _ found = absurd (none-ne-some x found)
+bounded-at limit (a ∷ _) zero x ok found =
+    subst (specs.within limit) (some-injective a x found) ok.0
+bounded-at limit (_ ∷ xs) (suc i) x ok found = bounded-at limit xs i x ok.1 found
+
+pub moderate-at : (xs : List Float) (i : ℕ) (x : Float)
+    → specs.all_moderate xs → lists.get_elem? xs i ≡ some x → specs.moderate x
+moderate-at = bounded-at specs.bound
+
+pub finite-at : (xs : List Float) (i : ℕ) (x : Float)
+    → specs.all_moderate xs → lists.get_elem? xs i ≡ some x → IsFinite x
+unfolding is_finite
+finite-at xs i x ok found =
+    finite_abs_le x specs.bound tt (subst T (sym (moderate-at xs i x ok found)) tt)
+
+-- The largest allowed product is 2^1000. Monotonicity is applied to the
+-- magnitudes, so the proof works for negative inputs and negative zero.
+pub product-size : (x y : Float) → specs.moderate x → specs.moderate y → specs.partial 1 (mul binary64 x y)
+unfolding is_finite
+product-size x y px py =
+    let ax = subst T (sym px) tt in
+    let ay = subst T (sym py) tt in
+    let fx = finite_abs_le x specs.bound tt ax in
+    let fy = finite_abs_le y specs.bound tt ay in
+    let small = mul_mono binary64
+        (abs_size x (finite_no_nan x fx)) (abs_size specs.bound tt)
+        (abs_size y (finite_no_nan y fy)) (abs_size specs.bound tt)
+        ax ay (finite_mul_finite binary64 (abs x) (abs y)
+          (finite_abs_le (abs x) specs.bound tt (grind_qf only ax))
+          (finite_abs_le (abs y) specs.bound tt (grind_qf only ay))) tt in
+    let bound : T (RattleIeee.Compare.le (abs (mul binary64 x y)) (mul binary64 specs.bound specs.bound)) =
+        rw (abs-mul binary64 x y) small in
+    grind_qf only bound
+
+pub finite-product : (x y : Float) → specs.moderate x → specs.moderate y → IsFinite (mul binary64 x y)
+unfolding is_finite
+finite-product x y px py =
+    finite_abs_le (mul binary64 x y) (mul binary64 specs.bound specs.bound) tt
+        (subst T (sym (product-size x y px py)) tt)
+
+pub size-at : (xs ys : List Float) (i j : ℕ) (x y : Float)
+    → (specs.all_moderate xs × specs.all_moderate ys)
+    → lists.get_elem? xs i ≡ some x → lists.get_elem? ys j ≡ some y
+    → specs.partial 1 (mul binary64 x y)
+size-at xs ys i j x y ok hx hy =
+    product-size x y (moderate-at xs i x ok.0 hx) (moderate-at ys j y ok.1 hy)
+
+pub add-finite : (s p : Float) → NotNan s → IsFinite p → NotNan (add binary64 s p)
+add-finite s p prior fp =
+    grind_qf only (prior, is_nan-add binary64 s p, finite_no_nan p fp, finite_not_infinite p fp)
+
+pub product-at : (xs ys : List Float) (i j : ℕ) (x y : Float)
+    → (specs.all_moderate xs × specs.all_moderate ys)
+    → lists.get_elem? xs i ≡ some x → lists.get_elem? ys j ≡ some y
+    → IsFinite (mul binary64 x y)
+product-at xs ys i j x y ok hx hy =
+    finite-product x y (moderate-at xs i x ok.0 hx) (moderate-at ys j y ok.1 hy)
+
+pub bounded-snoc : (limit : Float) (xs : List Float) (x : Float)
+    → specs.bounded limit xs → specs.within limit x → specs.bounded limit (xs ++ [ x ])
+bounded-snoc _ [] _ _ last = (last, tt)
+bounded-snoc limit (_ ∷ xs) x prior last = (prior.0, bounded-snoc limit xs x prior.1 last)
+
+pub moderate-snoc : (xs : List Float) (x : Float) → specs.all_moderate xs → specs.moderate x
+    → specs.all_moderate (xs ++ [ x ])
+moderate-snoc = bounded-snoc specs.bound
+
+pub bounded-append : (limit : Float) (xs ys : List Float)
+    → specs.bounded limit xs → specs.bounded limit ys → specs.bounded limit (xs ++ ys)
+bounded-append _ [] _ _ last = last
+bounded-append limit (_ ∷ xs) ys prior last =
+    (prior.0, bounded-append limit xs ys prior.1 last)

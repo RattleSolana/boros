@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A checked, owned CPU tensor. The runtime fields are private and the
+//! ghost invariant follows the object through every verified call.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use core::marker::Model;
+
+#[derive(Drop)]
+pub struct Tensor {
+    rows: usize,
+    cols: usize,
+    xs: Vec<f64>,
+    ghost valid: { specs.matrix_input rows cols xs },
+}
+
+impl Model for Tensor {
+    ghost Value = { specs.Matrix };
+    ghost Tensor = { λ rows cols xs. (rows, cols, xs) };
+}
+
+impl Tensor {
+    pub fn cpu(xs: &[f64], rows: usize, cols: usize) -> Option<Self>
+        ensures accepts { specs.matrix_input rows cols xs.now → result ≡ Some (rows, cols, xs.now) }
+        ensures valid { (v : specs.Matrix) → result ≡ Some v → specs.matrix_input rows cols xs.now }
+    {
+        let Some(xs) = linalg::checked_matrix(xs, rows, cols) else { return None; };
+        Some(Self { rows, cols, xs })
+    }
+
+    pub fn full(rows: usize, cols: usize, value: f64) -> Option<Self>
+        ensures accepts {
+            specs.sizes_ok rows cols × specs.moderate value →
+                result ≡ Some (rows, cols, specs.filled (rows * cols) value)
+        }
+        ensures valid {
+            (v : specs.Matrix) → result ≡ Some v → specs.sizes_ok rows cols × specs.moderate value
+        }
+    {
+        if rows > 64 || cols > 64 || !(value.abs() <= 3.273390607896142e150) {
+            return None;
+        }
+        let xs = linalg::full(rows * cols, value);
+        Some(Self { rows, cols, xs })
+    }
+
+    pub fn rows(&self) -> usize
+        ensures { result ≡ self.now.0 }
+    {
+        self.rows
+    }
+
+    pub fn cols(&self) -> usize
+        ensures { result ≡ self.now.1 }
+    {
+        self.cols
+    }
+
+    pub fn values(&self) -> &[f64]
+        ensures { result.now ≡ self.now.2 }
+    {
+        &self.xs
+    }
+
+    pub fn transpose(&self) -> Self
+        ensures { result ≡ (self.now.1, self.now.0, specs.transpose self.now.0 self.now.1 self.now.2) }
+    {
+        let xs = linalg::transpose(&self.xs, self.rows, self.cols);
+        Self { rows: self.cols, cols: self.rows, xs }
+    }
+
+    /// Change shape without copying the owned data.
+    pub fn reshape(self, rows: usize, cols: usize) -> Option<Self>
+        ensures accepts {
+            specs.sizes_ok rows cols × (length self.2 ≡ rows * cols) →
+                result ≡ Some (rows, cols, self.2)
+        }
+        ensures valid {
+            (v : specs.Matrix) → result ≡ Some v → specs.sizes_ok rows cols × (length self.2 ≡ rows * cols)
+        }
+    {
+        if rows > 64 || cols > 64 || self.xs.len() != rows * cols { return None; }
+        Some(Self { rows, cols, xs: self.xs })
+    }
+
+    pub fn relu(&self) -> Self
+        ensures { result ≡ (self.now.0, self.now.1, specs.relu_all self.now.2) }
+    {
+        let xs = linalg::relu(&self.xs);
+        Self { rows: self.rows, cols: self.cols, xs }
+    }
+
+    pub fn sum(&self) -> f64
+        ensures { result ≡ specs.sum self.now.2 }
+    {
+        linalg::sum(&self.xs)
+    }
+
+    pub fn dot(&self, other: &Self) -> Option<f64>
+        ensures accepts {
+            specs.can_dot self.now other.now → result ≡ Some (specs.dot self.now.2 other.now.2)
+        }
+        ensures valid { (v : specs.Float) → result ≡ Some v → specs.can_dot self.now other.now }
+    {
+        if (self.rows != 1 && self.cols != 1) || (other.rows != 1 && other.cols != 1) {
+            return None;
+        }
+        linalg::checked_dot(&self.xs, &other.xs)
+    }
+
+    pub fn broadcast_rows(&self, rows: usize) -> Option<Self>
+        ensures accepts {
+            (self.now.0 ≡ 1) × (rows ≤ 64) →
+                result ≡ Some (rows, self.now.1, specs.broadcast_rows rows self.now.2)
+        }
+        ensures valid { (v : specs.Matrix) → result ≡ Some v → (self.now.0 ≡ 1) × (rows ≤ 64) }
+    {
+        if self.rows != 1 || rows > 64 { return None; }
+        let xs = linalg::broadcast_rows(&self.xs, rows);
+        Some(Self { rows, cols: self.cols, xs })
+    }
+
+    pub fn matmul(&self, other: &Self) -> Option<Self>
+        ensures accepts {
+            specs.can_multiply self.now other.now →
+                result ≡ Some (self.now.0, other.now.1, specs.product self.now other.now)
+        }
+        ensures valid { (v : specs.Matrix) → result ≡ Some v → specs.can_multiply self.now other.now }
+    {
+        if self.cols != other.rows { return None; }
+        let xs = linalg::matmul_lanes(&self.xs, &other.xs, self.rows, self.cols, other.cols);
+        if !linalg::all_moderate(&xs) { return None; }
+        Some(Self { rows: self.rows, cols: other.cols, xs })
+    }
+
+    pub fn add(&self, other: &Self) -> Option<Self>
+        ensures accepts {
+            specs.can_combine self.now other.now (specs.zip_add self.now.2 other.now.2) →
+                result ≡ Some (self.now.0, self.now.1, specs.zip_add self.now.2 other.now.2)
+        }
+        ensures valid {
+            (v : specs.Matrix) → result ≡ Some v →
+                specs.can_combine self.now other.now (specs.zip_add self.now.2 other.now.2)
+        }
+    {
+        if self.rows != other.rows || self.cols != other.cols { return None; }
+        let xs = linalg::add(&self.xs, &other.xs);
+        if !linalg::all_moderate(&xs) { return None; }
+        Some(Self { rows: self.rows, cols: self.cols, xs })
+    }
+
+    pub fn sub(&self, other: &Self) -> Option<Self>
+        ensures accepts {
+            specs.can_combine self.now other.now (specs.zip_sub self.now.2 other.now.2) →
+                result ≡ Some (self.now.0, self.now.1, specs.zip_sub self.now.2 other.now.2)
+        }
+        ensures valid {
+            (v : specs.Matrix) → result ≡ Some v →
+                specs.can_combine self.now other.now (specs.zip_sub self.now.2 other.now.2)
+        }
+    {
+        if self.rows != other.rows || self.cols != other.cols { return None; }
+        let xs = linalg::sub(&self.xs, &other.xs);
+        if !linalg::all_moderate(&xs) { return None; }
+        Some(Self { rows: self.rows, cols: self.cols, xs })
+    }
+
+    pub fn mul(&self, other: &Self) -> Option<Self>
+        ensures accepts {
+            specs.can_combine self.now other.now (specs.zip_mul self.now.2 other.now.2) →
+                result ≡ Some (self.now.0, self.now.1, specs.zip_mul self.now.2 other.now.2)
+        }
+        ensures valid {
+            (v : specs.Matrix) → result ≡ Some v →
+                specs.can_combine self.now other.now (specs.zip_mul self.now.2 other.now.2)
+        }
+    {
+        if self.rows != other.rows || self.cols != other.cols { return None; }
+        let xs = linalg::mul(&self.xs, &other.xs);
+        if !linalg::all_moderate(&xs) { return None; }
+        Some(Self { rows: self.rows, cols: self.cols, xs })
+    }
+
+    pub fn sgd(&self, grad: &Self, rate: f64) -> Option<Self>
+        ensures accepts {
+            specs.rate_ok rate × specs.can_combine self.now grad.now (specs.sgd rate self.now.2 grad.now.2) →
+                result ≡ Some (self.now.0, self.now.1, specs.sgd rate self.now.2 grad.now.2)
+        }
+        ensures valid {
+            (v : specs.Matrix) → result ≡ Some v → specs.rate_ok rate
+                × specs.can_combine self.now grad.now (specs.sgd rate self.now.2 grad.now.2)
+        }
+    {
+        if self.rows != grad.rows || self.cols != grad.cols { return None; }
+        if !(0.0 <= rate && rate.abs() <= 3.273390607896142e150) { return None; }
+        let xs = linalg::sgd(&self.xs, &grad.xs, rate);
+        if !linalg::all_moderate(&xs) { return None; }
+        Some(Self { rows: self.rows, cols: self.cols, xs })
+    }
+
+    pub fn squared_error(&self, target: &Self) -> Option<f64>
+        ensures accepts {
+            specs.can_score self.now target.now → result ≡ Some (specs.squared_error self.now target.now)
+        }
+        ensures valid {
+            (v : specs.Float) → result ≡ Some v → specs.can_score self.now target.now
+        }
+    {
+        let Some(err) = self.sub(target) else { return None; };
+        let Some(squares) = err.mul(&err) else { return None; };
+        Some(squares.sum())
+    }
+}
+
+/// A Linear layer has a nonempty output dimension and exactly one bias row.
+#[derive(Drop)]
+pub struct Linear {
+    weight: Tensor,
+    bias: Tensor,
+    ghost valid: { specs.compatible weight bias },
+}
+
+impl Model for Linear {
+    ghost Value = { specs.Layer };
+    ghost Linear = { λ weight bias. (weight, bias) };
+}
+
+impl Linear {
+    pub fn new(weight: Tensor, bias: Tensor) -> Option<Self>
+        ensures accepts { specs.compatible weight bias → result ≡ Some (weight, bias) }
+        ensures valid { (v : specs.Layer) → result ≡ Some v → specs.compatible weight bias }
+    {
+        if weight.cols == 0 || bias.rows != 1 || bias.cols != weight.cols { return None; }
+        if !linalg::trainable(&weight.xs) || !linalg::trainable(&bias.xs) { return None; }
+        Some(Self { weight, bias })
+    }
+
+    pub fn zeros(inputs: usize, outputs: usize) -> Option<Self>
+        ensures accepts { specs.layer_shape inputs outputs → result ≡ Some (specs.zeros inputs outputs) }
+        ensures valid { (v : specs.Layer) → result ≡ Some v → specs.layer_shape inputs outputs }
+    {
+        if inputs > 64 || outputs == 0 || outputs > 64 { return None; }
+        let w = linalg::full(inputs * outputs, 0.0);
+        let b = linalg::full(outputs, 0.0);
+        let weight = Tensor { rows: inputs, cols: outputs, xs: w };
+        let bias = Tensor { rows: 1, cols: outputs, xs: b };
+        Some(Self { weight, bias })
+    }
+
+    pub fn weight(&self) -> &Tensor
+        ensures { result.now ≡ self.now.0 }
+    {
+        &self.weight
+    }
+
+    pub fn bias(&self) -> &Tensor
+        ensures { result.now ≡ self.now.1 }
+    {
+        &self.bias
+    }
+
+    pub fn forward(&self, x: &Tensor) -> Option<Tensor>
+        ensures accepts {
+            specs.can_predict self.now x.now → result ≡ Some (specs.prediction self.now x.now)
+        }
+        ensures valid { (v : specs.Matrix) → result ≡ Some v → specs.can_predict self.now x.now }
+    {
+        let k = self.weight.rows;
+        let n = self.weight.cols;
+        if x.cols != k { return None; }
+        let Some(xs) = linalg::forward(
+            &x.xs, &self.weight.xs, &self.bias.xs, x.rows, k, n,
+        ) else { return None; };
+        Some(Tensor { rows: x.rows, cols: n, xs })
+    }
+
+    /// Every step must be valid. The caller keeps the original model on failure.
+    pub fn fit(&self, x: &Tensor, y: &Tensor, rate: f64, steps: usize) -> Option<Self>
+        ensures accepts {
+            specs.can_fit self.now x.now y.now rate steps →
+                result ≡ Some (specs.trained self.now x.now y.now rate steps)
+        }
+        ensures valid {
+            (v : specs.Layer) → result ≡ Some v → specs.can_fit self.now x.now y.now rate steps
+        }
+    {
+        let k = self.weight.rows;
+        let n = self.weight.cols;
+        if x.cols != k || x.rows != y.rows || y.cols != n { return None; }
+        let Some((w, b)) = linalg::checked_fit(
+            &x.xs, &self.weight.xs, &self.bias.xs, &y.xs, x.rows, k, n, rate, steps,
+        ) else { return None; };
+        let weight = Tensor { rows: k, cols: n, xs: w };
+        let bias = Tensor { rows: 1, cols: n, xs: b };
+        Some(Self { weight, bias })
+    }
+
+    /// A valid layer always has an exact, readable representation.
+    pub fn to_bytes(&self) -> Vec<u8>
+        ensures { result ≡ specs.bytes self.now }
+        ensures readable { specs.readable self.now result }
+    {
+        let Some(bytes) = checkpoint::encode_linear(
+            &self.weight.xs, &self.bias.xs, self.weight.rows, self.weight.cols,
+        ) else { return Vec::new(); };
+        bytes
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self>
+        ensures accepts {
+            (k n : ℕ) (w b : List specs.Float) → specs.represents bytes.now k n w b →
+                result ≡ Some (specs.parameters_of k n w b)
+        }
+        ensures valid {
+            (v : specs.Layer) → result ≡ Some v → specs.readable v bytes.now
+        }
+    {
+        let Some((k, n, w, b)) = checkpoint::decode_linear(bytes) else { return None; };
+        let weight = Tensor { rows: k, cols: n, xs: w };
+        let bias = Tensor { rows: 1, cols: n, xs: b };
+        Some(Self { weight, bias })
+    }
+}

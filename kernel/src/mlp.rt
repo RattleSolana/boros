@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Two layers, `relu(x W1 + b1) W2 + b2`, and one step on the sum of
+// squared errors. The second layer's gradient is the same outer product
+// as `linear_step`, taken against the ReLU output. The first layer sees
+// that residual pushed back through `W2`, then through ReLU.
+//
+// ReLU's subgradient at zero is zero: the gate is `0 < pre`. A zero
+// pre-activation adds nothing to the first layer. Inputs stay within
+// 2^160 so the extra products in this backward stay finite.
+
+#[total]
+pub fn mlp_predict(
+    x: &[f64],
+    w1: &[f64],
+    b1: &[f64],
+    w2: &[f64],
+    b2: &[f64],
+    m: usize,
+    k: usize,
+    h: usize,
+    n: usize,
+) -> Vec<f64>
+    requires shape {
+        length x.now ≡ m * k × length w1.now ≡ k * h × length b1.now ≡ h
+            × length w2.now ≡ h * n × length b2.now ≡ n
+    }
+    requires bounds { m ≤ 64 × k ≤ 64 × h ≥ 1 × h ≤ 64 × n ≥ 1 × n ≤ 64 }
+    requires finite {
+        specs.all_narrow x.now × specs.all_narrow w1.now × specs.all_narrow b1.now
+            × specs.all_narrow w2.now × specs.all_narrow b2.now
+    }
+    ensures { result ≡ specs.mlp m k h n x.now w1.now b1.now w2.now b2.now }
+{
+    let first = super::matmul(x, w1, m, k, h);
+    let pre = super::pointwise::add_bias(&first, b1, h);
+    let hidden = super::relu(&pre);
+    let second = super::matmul(&hidden, w2, m, h, n);
+    super::pointwise::add_bias(&second, b2, n)
+}
+
+#[total]
+pub fn mlp_sse(
+    x: &[f64],
+    w1: &[f64],
+    b1: &[f64],
+    w2: &[f64],
+    b2: &[f64],
+    y: &[f64],
+    m: usize,
+    k: usize,
+    h: usize,
+    n: usize,
+) -> f64
+    requires shape {
+        length x.now ≡ m * k × length w1.now ≡ k * h × length b1.now ≡ h
+            × length w2.now ≡ h * n × length b2.now ≡ n × length y.now ≡ m * n
+    }
+    requires bounds { m ≤ 64 × k ≤ 64 × h ≥ 1 × h ≤ 64 × n ≥ 1 × n ≤ 64 }
+    requires finite {
+        specs.all_narrow x.now × specs.all_narrow w1.now × specs.all_narrow b1.now
+            × specs.all_narrow w2.now × specs.all_narrow b2.now × specs.all_narrow y.now
+    }
+    ensures {
+        result ≡ specs.sse (specs.mlp m k h n x.now w1.now b1.now w2.now b2.now) y.now
+    }
+{
+    let pred = mlp_predict(x, w1, b1, w2, b2, m, k, h, n);
+    super::pointwise::sse(&pred, y)
+}
+
+#[total]
+pub fn mlp_step(
+    x: &[f64],
+    w1: &[f64],
+    b1: &[f64],
+    w2: &[f64],
+    b2: &[f64],
+    y: &[f64],
+    m: usize,
+    k: usize,
+    h: usize,
+    n: usize,
+    lr: f64,
+) -> ((Vec<f64>, Vec<f64>), (Vec<f64>, Vec<f64>))
+    requires shape {
+        length x.now ≡ m * k × length w1.now ≡ k * h × length b1.now ≡ h
+            × length w2.now ≡ h * n × length b2.now ≡ n × length y.now ≡ m * n
+    }
+    requires bounds { m ≤ 64 × k ≤ 64 × h ≥ 1 × h ≤ 64 × n ≥ 1 × n ≤ 64 }
+    requires finite {
+        specs.all_narrow x.now × specs.all_narrow w1.now × specs.all_narrow b1.now
+            × specs.all_narrow w2.now × specs.all_narrow b2.now × specs.all_narrow y.now
+            × specs.narrow lr
+    }
+    ensures { result ≡ specs.mlp_step m k h n x.now w1.now b1.now w2.now b2.now y.now lr }
+{
+    let first = super::matmul(x, w1, m, k, h);
+    let pre = super::pointwise::add_bias(&first, b1, h);
+    let hidden = super::relu(&pre);
+    let second = super::matmul(&hidden, w2, m, h, n);
+    let pred = super::pointwise::add_bias(&second, b2, n);
+
+    let mut gated: Vec<f64> = Vec::new();
+    let mut row = 0;
+    while row < m {
+        let mut t = 0;
+        while t < h {
+            let mut dot = 0.0;
+            let mut j = 0;
+            while j < n {
+                let err = pred[row * n + j] - y[row * n + j];
+                dot = dot + err * w2[t * n + j];
+                j += 1;
+            }
+            let pass = if 0.0 < pre[row * h + t] { dot } else { 0.0 };
+            gated.push(pass);
+            t += 1;
+        }
+        row += 1;
+    }
+
+    let mut acc_w1: Vec<f64> = Vec::new();
+    let mut filled = 0;
+    while filled < k * h {
+        acc_w1.push(0.0);
+        filled += 1;
+    }
+    let mut acc_b1: Vec<f64> = Vec::new();
+    let mut t0 = 0;
+    while t0 < h {
+        acc_b1.push(0.0);
+        t0 += 1;
+    }
+    let mut acc_w2: Vec<f64> = Vec::new();
+    let mut filled2 = 0;
+    while filled2 < h * n {
+        acc_w2.push(0.0);
+        filled2 += 1;
+    }
+    let mut acc_b2: Vec<f64> = Vec::new();
+    let mut j0 = 0;
+    while j0 < n {
+        acc_b2.push(0.0);
+        j0 += 1;
+    }
+
+    let mut row = 0;
+    while row < m {
+        let mut next_w1: Vec<f64> = Vec::new();
+        let mut t = 0;
+        while t < k {
+            let mut j = 0;
+            while j < h {
+                let index = t * h + j;
+                next_w1.push(acc_w1[index] + gated[row * h + j] * x[row * k + t]);
+                j += 1;
+            }
+            t += 1;
+        }
+        acc_w1 = next_w1;
+        let mut next_b1: Vec<f64> = Vec::new();
+        let mut j = 0;
+        while j < h {
+            next_b1.push(acc_b1[j] + gated[row * h + j]);
+            j += 1;
+        }
+        acc_b1 = next_b1;
+
+        let mut next_w2: Vec<f64> = Vec::new();
+        let mut t = 0;
+        while t < h {
+            let mut j = 0;
+            while j < n {
+                let err = pred[row * n + j] - y[row * n + j];
+                let index = t * n + j;
+                next_w2.push(acc_w2[index] + err * hidden[row * h + t]);
+                j += 1;
+            }
+            t += 1;
+        }
+        acc_w2 = next_w2;
+        let mut next_b2: Vec<f64> = Vec::new();
+        let mut j = 0;
+        while j < n {
+            let err = pred[row * n + j] - y[row * n + j];
+            next_b2.push(acc_b2[j] + err);
+            j += 1;
+        }
+        acc_b2 = next_b2;
+        row += 1;
+    }
+
+    let mut new_w1: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < w1.len() {
+        new_w1.push(w1[i] - lr * (acc_w1[i] * 2.0));
+        i += 1;
+    }
+    let mut new_b1: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < b1.len() {
+        new_b1.push(b1[i] - lr * (acc_b1[i] * 2.0));
+        i += 1;
+    }
+    let mut new_w2: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < w2.len() {
+        new_w2.push(w2[i] - lr * (acc_w2[i] * 2.0));
+        i += 1;
+    }
+    let mut new_b2: Vec<f64> = Vec::new();
+    let mut i = 0;
+    while i < b2.len() {
+        new_b2.push(b2[i] - lr * (acc_b2[i] * 2.0));
+        i += 1;
+    }
+    ((new_w1, new_b1), (new_w2, new_b2))
+}

@@ -1,0 +1,27 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌
+from Rattle.boros.crate.needs use impl-Linear-zeros-invariant_of-result-goal
+from Rattle.linalg.specs use Float, filled, trainable, zero_f
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl
+
+-- The general fill operation only promises the wider tensor domain.
+-- A layer uses the stricter parameter bound, also on empty weights.
+append-zero : (xs : List Float) → trainable xs → trainable (xs ++ [ zero_f ])
+append-zero [] _ = (refl, tt)
+append-zero (_ ∷ xs) ok = (ok.0, append-zero xs ok.1)
+
+zeros-safe : (count : ℕ) → trainable (filled count zero_f)
+zeros-safe zero = tt
+zeros-safe (suc i) = append-zero (filled i zero_f) (zeros-safe i)
+
+pub impl-Linear-zeros-invariant_of-result {𝓁} : impl-Linear-zeros-invariant_of-result-goal {𝓁}
+impl-Linear-zeros-invariant_of-result known =
+    let w = zeros-safe (known.args.inputs * known.args.outputs) in
+    let b = zeros-safe known.args.outputs in
+    grind_qf only (w, b, known.full-w.ensures, known.full-b.ensures,
+        known.if-inputs-gt64.is, known.if-outputs-eq0.is, known.if-outputs-gt64.is)

@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Owned, contiguous buffers. These routines preserve values bit for bit.
+
+#[total]
+pub fn full(count: usize, value: f64) -> Vec<f64>
+    requires short { count ≤ 4096 }
+    requires finite { specs.moderate value }
+    ensures { result ≡ specs.filled count value }
+    ensures size { length result ≡ count }
+    ensures domain { specs.all_moderate result }
+{
+    let mut out: Vec<f64> = Vec::with_capacity(count);
+    let mut i = 0;
+    while i < count {
+        out.push(value);
+        i += 1;
+    }
+    out
+}
+
+/// Copy each column of an m by n input to one contiguous output row.
+#[total]
+pub fn transpose(xs: &[f64], m: usize, n: usize) -> Vec<f64>
+    requires shape { length xs.now ≡ m * n }
+    requires bounds { m ≤ 64 × n ≤ 64 }
+    requires finite { specs.all_moderate xs.now }
+    ensures { result ≡ specs.transpose m n xs.now }
+    ensures size { length result ≡ n * m }
+    ensures domain { specs.all_moderate result }
+{
+    let mut out: Vec<f64> = Vec::with_capacity(m * n);
+    let mut col = 0;
+    while col < n {
+        let mut row = 0;
+        while row < m {
+            out.push(xs[row * n + col]);
+            row += 1;
+        }
+        col += 1;
+    }
+    out
+}
+
+/// Repeat one bias row m times. Empty rows give an empty buffer.
+#[total]
+pub fn broadcast_rows(xs: &[f64], m: usize) -> Vec<f64>
+    requires bounds { m ≤ 64 × length xs.now ≤ 64 }
+    requires finite { specs.all_moderate xs.now }
+    ensures { result ≡ specs.broadcast_rows m xs.now }
+    ensures size { length result ≡ m * length xs.now }
+    ensures domain { specs.all_moderate result }
+{
+    let count = xs.len();
+    let mut out: Vec<f64> = Vec::with_capacity(m * count);
+    let mut row = 0;
+    while row < m {
+        let mut col = 0;
+        while col < count {
+            out.push(xs[col]);
+            col += 1;
+        }
+        row += 1;
+    }
+    out
+}

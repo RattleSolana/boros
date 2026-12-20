@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: Apache-2.0
+//! End-to-end model training through the public, proof-enabled Boros API.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::{Linear, Tensor};
+
+fn composition() -> u8
+    ensures { result ≡ 0 }
+{
+    let Some(a) = Tensor::cpu(&[2.0, -1.0], 1, 2) else { return 16; };
+    let b = a.transpose();
+    if b.rows() != 2 || b.cols() != 1 { return 17; }
+    let Some(inner) = a.dot(&b) else { return 18; };
+    let Some(product) = a.matmul(&b) else { return 19; };
+    if inner != 5.0 || product.sum() != 5.0 { return 20; }
+    let Some(rows) = a.broadcast_rows(2) else { return 21; };
+    let Some(ones) = Tensor::full(2, 2, 1.0) else { return 22; };
+    let Some(shifted) = rows.add(&ones) else { return 23; };
+    let Some(flat) = shifted.relu().reshape(4, 1) else { return 24; };
+    let Some(grad) = Tensor::full(4, 1, 2.0) else { return 25; };
+    let Some(next) = flat.sgd(&grad, 0.5) else { return 26; };
+    if next.values()[0] != 2.0 || next.values()[3] != -1.0 { return 27; }
+    if next.reshape(3, 1).is_some() || rows.dot(&rows).is_some() { return 28; }
+    if a.matmul(&a).is_some() || a.add(&b).is_some() { return 29; }
+    if Tensor::cpu(&[0.0], 1, 2).is_some() || Tensor::full(65, 0, 0.0).is_some() {
+        return 30;
+    }
+    let Some(huge) = Tensor::cpu(&[3.273390607896142e150], 1, 1) else { return 31; };
+    if huge.mul(&huge).is_some() || huge.matmul(&huge).is_some() { return 32; }
+    0
+}
+
+fn four_outputs() -> u8
+    ensures { result ≡ 0 }
+{
+    let Some(w) = Tensor::full(1, 4, 0.0) else { return 33; };
+    let Some(b) = Tensor::full(1, 4, 0.0) else { return 34; };
+    let Some(layer) = Linear::new(w, b) else { return 35; };
+    let Some(x) = Tensor::cpu(&[1.0], 1, 1) else { return 36; };
+    let Some(y) = Tensor::cpu(&[1.0, 2.0, 3.0, 4.0], 1, 4) else { return 37; };
+    if layer.fit(&x, &x, 0.25, 1).is_some() { return 38; }
+    if layer.fit(&x, &y, -1.0, 1).is_some() { return 39; }
+    let Some(next) = layer.fit(&x, &y, 0.25, 1) else { return 40; };
+    let Some(output) = next.forward(&x) else { return 41; };
+    let Some(loss) = output.squared_error(&y) else { return 42; };
+    if loss != 0.0 || layer.weight().values()[0] != 0.0 { return 43; }
+    if Linear::from_bytes(b"BOROSLN1").is_some() { return 44; }
+    if Linear::zeros(1, 0).is_some() || Linear::zeros(65, 1).is_some() { return 45; }
+    0
+}
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::cpu(&[1.0, -1.0], 2, 1) else { return 1; };
+    let Some(y) = Tensor::cpu(&[3.0, -1.0], 2, 1) else { return 2; };
+    let Some(model) = Linear::zeros(1, 1) else { return 3; };
+    let Some(fitted) = model.fit(&x, &y, 0.125, 4) else { return 4; };
+    let Some(prediction) = fitted.forward(&x) else { return 5; };
+    let Some(loss) = prediction.squared_error(&y) else { return 6; };
+    if loss != 0.0390625 { return 7; }
+
+    let bytes = fitted.to_bytes();
+    if bytes.len() != 26 { return 8; }
+    let Some(saved) = Linear::from_bytes(&bytes) else { return 9; };
+    let Some(next) = saved.fit(&x, &y, 0.125, 1) else { return 10; };
+    if next.weight().values()[0] != 1.9375 { return 11; }
+    if next.bias().values()[0] != 0.96875 { return 12; }
+    let Some(output) = next.forward(&x) else { return 13; };
+    let Some(loss) = output.squared_error(&y) else { return 14; };
+    if loss != 0.009765625 { return 15; }
+    if composition() != 0 { return 46; }
+    four_outputs()
+}

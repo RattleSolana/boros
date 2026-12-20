@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rust)]
+use nn::{Linear, Tensor};
+
+fn run(path: &str) -> Result<(), String> {
+    let w = Tensor::try_cpu(&[0.0], 1, 1).map_err(|e| format!("weight: {:?}", e))?;
+    let b = Tensor::try_cpu(&[0.0], 1, 1).map_err(|e| format!("bias: {:?}", e))?;
+    let x = Tensor::try_cpu(&[1.0, 2.0, 3.0], 3, 1).map_err(|e| format!("input: {:?}", e))?;
+    let y = Tensor::try_cpu(&[2.0, 4.0, 6.0], 3, 1).map_err(|e| format!("target: {:?}", e))?;
+    let initial = Linear::try_new(w, b).map_err(|e| format!("layer: {:?}", e))?;
+    let layer = initial
+        .try_fit(&x, &y, 0.01, 100)
+        .map_err(|e| format!("training: {:?}", e))?;
+    layer
+        .save_new(path)
+        .map_err(|e| format!("saving checkpoint: {:?}", e))?;
+    let restored = Linear::load(path).map_err(|e| format!("loading checkpoint: {:?}", e))?;
+    let output = restored
+        .try_forward(&x)
+        .map_err(|e| format!("forward: {:?}", e))?;
+    println!("predictions: {:?}", output.values());
+    Ok(())
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() != 2 {
+        eprintln!("usage: linear-example NEW_CHECKPOINT_PATH");
+        std::process::exit(2);
+    }
+    if let Err(error) = run(&args[1]) {
+        eprintln!("{}", error);
+        std::process::exit(1);
+    }
+}

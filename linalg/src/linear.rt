@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Binary64 full-batch gradient descent on the sum of squared errors.
+// A rejected intermediate cannot be used as the input to the next kernel.
+
+use super::{
+    add, all_moderate, broadcast_rows, checked_matrix, full, matmul_lanes, sgd, sub,
+    trainable, transpose,
+};
+
+/// Apply X W + b, broadcasting one bias row. None reports a product or
+/// a prediction outside the input domain of our pointwise operations.
+#[total]
+pub fn forward(
+    x: &[f64], w: &[f64], b: &[f64], m: usize, k: usize, n: usize,
+) -> Option<Vec<f64>>
+    requires shape { length x.now ≡ m * k × length w.now ≡ k * n × length b.now ≡ n }
+    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires finite { specs.all_moderate x.now × specs.all_moderate w.now × specs.all_moderate b.now }
+    ensures accepts {
+        specs.forward_ok m k n x.now w.now b.now →
+            result ≡ Some (specs.linear m k n x.now w.now b.now)
+    }
+    ensures valid {
+        (p : List specs.Float) → result ≡ Some p →
+            specs.forward_ok m k n x.now w.now b.now × length p ≡ m * n × specs.all_moderate p
+    }
+{
+    let product = matmul_lanes(x, w, m, k, n);
+    if !all_moderate(&product) { return None; }
+    let bias = broadcast_rows(b, m);
+    let prediction = add(&product, &bias);
+    if !all_moderate(&prediction) { return None; }
+    Some(prediction)
+}
+
+/// Double the accumulated gradients after the reduction. Scaling the
+/// residuals first could change rounding or overflow behavior.
+#[total]
+pub fn step(
+    x: &[f64], w: &[f64], b: &[f64], y: &[f64],
+    m: usize, k: usize, n: usize, lr: f64,
+) -> Option<(Vec<f64>, Vec<f64>)>
+    requires shape {
+        length x.now ≡ m * k × length w.now ≡ k * n × length b.now ≡ n × length y.now ≡ m * n
+    }
+    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires finite {
+        specs.all_moderate x.now × specs.all_moderate w.now × specs.all_moderate b.now
+            × specs.all_moderate y.now × specs.moderate lr
+    }
+    ensures accepts {
+        specs.step_ok m k n x.now w.now b.now y.now lr →
+            result ≡ Some (specs.update m k n x.now w.now b.now y.now lr)
+    }
+    ensures valid {
+        (u v : List specs.Float) → result ≡ Some (u, v) →
+            specs.step_ok m k n x.now w.now b.now y.now lr × specs.parameters k n u v
+    }
+{
+    let xt = transpose(x, m, k);
+    let ones = full(m, 1.0);
+    prepared_step(x, w, b, y, &xt, &ones, m, k, n, lr)
+}
+
+#[total]
+fn prepared_step(
+    x: &[f64], w: &[f64], b: &[f64], y: &[f64],
+    xt: &[f64], ones: &[f64], m: usize, k: usize, n: usize, lr: f64,
+) -> Option<(Vec<f64>, Vec<f64>)>
+    requires prepared { specs.prepared m k x.now xt.now ones.now }
+    requires shape {
+        length x.now ≡ m * k × length w.now ≡ k * n × length b.now ≡ n × length y.now ≡ m * n
+    }
+    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires finite {
+        specs.all_moderate x.now × specs.all_moderate w.now × specs.all_moderate b.now
+            × specs.all_moderate y.now × specs.moderate lr
+    }
+    ensures accepts {
+        specs.step_ok m k n x.now w.now b.now y.now lr →
+            result ≡ Some (specs.update m k n x.now w.now b.now y.now lr)
+    }
+    ensures valid {
+        (u v : List specs.Float) → result ≡ Some (u, v) →
+            specs.step_ok m k n x.now w.now b.now y.now lr × specs.parameters k n u v
+    }
+{
+    let Some(prediction) = forward(x, w, b, m, k, n) else { return None; };
+    let residual = sub(&prediction, y);
+    if !all_moderate(&residual) { return None; }
+
+    let weight_sum = matmul_lanes(xt, &residual, k, m, n);
+    if !all_moderate(&weight_sum) { return None; }
+    let bias_sum = matmul_lanes(ones, &residual, 1, m, n);
+    if !all_moderate(&bias_sum) { return None; }
+
+    let dw = add(&weight_sum, &weight_sum);
+    let db = add(&bias_sum, &bias_sum);
+    if !all_moderate(&dw) || !all_moderate(&db) { return None; }
+    let next_w = sgd(w, &dw, lr);
+    let next_b = sgd(b, &db, lr);
+    if !trainable(&next_w) || !trainable(&next_b) { return None; }
+    Some((next_w, next_b))
+}
+
+/// Repeat full-batch updates from owned starting parameters. A zero-step
+/// run returns the original buffers. An invalid update stops the run.
+#[total]
+pub fn fit(
+    x: &[f64], w: Vec<f64>, b: Vec<f64>, y: &[f64],
+    m: usize, k: usize, n: usize, lr: f64, steps: usize,
+) -> Option<(Vec<f64>, Vec<f64>)>
+    requires shape { length x.now ≡ m * k × length y.now ≡ m * n }
+    requires bounds { m ≤ 64 × k ≤ 64 × n ≤ 64 }
+    requires initial { specs.parameters k n w b }
+    requires finite { specs.all_moderate x.now × specs.all_moderate y.now × specs.moderate lr }
+    ensures accepts {
+        specs.accepts m k n x.now w b y.now lr steps →
+            result ≡ Some (specs.iterate m k n x.now w b y.now lr steps)
+    }
+    ensures valid {
+        (u v : List specs.Float) → result ≡ Some (u, v) →
+            specs.accepts m k n x.now w b y.now lr steps × specs.parameters k n u v
+    }
+{
+    if steps == 0 { return Some((w, b)); }
+    let xt = transpose(x, m, k);
+    let ones = full(m, 1.0);
+    let mut weights = w;
+    let mut bias = b;
+    let mut i = 0;
+    while i < steps {
+        let Some((next_w, next_b)) = prepared_step(
+            x, &weights, &bias, y, &xt, &ones, m, k, n, lr,
+        ) else {
+            return None;
+        };
+        weights = next_w;
+        bias = next_b;
+        i += 1;
+    }
+    Some((weights, bias))
+}
+
+// Check all size limits before multiplying dimensions. Empty batches and
+// bias-only models are valid. A layer must have at least one output.
+#[total]
+fn layer_shape(m: usize, k: usize, n: usize, xl: usize, wl: usize, bl: usize) -> bool
+    ensures { result ≡ true ↔ specs.layer_shape m k n xl wl bl }
+{
+    if m > 64 || k > 64 || n == 0 || n > 64 { return false; }
+    xl == m * k && wl == k * n && bl == n
+}
+
+/// Validate a complete forward call, including both parameter buffers.
+#[total]
+pub fn checked_forward(
+    x: &[f64], w: &[f64], b: &[f64], m: usize, k: usize, n: usize,
+) -> Option<Vec<f64>>
+    ensures accepts {
+        specs.predict_inputs m k n x.now w.now b.now × specs.forward_ok m k n x.now w.now b.now
+            → result ≡ Some (specs.linear m k n x.now w.now b.now)
+    }
+    ensures valid {
+        (p : List specs.Float) → result ≡ Some p →
+            specs.predict_inputs m k n x.now w.now b.now × specs.forward_ok m k n x.now w.now b.now
+                × length p ≡ m * n × specs.all_moderate p
+    }
+{
+    if !layer_shape(m, k, n, x.len(), w.len(), b.len()) { return None; }
+    if !all_moderate(x) || !trainable(w) || !trainable(b) { return None; }
+    forward(x, w, b, m, k, n)
+}
+
+/// Full-batch training with no caller preconditions. The input buffers
+/// remain unchanged on success and on failure.
+#[total]
+pub fn checked_fit(
+    x: &[f64], w: &[f64], b: &[f64], y: &[f64],
+    m: usize, k: usize, n: usize, lr: f64, steps: usize,
+) -> Option<(Vec<f64>, Vec<f64>)>
+    ensures accepts {
+        specs.fit_inputs m k n x.now w.now b.now y.now lr
+            × specs.accepts m k n x.now w.now b.now y.now lr steps →
+            result ≡ Some (specs.iterate m k n x.now w.now b.now y.now lr steps)
+    }
+    ensures valid {
+        (u v : List specs.Float) → result ≡ Some (u, v) →
+            specs.fit_inputs m k n x.now w.now b.now y.now lr
+            × specs.accepts m k n x.now w.now b.now y.now lr steps × specs.parameters k n u v
+    }
+{
+    if !layer_shape(m, k, n, x.len(), w.len(), b.len()) || y.len() != m * n {
+        return None;
+    }
+    if !trainable(x) || !trainable(w) || !trainable(b) || !trainable(y) {
+        return None;
+    }
+    if !(lr >= 0.0) || !trainable(&[lr]) { return None; }
+    if steps == 1 { return step(x, w, b, y, m, k, n, lr); }
+    let Some(weights) = checked_matrix(w, k, n) else { return None; };
+    let Some(bias) = checked_matrix(b, 1, n) else { return None; };
+    fit(x, weights, bias, y, m, k, n, lr, steps)
+}

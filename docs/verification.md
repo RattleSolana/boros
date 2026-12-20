@@ -1,0 +1,51 @@
+# Verification in Boros
+
+Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and AnTT. Its experimental build uses Rattle with `--unproved`. Results for one executable do not transfer to another build.
+
+## What the proofs cover
+
+| Target | Contract checked by the proof-enabled build |
+| --- | --- |
+| [`//boros`](../boros/src/lib.rt) | Tensor shapes and bounds, owned reshape, typed arithmetic, Linear training and in-memory serialization with no raw dimensions at the call site |
+| [`//linalg`](../linalg/src/lib.rt) | Shape and numerical predicates, checked buffer copies, scalar dot, scalar and grouped SIMD row-major matmul, layouts, pointwise arithmetic, reductions, SGD, Linear forward and repeated training |
+| [`//checkpoint`](../checkpoint/src/lib.rt) | Exact BOROSLN1 encoding, acceptance and rejection by the decoder, and binary64 round trip including signed zero |
+| [`//examples/workflow`](../examples/workflow/src/main.rt) | Whole x86 program using the public types, a four-output SIMD fit, rejected inputs, and the loss and parameters after saving and resuming. Exit code 0 |
+| [`//examples/products`](../examples/products/src/main.rt) | Whole x86 program with checked and preconditioned calls, invalid inputs and specific matrix and update results. Exit code 0 |
+| [`//examples/regression`](../examples/regression/src/main.rt) | Whole x86 program covering zero and repeated steps, bias-only regression, numerical rejection, an in-memory checkpoint and continued training. Exit code 0 |
+
+The specifications live in [boros/specs](../boros/specs/Lib.antt), [linalg/specs](../linalg/specs/Lib.antt) and [checkpoint/specs](../checkpoint/specs/Lib.antt). The [arithmetic proof](../linalg/proofs/Accumulation.antt) bounds the magnitude of the first *i* accumulated terms by *i* times the per-term limit. Those bounds are representable, so rounding preserves each inequality. A product is rounded before adding it to the accumulator. Fusing the operations or changing the reduction order could give different answers.
+
+[The SIMD proof](../linalg/proofs/Lanes.antt) treats adjacent columns as independent dot products. For each group of 16, 8 or 4 output entries, it proves the same ordered result and bound as the scalar loop. The remainder uses scalar columns. Linear training uses this path for predictions and for both gradient products.
+
+| Quantity | Maximum absolute magnitude |
+| --- | --- |
+| General tensor operand | 2^500 |
+| Product of two operands | 2^1000 |
+| Dot product or matrix entry, up to 64 terms | 2^1006 |
+| Sum, up to 4,096 operands | 2^512 |
+| Elementwise add or subtract | 2^501 |
+| ReLU | 2^500 |
+| Raw pointwise SGD, including the learning rate as a bounded operand | 2^1001 |
+| Accepted checked Linear parameters and checkpoint values | 2^200 |
+
+The [training specification](../linalg/src/linear.rt) follows the binary64 recurrence for full-batch SGD on summed squared error. A run succeeds exactly when its inputs and every required transition are admissible. This contract permits rejection for a large intermediate even if cancellation would later bring the result back into range. It establishes neither convergence nor the accuracy of a real-number approximation.
+
+The [checkpoint proof](../checkpoint/proofs/Roundtrip.antt) relates the exact byte stream to its decoded dimensions and values. It ends at memory. Ordinary-file I/O, persistence across crashes and the behavior of external writers are separate concerns.
+
+## What remains experimental
+
+The `nn` API, other `kernel` algorithms including `dot_wide`, differentiation, Adam, MLP, normalization, callbacks, disk I/O, benchmark and experimental example binaries run with proofs disabled. Their tests exercise real compiled code. A call into a library that also passes a proof-enabled build does not grant the unproved program the same theorem. Avoid untrusted input and special files. Use the recoverable interfaces in [the API guide](api.md) for supported inputs.
+
+## Reproducing the checks
+
+A clean run with the pinned tools on 20 December 2026 verified the three programs, reproduced their executable hashes after nine negative checks and passed the experimental test suites. A fresh run writes the exact executable digests and the expected proof failures to `verified/proofs.json` under the chosen output directory.
+
+Run [`scripts/check.sh`](../scripts/check.sh) on x86-64 Linux as shown in the [quick start](../README.md#run-the-proof). [`check/proof.py`](../check/proof.py) copies the proof sources to a new workspace and uses a fresh Bazel output base with one job, the locked module graph and no user rc files. It checks that each program has the same SHA-256 digest as its verdict, rejects a separate verdict axiom list and runs it. It also requires specific theorem failures for a wrong dot index, a missing SIMD product, a false accumulation limit, a wrong checkpoint version, unequal vector lengths, a wrong matrix entry, a wrong fitted weight, a reversed shape guard and an incorrect loss after resuming. It restores each source and repeats the positive build, checking the hashes again.
+
+The independent tests cover products in baseline and optimized builds, finite differences, recoverable and legacy errors, repeated updates, signed zeros, malformed files and continuation after reload. PyTorch checks are available for [Linear](../check/fit.py), [autodiff](../check/autodiff.py) and [other models](../check/models.py). Benchmark setup and limitations are tracked [separately](../benchmark/README.md).
+
+## Trust boundary
+
+The recorded [Rattle revision](../RATTLE_REVISION) is `3237c1496bb7566637d2bacf51c67d8c984d4e56`. The [compiler fingerprint](../RATTLE_COMPILER.sha256) is the SHA-256 of the x86 compiler used here. Bootstrap stages 4 and 5 produced identical bytes. The compiler binary itself has no theorem. A digest pins the binary and does not independently establish its origin.
+
+Read [Rattle's threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md) at the pinned revision. Trust includes the source-to-MIR boundary, the checker and its implementation, the formal models and assumptions for the runtime, x86 and Linux, and the correspondence between those models and the execution host. Library proofs depend on caller contracts. Whole-program verdicts apply to the checked executable bytes. Resource exhaustion, hostile environments and hardware behavior outside the model remain limitations. There is no independent security audit.

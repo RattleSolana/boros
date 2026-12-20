@@ -1,0 +1,1106 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// What a caller holds. The buffer is owned and row-major, and the shape
+// is stored beside it. This dialect checks the shape, then calls the
+// kernel. The kernel's contract is still the binary64 function.
+//
+// `Device::Cpu` is the only place a tensor can live. A later GPU backend
+// would be another body of the same kernel functions. Foreign code sits
+// outside the end-to-end theorem, so it is not wired in here.
+
+#![dialect(Rust)]
+
+mod adam;
+mod autodiff;
+pub use adam::Adam;
+pub use autodiff::{Gradients, Tape, Var};
+
+use kernel::{
+    add, add_bias, layer_norm, layer_norm_step, linear_step, matmul, mlp_step, mul, relu, sgd, sub,
+};
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read, Write};
+
+/// Failure while loading or saving a Linear parameter file.
+#[derive(Debug)]
+pub enum LinearFileError {
+    Io(io::Error),
+    InvalidFormat,
+}
+
+/// Invalid dimensions or values outside an operation's numerical domain.
+#[derive(Debug)]
+pub enum ModelError {
+    Shape,
+    NumericalDomain,
+    /// A variable belongs to a different graph or was created after backward.
+    WrongTape,
+    /// This value is a constant or has no path to the requested loss.
+    NoGradient,
+}
+
+impl From<io::Error> for LinearFileError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+#[derive(Copy, Clone)]
+pub enum Device {
+    Cpu,
+}
+
+#[derive(Clone)]
+pub struct Tensor {
+    data: Vec<f64>,
+    rows: usize,
+    cols: usize,
+    device: Device,
+}
+
+pub struct Linear {
+    weight: Tensor,
+    bias: Tensor,
+}
+
+fn owned(data: &[f64]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(data.len());
+    let mut i = 0;
+    while i < data.len() {
+        out.push(data[i]);
+        i += 1;
+    }
+    out
+}
+
+const MODERATE: f64 = 3.273390607896142e150; // 2^500
+const SMALL: f64 = 1.6069380442589903e60; // 2^200
+const NARROW: f64 = 1.461501637330903e48; // 2^160
+const EPS_FLOOR: f64 = 9.094947017729282e-13; // 2^-40
+
+// Absolute magnitude rejects NaN as well as both infinities for finite limits.
+fn is_bounded(values: &[f64], bound: f64) -> bool {
+    linalg::bounded(values, bound)
+}
+
+fn valid_rate(lr: f64, limit: f64) -> bool {
+    lr >= 0.0 && lr <= limit
+}
+
+fn assert_bounded(values: &[f64], bound: f64) {
+    assert!(is_bounded(values, bound));
+}
+
+fn assert_moderate(values: &[f64]) {
+    assert_bounded(values, MODERATE); // 2^500
+}
+
+fn assert_small(values: &[f64]) {
+    assert_bounded(values, SMALL); // 2^200
+}
+
+fn assert_narrow(values: &[f64]) {
+    assert_bounded(values, NARROW); // 2^160
+}
+
+impl Tensor {
+    /// Construct a CPU tensor without panicking on invalid shape or values.
+    /// Values must be finite and have magnitude at most 2^500.
+    pub fn try_cpu(data: &[f64], rows: usize, cols: usize) -> Result<Self, ModelError> {
+        match linalg::checked_matrix(data, rows, cols) {
+            Some(buffer) => Ok(Self {
+                data: buffer,
+                rows,
+                cols,
+                device: Device::Cpu,
+            }),
+            None => {
+                if rows > 64 || cols > 64 || data.len() != rows * cols {
+                    return Err(ModelError::Shape);
+                }
+                Err(ModelError::NumericalDomain)
+            }
+        }
+    }
+    /// Copies `data`. `rows * cols` has to be its length, and neither
+    /// dimension may pass 64, which is the kernel's bound.
+    pub fn cpu(data: &[f64], rows: usize, cols: usize) -> Self {
+        assert!(rows <= 64 && cols <= 64);
+        assert!(data.len() == rows * cols);
+        Self {
+            data: owned(data),
+            rows,
+            cols,
+            device: Device::Cpu,
+        }
+    }
+
+    /// Construct a constant matrix without allocating on invalid dimensions.
+    pub fn try_full(rows: usize, cols: usize, value: f64) -> Result<Self, ModelError> {
+        if rows > 64 || cols > 64 {
+            return Err(ModelError::Shape);
+        }
+        if !linalg::all_moderate(&[value]) {
+            return Err(ModelError::NumericalDomain);
+        }
+        Ok(Self {
+            data: linalg::full(rows * cols, value),
+            rows,
+            cols,
+            device: Device::Cpu,
+        })
+    }
+
+    /// Return a contiguous, independently owned transpose.
+    pub fn try_transpose(&self) -> Result<Self, ModelError> {
+        self.check_moderate()?;
+        Ok(Self {
+            data: linalg::transpose(&self.data, self.rows, self.cols),
+            rows: self.cols,
+            cols: self.rows,
+            device: Device::Cpu,
+        })
+    }
+
+    /// Repeat a single row to the requested number of rows.
+    pub fn try_broadcast_rows(&self, rows: usize) -> Result<Self, ModelError> {
+        if self.rows != 1 || rows > 64 {
+            return Err(ModelError::Shape);
+        }
+        self.check_moderate()?;
+        Ok(Self {
+            data: linalg::broadcast_rows(&self.data, rows),
+            rows,
+            cols: self.cols,
+            device: Device::Cpu,
+        })
+    }
+
+    /// Binary64 row-major left fold. Empty tensors sum to positive zero.
+    pub fn try_sum(&self) -> Result<f64, ModelError> {
+        self.check_moderate()?;
+        Ok(linalg::sum(&self.data))
+    }
+
+    pub fn try_mean(&self) -> Result<f64, ModelError> {
+        if self.data.is_empty() {
+            return Err(ModelError::Shape);
+        }
+        Ok(self.try_sum()? / self.data.len() as f64)
+    }
+
+    /// One row containing the column sums. This is the adjoint of broadcast_rows.
+    pub fn try_sum_rows(&self) -> Result<Self, ModelError> {
+        Self::try_full(1, self.rows, 1.0)?.try_matmul_wide(self)
+    }
+
+    pub fn try_squared_error(&self, target: &Self) -> Result<f64, ModelError> {
+        let residual = self.try_sub(target)?;
+        residual.try_mul(&residual)?.try_sum()
+    }
+
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+
+    pub fn cols(&self) -> usize {
+        self.cols
+    }
+
+    pub fn device(&self) -> Device {
+        self.device
+    }
+
+    pub fn values(&self) -> &[f64] {
+        &self.data
+    }
+
+    fn check_moderate(&self) -> Result<(), ModelError> {
+        if !linalg::all_moderate(&self.data) {
+            return Err(ModelError::NumericalDomain);
+        }
+        Ok(())
+    }
+
+    fn checked_result(value: Self) -> Result<Self, ModelError> {
+        value.check_moderate()?;
+        Ok(value)
+    }
+
+    pub fn try_relu(&self) -> Result<Self, ModelError> {
+        self.check_moderate()?;
+        Self::checked_result(self.relu_unchecked())
+    }
+
+    pub fn try_add(&self, other: &Self) -> Result<Self, ModelError> {
+        if self.rows != other.rows || self.cols != other.cols {
+            return Err(ModelError::Shape);
+        }
+        self.check_moderate()?;
+        other.check_moderate()?;
+        Self::checked_result(self.add_unchecked(other))
+    }
+
+    pub fn try_sub(&self, other: &Self) -> Result<Self, ModelError> {
+        if self.rows != other.rows || self.cols != other.cols {
+            return Err(ModelError::Shape);
+        }
+        self.check_moderate()?;
+        other.check_moderate()?;
+        Self::checked_result(self.sub_unchecked(other))
+    }
+
+    pub fn try_mul(&self, other: &Self) -> Result<Self, ModelError> {
+        if self.rows != other.rows || self.cols != other.cols {
+            return Err(ModelError::Shape);
+        }
+        self.check_moderate()?;
+        other.check_moderate()?;
+        Self::checked_result(self.mul_unchecked(other))
+    }
+
+    pub fn try_matmul(&self, other: &Self) -> Result<Self, ModelError> {
+        if self.cols != other.rows {
+            return Err(ModelError::Shape);
+        }
+        // The shape checks above and the private buffer invariant already
+        // establish compatible dimensions. None now means a domain error.
+        let data =
+            linalg::checked_matmul(&self.data, &other.data, self.rows, self.cols, other.cols)
+                .ok_or(ModelError::NumericalDomain)?;
+        Self::checked_result(Self {
+            data,
+            rows: self.rows,
+            cols: other.cols,
+            device: Device::Cpu,
+        })
+    }
+
+    /// Adjacent columns share loads. The implementation in linalg has a proof,
+    /// while this wrapper and the rest of nn currently build with --unproved.
+    pub fn try_matmul_wide(&self, other: &Self) -> Result<Self, ModelError> {
+        if self.cols != other.rows {
+            return Err(ModelError::Shape);
+        }
+        let data =
+            linalg::checked_matmul_lanes(&self.data, &other.data, self.rows, self.cols, other.cols)
+                .ok_or(ModelError::NumericalDomain)?;
+        Self::checked_result(Self {
+            data,
+            rows: self.rows,
+            cols: other.cols,
+            device: Device::Cpu,
+        })
+    }
+
+    /// Inner product of two row or column vectors of the same length.
+    /// The scalar result need not fit in the input domain of a new tensor.
+    pub fn try_dot(&self, other: &Self) -> Result<f64, ModelError> {
+        if (self.rows != 1 && self.cols != 1)
+            || (other.rows != 1 && other.cols != 1)
+            || self.data.len() != other.data.len()
+        {
+            return Err(ModelError::Shape);
+        }
+        linalg::checked_dot(&self.data, &other.data).ok_or(ModelError::NumericalDomain)
+    }
+
+    pub fn try_sgd(&self, grad: &Self, lr: f64) -> Result<Self, ModelError> {
+        if self.rows != grad.rows || self.cols != grad.cols {
+            return Err(ModelError::Shape);
+        }
+        self.check_moderate()?;
+        grad.check_moderate()?;
+        if !valid_rate(lr, MODERATE) {
+            return Err(ModelError::NumericalDomain);
+        }
+        Self::checked_result(self.sgd_unchecked(grad, lr))
+    }
+
+    pub fn relu(&self) -> Self {
+        assert_moderate(&self.data);
+        self.relu_unchecked()
+    }
+
+    fn relu_unchecked(&self) -> Self {
+        Self {
+            data: relu(&self.data),
+            rows: self.rows,
+            cols: self.cols,
+            device: Device::Cpu,
+        }
+    }
+
+    pub fn add(&self, other: &Tensor) -> Self {
+        assert_moderate(&self.data);
+        assert_moderate(&other.data);
+        assert!(self.rows == other.rows && self.cols == other.cols);
+        assert!(self.on_cpu() && other.on_cpu());
+        self.add_unchecked(other)
+    }
+
+    fn add_unchecked(&self, other: &Tensor) -> Self {
+        Self {
+            data: add(&self.data, &other.data),
+            rows: self.rows,
+            cols: self.cols,
+            device: Device::Cpu,
+        }
+    }
+
+    pub fn sub(&self, other: &Tensor) -> Self {
+        assert_moderate(&self.data);
+        assert_moderate(&other.data);
+        assert!(self.rows == other.rows && self.cols == other.cols);
+        assert!(self.on_cpu() && other.on_cpu());
+        self.sub_unchecked(other)
+    }
+
+    fn sub_unchecked(&self, other: &Tensor) -> Self {
+        Self {
+            data: sub(&self.data, &other.data),
+            rows: self.rows,
+            cols: self.cols,
+            device: Device::Cpu,
+        }
+    }
+
+    pub fn mul(&self, other: &Tensor) -> Self {
+        assert_moderate(&self.data);
+        assert_moderate(&other.data);
+        assert!(self.rows == other.rows && self.cols == other.cols);
+        assert!(self.on_cpu() && other.on_cpu());
+        self.mul_unchecked(other)
+    }
+
+    fn mul_unchecked(&self, other: &Tensor) -> Self {
+        Self {
+            data: mul(&self.data, &other.data),
+            rows: self.rows,
+            cols: self.cols,
+            device: Device::Cpu,
+        }
+    }
+
+    pub fn matmul(&self, other: &Tensor) -> Self {
+        assert_moderate(&self.data);
+        assert_moderate(&other.data);
+        assert!(self.cols == other.rows);
+        assert!(self.on_cpu() && other.on_cpu());
+        self.matmul_unchecked(other)
+    }
+
+    fn matmul_unchecked(&self, other: &Tensor) -> Self {
+        Self {
+            data: matmul(&self.data, &other.data, self.rows, self.cols, other.cols),
+            rows: self.rows,
+            cols: other.cols,
+            device: Device::Cpu,
+        }
+    }
+
+    /// `grad` has this tensor's shape. Each value becomes `value - lr * grad`.
+    pub fn sgd(&self, grad: &Tensor, lr: f64) -> Self {
+        assert_moderate(&self.data);
+        assert_moderate(&grad.data);
+        assert_moderate(&[lr]);
+        assert!(self.rows == grad.rows && self.cols == grad.cols);
+        assert!(self.on_cpu() && grad.on_cpu());
+        self.sgd_unchecked(grad, lr)
+    }
+
+    fn sgd_unchecked(&self, grad: &Tensor, lr: f64) -> Self {
+        Self {
+            data: sgd(&self.data, &grad.data, lr),
+            rows: self.rows,
+            cols: self.cols,
+            device: Device::Cpu,
+        }
+    }
+
+    fn on_cpu(&self) -> bool {
+        match self.device {
+            Device::Cpu => true,
+        }
+    }
+}
+
+impl Linear {
+    /// Create a layer with a nonzero output width and matching bias.
+    pub fn try_new(weight: Tensor, bias: Tensor) -> Result<Self, ModelError> {
+        if weight.cols == 0 || bias.rows != 1 || bias.cols != weight.cols {
+            return Err(ModelError::Shape);
+        }
+        if !is_bounded(&weight.data, SMALL) || !is_bounded(&bias.data, SMALL) {
+            return Err(ModelError::NumericalDomain);
+        }
+        Ok(Self { weight, bias })
+    }
+
+    /// Forward pass with recoverable shape and 2^500 input-domain errors.
+    pub fn try_forward(&self, input: &Tensor) -> Result<Tensor, ModelError> {
+        if self.weight.cols == 0 || input.cols != self.weight.rows {
+            return Err(ModelError::Shape);
+        }
+        let data = linalg::checked_forward(
+            &input.data,
+            &self.weight.data,
+            &self.bias.data,
+            input.rows,
+            input.cols,
+            self.weight.cols,
+        )
+        .ok_or(ModelError::NumericalDomain)?;
+        Ok(Tensor {
+            data,
+            rows: input.rows,
+            cols: self.weight.cols,
+            device: Device::Cpu,
+        })
+    }
+
+    /// One full-batch update with the same checks as try_fit.
+    pub fn try_step(&self, input: &Tensor, target: &Tensor, lr: f64) -> Result<Self, ModelError> {
+        self.try_fit(input, target, lr, 1)
+    }
+
+    /// Train for a fixed number of full-batch updates on summed squared
+    /// error. Inputs, targets and every parameter state stay within 2^200.
+    /// No partial update is returned if a step fails.
+    pub fn try_fit(
+        &self,
+        input: &Tensor,
+        target: &Tensor,
+        lr: f64,
+        steps: usize,
+    ) -> Result<Self, ModelError> {
+        if self.weight.cols == 0
+            || input.cols != self.weight.rows
+            || input.rows != target.rows
+            || target.cols != self.weight.cols
+        {
+            return Err(ModelError::Shape);
+        }
+        let (m, k, n) = (input.rows, input.cols, self.weight.cols);
+        let (weight, bias) = linalg::checked_fit(
+            &input.data,
+            &self.weight.data,
+            &self.bias.data,
+            &target.data,
+            m,
+            k,
+            n,
+            lr,
+            steps,
+        )
+        .ok_or(ModelError::NumericalDomain)?;
+        Ok(Self {
+            weight: Tensor {
+                data: weight,
+                rows: k,
+                cols: n,
+                device: Device::Cpu,
+            },
+            bias: Tensor {
+                data: bias,
+                rows: 1,
+                cols: n,
+                device: Device::Cpu,
+            },
+        })
+    }
+
+    /// `weight` is `(in_features, out_features)` and `bias` is `(1, out_features)`.
+    /// The forward value is `input * weight`, then `bias` added to every row.
+    pub fn new(weight: Tensor, bias: Tensor) -> Self {
+        assert!(bias.rows == 1 && bias.cols == weight.cols);
+        assert!(weight.on_cpu() && bias.on_cpu());
+        assert_small(&weight.data);
+        assert_small(&bias.data);
+        Self { weight, bias }
+    }
+
+    /// Borrow the row-major `(in_features, out_features)` weight tensor.
+    pub fn weight(&self) -> &Tensor {
+        &self.weight
+    }
+
+    /// Borrow the `(1, out_features)` bias tensor.
+    pub fn bias(&self) -> &Tensor {
+        &self.bias
+    }
+
+    /// Consume this layer and transfer both parameter buffers without a copy.
+    pub fn into_parameters(self) -> (Tensor, Tensor) {
+        (self.weight, self.bias)
+    }
+
+    /// Encode a BOROSLN1 checkpoint with little-endian binary64 parameters.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, LinearFileError> {
+        checkpoint::encode_linear(
+            &self.weight.data,
+            &self.bias.data,
+            self.weight.rows,
+            self.weight.cols,
+        )
+        .ok_or(LinearFileError::InvalidFormat)
+    }
+
+    /// Decode an exact checkpoint. Reject non-finite, out-of-domain,
+    /// truncated or trailing data before constructing a layer.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, LinearFileError> {
+        let (k, n, weight, bias) =
+            checkpoint::decode_linear(bytes).ok_or(LinearFileError::InvalidFormat)?;
+        Ok(Self {
+            weight: Tensor {
+                data: weight,
+                rows: k,
+                cols: n,
+                device: Device::Cpu,
+            },
+            bias: Tensor {
+                data: bias,
+                rows: 1,
+                cols: n,
+                device: Device::Cpu,
+            },
+        })
+    }
+
+    /// Save a new ordinary file without replacing an existing path.
+    /// A failed write may leave a partial file.
+    pub fn save_new(&self, path: &str) -> Result<(), LinearFileError> {
+        let bytes = self.to_bytes()?;
+        let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+        file.write_all(&bytes)?;
+        Ok(())
+    }
+
+    /// Only read ordinary files. Bound the read even for a malformed or
+    /// growing input. One excess byte suffices to reject an oversized file.
+    pub fn load(path: &str) -> Result<Self, LinearFileError> {
+        const MAX_FILE: usize = 10 + (64 * 64 + 64) * 8;
+        let mut file = File::open(path)?;
+        let mut bytes = vec![0u8; MAX_FILE + 1];
+        let mut len = 0;
+        while len <= MAX_FILE {
+            match file.read(&mut bytes[len..]) {
+                Ok(0) => return Self::from_bytes(&bytes[..len]),
+                Ok(count) => len += count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(LinearFileError::Io(error)),
+            }
+        }
+        Err(LinearFileError::InvalidFormat)
+    }
+
+    pub fn forward(&self, input: &Tensor) -> Tensor {
+        assert!(self.weight.cols >= 1);
+        assert!(input.cols == self.weight.rows);
+        assert!(input.on_cpu());
+        assert_moderate(&input.data);
+        assert_moderate(&self.weight.data);
+        assert_moderate(&self.bias.data);
+        self.forward_unchecked(input)
+    }
+
+    fn forward_unchecked(&self, input: &Tensor) -> Tensor {
+        let product = matmul(
+            &input.data,
+            &self.weight.data,
+            input.rows,
+            input.cols,
+            self.weight.cols,
+        );
+        Tensor {
+            data: add_bias(&product, &self.bias.data, self.weight.cols),
+            rows: input.rows,
+            cols: self.weight.cols,
+            device: Device::Cpu,
+        }
+    }
+
+    /// One gradient step on the sum of squared errors. `target` has the
+    /// forward shape. The result is a new layer; this one is unchanged.
+    pub fn step(&self, input: &Tensor, target: &Tensor, lr: f64) -> Self {
+        assert!(input.rows == target.rows && target.cols == self.weight.cols);
+        assert!(self.weight.cols >= 1);
+        assert!(input.cols == self.weight.rows);
+        assert!(input.on_cpu() && target.on_cpu());
+        assert_small(&input.data);
+        assert_small(&self.weight.data);
+        assert_small(&self.bias.data);
+        assert_small(&target.data);
+        assert_small(&[lr]);
+        self.step_unchecked(input, target, lr)
+    }
+
+    fn step_unchecked(&self, input: &Tensor, target: &Tensor, lr: f64) -> Self {
+        let (weight, bias) = linear_step(
+            &input.data,
+            &self.weight.data,
+            &self.bias.data,
+            &target.data,
+            input.rows,
+            input.cols,
+            self.weight.cols,
+            lr,
+        );
+        Self {
+            weight: Tensor {
+                data: weight,
+                rows: self.weight.rows,
+                cols: self.weight.cols,
+                device: Device::Cpu,
+            },
+            bias: Tensor {
+                data: bias,
+                rows: 1,
+                cols: self.bias.cols,
+                device: Device::Cpu,
+            },
+        }
+    }
+}
+
+pub struct Mlp {
+    first: Linear,
+    second: Linear,
+}
+
+impl Mlp {
+    pub fn try_new(first: Linear, second: Linear) -> Result<Self, ModelError> {
+        if first.weight.cols != second.weight.rows
+            || first.weight.cols == 0
+            || second.weight.cols == 0
+        {
+            return Err(ModelError::Shape);
+        }
+        for values in [
+            &first.weight.data,
+            &first.bias.data,
+            &second.weight.data,
+            &second.bias.data,
+        ] {
+            if !is_bounded(values, NARROW) {
+                return Err(ModelError::NumericalDomain);
+            }
+        }
+        Ok(Self { first, second })
+    }
+
+    pub fn try_forward(&self, input: &Tensor) -> Result<Tensor, ModelError> {
+        let hidden = self.first.try_forward(input)?.try_relu()?;
+        self.second.try_forward(&hidden)
+    }
+
+    pub fn try_step(&self, input: &Tensor, target: &Tensor, lr: f64) -> Result<Self, ModelError> {
+        if input.cols != self.first.weight.rows
+            || input.rows != target.rows
+            || target.cols != self.second.weight.cols
+        {
+            return Err(ModelError::Shape);
+        }
+        for values in [
+            &input.data,
+            &target.data,
+            &self.first.weight.data,
+            &self.first.bias.data,
+            &self.second.weight.data,
+            &self.second.bias.data,
+        ] {
+            if !is_bounded(values, NARROW) {
+                return Err(ModelError::NumericalDomain);
+            }
+        }
+        if !valid_rate(lr, NARROW) {
+            return Err(ModelError::NumericalDomain);
+        }
+        let updated = self.step_unchecked(input, target, lr);
+        for values in [
+            &updated.first.weight.data,
+            &updated.first.bias.data,
+            &updated.second.weight.data,
+            &updated.second.bias.data,
+        ] {
+            if !is_bounded(values, NARROW) {
+                return Err(ModelError::NumericalDomain);
+            }
+        }
+        Ok(updated)
+    }
+    /// `first` maps the input to the hidden width. `second` maps that
+    /// width to the output. The forward value is ReLU between them.
+    pub fn new(first: Linear, second: Linear) -> Self {
+        assert!(first.weight.cols == second.weight.rows);
+        assert!(first.weight.cols >= 1 && second.weight.cols >= 1);
+        Self { first, second }
+    }
+
+    pub fn forward(&self, input: &Tensor) -> Tensor {
+        self.second.forward(&self.first.forward(input).relu())
+    }
+
+    /// One gradient step on the sum of squared errors. ReLU blocks the
+    /// first layer where its pre-activation is not positive. The result
+    /// is a new network; this one is unchanged.
+    pub fn step(&self, input: &Tensor, target: &Tensor, lr: f64) -> Self {
+        assert!(input.rows == target.rows && target.cols == self.second.weight.cols);
+        assert!(input.cols == self.first.weight.rows);
+        assert!(input.on_cpu() && target.on_cpu());
+        assert_narrow(&input.data);
+        assert_narrow(&self.first.weight.data);
+        assert_narrow(&self.first.bias.data);
+        assert_narrow(&self.second.weight.data);
+        assert_narrow(&self.second.bias.data);
+        assert_narrow(&target.data);
+        assert_narrow(&[lr]);
+        self.step_unchecked(input, target, lr)
+    }
+
+    fn step_unchecked(&self, input: &Tensor, target: &Tensor, lr: f64) -> Self {
+        let ((w1, b1), (w2, b2)) = mlp_step(
+            &input.data,
+            &self.first.weight.data,
+            &self.first.bias.data,
+            &self.second.weight.data,
+            &self.second.bias.data,
+            &target.data,
+            input.rows,
+            input.cols,
+            self.first.weight.cols,
+            self.second.weight.cols,
+            lr,
+        );
+        Self {
+            first: Linear {
+                weight: Tensor {
+                    data: w1,
+                    rows: self.first.weight.rows,
+                    cols: self.first.weight.cols,
+                    device: Device::Cpu,
+                },
+                bias: Tensor {
+                    data: b1,
+                    rows: 1,
+                    cols: self.first.bias.cols,
+                    device: Device::Cpu,
+                },
+            },
+            second: Linear {
+                weight: Tensor {
+                    data: w2,
+                    rows: self.second.weight.rows,
+                    cols: self.second.weight.cols,
+                    device: Device::Cpu,
+                },
+                bias: Tensor {
+                    data: b2,
+                    rows: 1,
+                    cols: self.second.bias.cols,
+                    device: Device::Cpu,
+                },
+            },
+        }
+    }
+}
+
+/// Normalizes each row across its columns, then applies a per-column
+/// scale and shift. Gamma and beta have shape `(1, cols)`. One step
+/// updates those two buffers. The input bound is 2^160, and the updated
+/// scale can leave that bound, so a second step is a different contract.
+pub struct LayerNorm {
+    gamma: Tensor,
+    beta: Tensor,
+    eps: f64,
+}
+
+impl LayerNorm {
+    pub fn try_new(gamma: Tensor, beta: Tensor, eps: f64) -> Result<Self, ModelError> {
+        if gamma.rows != 1 || beta.rows != 1 || gamma.cols != beta.cols || gamma.cols == 0 {
+            return Err(ModelError::Shape);
+        }
+        if !is_bounded(&gamma.data, NARROW)
+            || !is_bounded(&beta.data, NARROW)
+            || !(eps >= EPS_FLOOR && eps <= NARROW)
+        {
+            return Err(ModelError::NumericalDomain);
+        }
+        Ok(Self { gamma, beta, eps })
+    }
+
+    pub fn try_forward(&self, input: &Tensor) -> Result<Tensor, ModelError> {
+        if input.cols != self.gamma.cols {
+            return Err(ModelError::Shape);
+        }
+        if !is_bounded(&input.data, NARROW)
+            || !is_bounded(&self.gamma.data, NARROW)
+            || !is_bounded(&self.beta.data, NARROW)
+            || !(self.eps >= EPS_FLOOR && self.eps <= NARROW)
+        {
+            return Err(ModelError::NumericalDomain);
+        }
+        Tensor::checked_result(self.forward_unchecked(input))
+    }
+
+    pub fn try_step(&self, input: &Tensor, target: &Tensor, lr: f64) -> Result<Self, ModelError> {
+        if input.rows != target.rows || input.cols != target.cols || input.cols != self.gamma.cols {
+            return Err(ModelError::Shape);
+        }
+        if !is_bounded(&input.data, NARROW)
+            || !is_bounded(&target.data, NARROW)
+            || !is_bounded(&self.gamma.data, NARROW)
+            || !is_bounded(&self.beta.data, NARROW)
+            || !valid_rate(lr, NARROW)
+            || !(self.eps >= EPS_FLOOR && self.eps <= NARROW)
+        {
+            return Err(ModelError::NumericalDomain);
+        }
+        let updated = self.step_unchecked(input, target, lr);
+        if !is_bounded(&updated.gamma.data, NARROW) || !is_bounded(&updated.beta.data, NARROW) {
+            return Err(ModelError::NumericalDomain);
+        }
+        Ok(updated)
+    }
+    pub fn new(gamma: Tensor, beta: Tensor, eps: f64) -> Self {
+        assert!(gamma.rows == 1 && beta.rows == 1);
+        assert!(gamma.cols == beta.cols && gamma.cols >= 1);
+        assert!(gamma.on_cpu() && beta.on_cpu());
+        assert!(eps >= EPS_FLOOR && eps <= NARROW);
+        Self { gamma, beta, eps }
+    }
+
+    pub fn gamma(&self) -> &[f64] {
+        self.gamma.values()
+    }
+
+    pub fn beta(&self) -> &[f64] {
+        self.beta.values()
+    }
+
+    pub fn forward(&self, input: &Tensor) -> Tensor {
+        assert!(input.cols == self.gamma.cols);
+        assert!(input.on_cpu());
+        assert_narrow(&input.data);
+        assert_narrow(&self.gamma.data);
+        assert_narrow(&self.beta.data);
+        self.forward_unchecked(input)
+    }
+
+    fn forward_unchecked(&self, input: &Tensor) -> Tensor {
+        Tensor {
+            data: layer_norm(
+                &input.data,
+                &self.gamma.data,
+                &self.beta.data,
+                self.eps,
+                input.rows,
+                input.cols,
+            ),
+            rows: input.rows,
+            cols: input.cols,
+            device: Device::Cpu,
+        }
+    }
+
+    /// One step on the sum of squared errors. The result is a new layer.
+    pub fn step(&self, input: &Tensor, target: &Tensor, lr: f64) -> Self {
+        assert!(input.rows == target.rows && input.cols == target.cols);
+        assert!(input.cols == self.gamma.cols);
+        assert!(input.on_cpu() && target.on_cpu());
+        assert_narrow(&input.data);
+        assert_narrow(&self.gamma.data);
+        assert_narrow(&self.beta.data);
+        assert_narrow(&target.data);
+        assert_narrow(&[lr]);
+        self.step_unchecked(input, target, lr)
+    }
+
+    fn step_unchecked(&self, input: &Tensor, target: &Tensor, lr: f64) -> Self {
+        let (gamma, beta) = layer_norm_step(
+            &input.data,
+            &self.gamma.data,
+            &self.beta.data,
+            &target.data,
+            self.eps,
+            lr,
+            input.rows,
+            input.cols,
+        );
+        Self {
+            gamma: Tensor {
+                data: gamma,
+                rows: 1,
+                cols: self.gamma.cols,
+                device: Device::Cpu,
+            },
+            beta: Tensor {
+                data: beta,
+                rows: 1,
+                cols: self.beta.cols,
+                device: Device::Cpu,
+            },
+            eps: self.eps,
+        }
+    }
+}
+
+/// A layer the caller wrote. `forward` and `backward` are the caller's
+/// functions. The trainer does not inspect them. It walks the list and
+/// replaces each parameter buffer with `value - lr * grad`.
+pub struct Written {
+    params: Vec<f64>,
+    forward: fn(&[f64], &[f64]) -> Vec<f64>,
+    backward: fn(&[f64], &[f64], &[f64]) -> (Vec<f64>, Vec<f64>),
+}
+
+impl Written {
+    pub fn try_new(
+        params: Vec<f64>,
+        forward: fn(&[f64], &[f64]) -> Vec<f64>,
+        backward: fn(&[f64], &[f64], &[f64]) -> (Vec<f64>, Vec<f64>),
+    ) -> Result<Self, ModelError> {
+        if params.is_empty() || params.len() > 4096 {
+            return Err(ModelError::Shape);
+        }
+        if !linalg::all_moderate(&params) {
+            return Err(ModelError::NumericalDomain);
+        }
+        Ok(Self {
+            params,
+            forward,
+            backward,
+        })
+    }
+
+    pub fn params(&self) -> &[f64] {
+        &self.params
+    }
+
+    fn evaluate(&self, input: &[f64]) -> Result<Vec<f64>, ModelError> {
+        if self.params.is_empty() || self.params.len() > 4096 {
+            return Err(ModelError::Shape);
+        }
+        if !linalg::all_moderate(&self.params) {
+            return Err(ModelError::NumericalDomain);
+        }
+        let output = (self.forward)(&self.params, input);
+        if output.len() > 4096 {
+            return Err(ModelError::Shape);
+        }
+        if !linalg::all_moderate(&output) {
+            return Err(ModelError::NumericalDomain);
+        }
+        Ok(output)
+    }
+
+    pub fn try_forward_all(layers: &[Written], input: &[f64]) -> Result<Vec<f64>, ModelError> {
+        if input.len() > 4096 {
+            return Err(ModelError::Shape);
+        }
+        if !linalg::all_moderate(input) {
+            return Err(ModelError::NumericalDomain);
+        }
+        let mut current = owned(input);
+        for layer in layers {
+            current = layer.evaluate(&current)?;
+        }
+        Ok(current)
+    }
+
+    /// Validate every callback result and stage all updates before mutation.
+    /// The callback itself is caller-provided and may panic or perform I/O.
+    pub fn try_step_list(
+        layers: &mut [Written],
+        input: &[f64],
+        target: &[f64],
+        lr: f64,
+    ) -> Result<(), ModelError> {
+        if input.len() > 4096 || target.len() > 4096 {
+            return Err(ModelError::Shape);
+        }
+        if !valid_rate(lr, MODERATE)
+            || !linalg::all_moderate(input)
+            || !linalg::all_moderate(target)
+        {
+            return Err(ModelError::NumericalDomain);
+        }
+        let mut saved: Vec<Vec<f64>> = Vec::new();
+        let mut current = owned(input);
+        let mut i = 0;
+        while i < layers.len() {
+            let output = layers[i].evaluate(&current)?;
+            saved.push(current);
+            current = output;
+            i += 1;
+        }
+        if current.len() != target.len() {
+            return Err(ModelError::Shape);
+        }
+        let mut upstream: Vec<f64> = Vec::new();
+        let mut j = 0;
+        while j < current.len() {
+            upstream.push((current[j] - target[j]) * 2.0);
+            j += 1;
+        }
+        if !is_bounded(&upstream, MODERATE) {
+            return Err(ModelError::NumericalDomain);
+        }
+        let mut updates: Vec<Vec<f64>> = Vec::new();
+        let mut k = layers.len();
+        while k > 0 {
+            k -= 1;
+            let backward = layers[k].backward;
+            let (grad, next) = backward(&layers[k].params, &saved[k], &upstream);
+            if grad.len() != layers[k].params.len() || next.len() != saved[k].len() {
+                return Err(ModelError::Shape);
+            }
+            if !is_bounded(&grad, MODERATE) || !is_bounded(&next, MODERATE) {
+                return Err(ModelError::NumericalDomain);
+            }
+            let updated = sgd(&layers[k].params, &grad, lr);
+            if !is_bounded(&updated, MODERATE) {
+                return Err(ModelError::NumericalDomain);
+            }
+            updates.push(updated);
+            upstream = next;
+        }
+        let mut index = 0;
+        while index < layers.len() {
+            layers[index].params = updates.pop().unwrap();
+            index += 1;
+        }
+        Ok(())
+    }
+    pub fn new(
+        params: Vec<f64>,
+        forward: fn(&[f64], &[f64]) -> Vec<f64>,
+        backward: fn(&[f64], &[f64], &[f64]) -> (Vec<f64>, Vec<f64>),
+    ) -> Self {
+        assert!(!params.is_empty());
+        Self {
+            params,
+            forward,
+            backward,
+        }
+    }
+
+    pub fn forward_all(layers: &[Written], input: &[f64]) -> Vec<f64> {
+        let mut current = owned(input);
+        let mut i = 0;
+        while i < layers.len() {
+            let forward = layers[i].forward;
+            current = forward(&layers[i].params, &current);
+            i += 1;
+        }
+        current
+    }
+
+    /// One step. `layers` is walked forward, then backward, and each
+    /// parameter list is updated with `value - lr * grad`. Callback
+    /// outputs must match their corresponding input and parameter shapes.
+    pub fn step_list(layers: &mut [Written], input: &[f64], target: &[f64], lr: f64) {
+        let result = Self::try_step_list(layers, input, target, lr);
+        assert!(result.is_ok());
+    }
+}

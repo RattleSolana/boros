@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Regression on y = 2x + 1 at x = 1 and x = -1. With lr = 1/8,
+// every full-batch step halves the error in each parameter.
+
+#![targets("x86_64-linux")]
+
+#[total]
+fn checked_cases() -> u8
+    ensures { result ≡ 0 }
+{
+    // Empty feature dimension, one learned bias, two observations.
+    let Some((w, b)) = linalg::checked_fit(
+        &[], &[], &[0.0], &[1.0, 3.0], 2, 0, 1, 0.25, 1,
+    ) else { return 10; };
+    let Some(p) = linalg::checked_forward(&[], &w, &b, 2, 0, 1) else { return 11; };
+    if p[0] != 2.0 || p[1] != 2.0 { return 12; }
+    if linalg::checked_forward(&[], &[], &[], 0, 0, 0).is_some() { return 13; }
+    if linalg::checked_forward(&[], &[], &[0.0], 65, 0, 1).is_some() { return 14; }
+    if linalg::checked_fit(&[], &[], &[0.0], &[], 0, 0, 1, -1.0, 0).is_some() { return 15; }
+    if linalg::checked_fit(&[], &[], &[0.0], &[], 1, 0, 1, 0.0, 0).is_some() { return 16; }
+
+    // Step one reaches the inclusive 2^200 limit. Step two would cross it.
+    let y = [8.034690221294951e59];
+    let Some((_, b)) = linalg::checked_fit(
+        &[1.0], &[0.0], &[0.0], &y, 1, 1, 1, 1.0, 1,
+    ) else { return 17; };
+    if b[0] != 1.6069380442589903e60 { return 18; }
+    if linalg::checked_fit(&[1.0], &[0.0], &[0.0], &y, 1, 1, 1, 1.0, 2).is_some() {
+        return 19;
+    }
+    0
+}
+
+#[total]
+fn resume() -> u8
+    ensures { result ≡ 0 }
+{
+    let x = [1.0, -1.0];
+    let y = [3.0, -1.0];
+    let Some((w, b)) = linalg::checked_fit(
+        &x, &[0.0], &[0.0], &y, 2, 1, 1, 0.125, 4,
+    ) else { return 27; };
+    // Encode exactly 10 header bytes and two parameter words. The fifth
+    // step starts from the parameters parsed from this checkpoint.
+    let Some(bytes) = checkpoint::encode_linear(&w, &b, 1, 1) else { return 20; };
+    if bytes.len() != 26 { return 21; }
+    let Some((k, n, w, b)) = checkpoint::decode_linear(&bytes) else { return 22; };
+    if k != 1 || n != 1 { return 23; }
+    let Some((w, b)) = linalg::checked_fit(&x, &w, &b, &y, 2, k, n, 0.125, 1) else { return 24; };
+    if w[0] != 1.9375 || b[0] != 0.96875 { return 25; }
+    if checkpoint::decode_linear(b"BOROSLN1").is_some() { return 26; }
+    0
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let x = [1.0, -1.0];
+    let y = [3.0, -1.0];
+    let w = linalg::full(1, 0.0);
+    let b = linalg::full(1, 0.0);
+    let Some((w, b)) = linalg::fit(&x, w, b, &y, 2, 1, 1, 0.125, 0) else { return 1; };
+    if w[0] != 0.0 || b[0] != 0.0 { return 2; }
+    let Some((w, b)) = linalg::fit(&x, w, b, &y, 2, 1, 1, 0.125, 4) else { return 3; };
+    if w[0] != 1.875 || b[0] != 0.9375 { return 4; }
+    let Some(p) = linalg::forward(&x, &w, &b, 2, 1, 1) else { return 5; };
+    if p[0] != 2.8125 || p[1] != -0.9375 { return 6; }
+    let residual = linalg::sub(&p, &y);
+    if linalg::dot(&residual, &residual) != 0.0390625 { return 7; }
+
+    // The input and prediction fit. The weight gradient does not.
+    let huge = [3.273390607896142e150];
+    let w = linalg::full(1, 1.0);
+    let b = linalg::full(1, 0.0);
+    if linalg::fit(&huge, w, b, &[0.0], 1, 1, 1, 0.125, 1).is_some() { return 8; }
+
+    // The arithmetic fits the general tensor domain but this update is
+    // outside the tighter training and checkpoint limit of 2^200.
+    let limit = 1.6069380442589903e60;
+    let w = linalg::full(1, limit);
+    let b = linalg::full(1, 0.0);
+    if linalg::fit(&[1.0], w, b, &[-limit], 1, 1, 1, 1.0, 1).is_some() { return 9; }
+    if checked_cases() != 0 { return 28; }
+    resume()
+}
