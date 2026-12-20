@@ -1,6 +1,6 @@
 # Sharing a verified shuffle with PyTorch
 
-On Optdigits, the Boros SDK trained and saved a model in **551.692 ms** at the median. PyTorch autograd took **712.063 ms** with the same Rattle shuffle, giving Boros **1.29× the throughput**. PyTorch with explicit gradients was fastest at **357.212 ms**. All eight paths agreed on every test prediction, with **1,732 of 1,797 correct** (96.38%).
+On Optdigits, the Boros SDK trained and saved a model in **551.252 ms** at the median. PyTorch autograd took **709.450 ms** with the same Rattle shuffle, giving Boros **1.29× the throughput**. PyTorch with explicit gradients was fastest at **356.912 ms**. All eight paths agreed on every test prediction, with **1,732 of 1,797 correct** (96.38%).
 
 [Raw rounds](results.json) · [Audit](audit.py) · [Runner](measure.py) · [Shuffle specification](../../examples/permutation/epoch_order/specs/Lib.antt) · [Indexed training](../indexed/README.md)
 
@@ -16,18 +16,20 @@ These are median milliseconds and inclusive quartiles across 24 rounds on one In
 
 | Training path | Row order | Median | Middle 50% |
 | --- | --- | ---: | ---: |
-| Boros SDK, indexed | PRM1 | 551.692 | 550.882–552.951 |
-| PyTorch autograd | PRM1 | 712.063 | 707.478–736.039 |
-| PyTorch explicit gradients | PRM1 | 357.212 | 356.036–358.940 |
-| Boros direct IDX1 | Python | 605.453 | 604.868–606.639 |
-| PyTorch autograd | Python | 830.645 | 826.363–854.015 |
-| PyTorch explicit gradients | Python | 476.488 | 475.344–483.045 |
-| Boros expanded FIT1 | Python | 865.463 | 863.839–866.589 |
-| Boros experimental tape, `--unproved` | Native | 541.138 | 540.852–541.708 |
+| Boros SDK, indexed | PRM1 | 551.252 | 550.593–551.841 |
+| PyTorch autograd | PRM1 | 709.450 | 706.524–734.505 |
+| PyTorch explicit gradients | PRM1 | 356.912 | 355.107–358.590 |
+| Boros direct IDX1 | Python | 605.089 | 604.655–606.118 |
+| PyTorch autograd | Python | 831.328 | 828.098–842.720 |
+| PyTorch explicit gradients | Python | 475.937 | 473.945–477.640 |
+| Boros expanded FIT1 | Python | 865.999 | 864.400–867.896 |
+| Boros experimental tape, `--unproved` | Native | 541.296 | 541.029–541.590 |
 
-PRM1 reduced PyTorch autograd's median time by **14.28%** and explicit gradients by **25.03%**. Boros SDK took **8.88%** less time than direct IDX1. That comparison also changes the Python encoder and how it passes the packet to the trainer. The SDK and direct IDX1 sent identical bytes to the same executable.
+PRM1 reduced PyTorch autograd's median time by **14.66%** and explicit gradients by **25.01%**. Boros SDK took **8.90%** less time than direct IDX1. That comparison also changes the Python encoder and how it passes the packet to the trainer. The SDK and direct IDX1 sent identical bytes to the same executable.
 
-Against autograd with PRM1, the SDK finished first in all 24 paired rounds and reached the 1.5× throughput target in none. Against autograd with Python shuffling, the ratio of medians was 1.506× and 15 of 24 rounds reached 1.5×. The explicit-gradient PyTorch implementations and the experimental Boros tape beat the SDK in every round.
+With PRM1 on both sides, the SDK finished ahead of PyTorch autograd in 24 of 24 paired rounds and fell short of the 1.5× target in every round. Against autograd with Python shuffling, the ratio of medians was 1.508× and 18 of 24 rounds reached 1.5×. With the same PRM1 shuffle, PyTorch explicit gradients beat the SDK in 24 of 24 rounds.
+
+These timings use the SDK with [signed submission support](../../docs/submissions.md). This benchmark times ordinary training and saving. Signing and independent replay are separate operations. The [previous measurement](https://github.com/RattleSolana/boros/blob/c03de3bdc2d60439fe275699e0de65b2e5ecdcb6/benchmark/permutation/README.md) used the earlier SDK. All eight checkpoint digests and the complete evaluation record are unchanged.
 
 ## What the checks establish
 

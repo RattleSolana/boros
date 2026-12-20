@@ -111,55 +111,55 @@
         "sdk",
         "indexed"
       ],
-      "python_import_and_setup_ns": 692840394,
+      "python_import_and_setup_ns": 675765018,
       "times_ns": {
         "fit": {
-          "prepare": 223987294,
-          "executable": 650435363,
-          "write": 122549,
-          "total": 874545206
+          "prepare": 221750124,
+          "executable": 644061094,
+          "write": 113055,
+          "total": 865924273
         },
         "tape": {
-          "total": 542743831
+          "total": 542267466
         },
         "prm_autograd": {
-          "prepare": 38379993,
-          "permutation": 4284268,
-          "updates": 676973212,
-          "write": 143608,
-          "total": 719781081
+          "prepare": 36497213,
+          "permutation": 4238948,
+          "updates": 670129226,
+          "write": 153005,
+          "total": 711018392
         },
         "manual": {
-          "prepare": 162952478,
-          "updates": 324366385,
-          "write": 136215,
-          "total": 487455078
+          "prepare": 155396505,
+          "updates": 317769663,
+          "write": 144050,
+          "total": 473310218
         },
         "prm_manual": {
-          "prepare": 34411198,
-          "permutation": 4193898,
-          "updates": 319599820,
-          "write": 137857,
-          "total": 358342773
+          "prepare": 34896402,
+          "permutation": 4395929,
+          "updates": 318247721,
+          "write": 117610,
+          "total": 357657662
         },
         "autograd": {
-          "prepare": 160379855,
-          "updates": 666252057,
-          "write": 121769,
-          "total": 826753681
+          "prepare": 156547168,
+          "updates": 664492602,
+          "write": 115910,
+          "total": 821155680
         },
         "sdk": {
-          "prepare": 51166485,
-          "permutation": 4752265,
-          "executable": 494322223,
-          "write": 85376,
-          "total": 550326349
+          "prepare": 50730007,
+          "permutation": 4653712,
+          "executable": 495173408,
+          "write": 100073,
+          "total": 550657200
         },
         "indexed": {
-          "prepare": 113756202,
-          "executable": 512936160,
-          "write": 100878,
-          "total": 626793240
+          "prepare": 112373764,
+          "executable": 493017362,
+          "write": 84492,
+          "total": 605475618
         }
       },
       "checkpoint_sha256": {
@@ -194,55 +194,55 @@
         "prm_manual",
         "sdk"
       ],
-      "python_import_and_setup_ns": 671914030,
+      "python_import_and_setup_ns": 674641915,
       "times_ns": {
         "tape": {
-          "total": 541505653
+          "total": 541589878
         },
         "manual": {
-          "prepare": 166370461,
-          "updates": 318993294,
-          "write": 151902,
-          "total": 485515657
+          "prepare": 158232684,
+          "updates": 320032211,
+          "write": 158297,
+          "total": 478423192
         },
         "fit": {
-          "prepare": 221113081,
-          "executable": 644661982,
-          "write": 134628,
-          "total": 865909691
+          "prepare": 222657637,
+          "executable": 643802591,
+          "write": 122116,
+          "total": 866582344
         },
         "autograd": {
-          "prepare": 160708613,
-          "updates": 675474002,
-          "write": 139547,
-          "total": 836322162
+          "prepare": 186549145,
+          "updates": 675726459,
+          "write": 124432,
+          "total": 862400036
         },
         "prm_autograd": {
-          "prepare": 65278503,
-          "permutation": 4204966,
-          "updates": 673849270,
-          "write": 133811,
-          "total": 743466550
+          "prepare": 61393486,
+          "permutation": 4191850,
+          "updates": 667612051,
+          "write": 133813,
+          "total": 733331200
         },
         "indexed": {
-          "prepare": 112100454,
-          "executable": 494795340,
-          "write": 99448,
-          "total": 606995242
+          "prepare": 111931676,
+          "executable": 492688572,
+          "write": 85520,
+          "total": 604705768
         },
         "prm_manual": {
-          "prepare": 35002766,
-          "permutation": 4234308,
-          "updates": 319107161,
-          "write": 130436,
-          "total": 358474671
+          "prepare": 32789145,
+          "permutation": 4210909,
+          "updates": 316679742,
+          "write": 130025,
+          "total": 353809821
         },
         "sdk": {
-          "prepare": 51645508,
-          "permutation": 4351316,
-          "executable": 495626711,
-          "write": 108110,
-          "total": 551731645
+          "prepare": 51752565,
+          "permutation": 4232442,
+          "executable": 495002580,
+          "write": 91117,
+          "total": 551078704
         }
       },
       "checkpoint_sha256": {
@@ -277,55 +277,55 @@
         "prm_autograd",
         "prm_manual"
       ],
-      "python_import_and_setup_ns": 676689700,
+      "python_import_and_setup_ns": 673610844,
       "times_ns": {
         "manual": {
-          "prepare": 159221636,
-          "updates": 318704849,
-          "write": 153266,
-          "total": 478079751
+          "prepare": 157745471,
+          "updates": 318870400,
+          "write": 158039,
+          "total": 476773910
         },
         "autograd": {
-          "prepare": 183821264,
-          "updates": 671581462,
-          "write": 121707,
-          "total": 855524433
+          "prepare": 182889677,
+          "updates": 675090918,
+          "write": 122968,
+          "total": 858103563
         },
         "tape": {
-          "total": 541696268
+          "total": 541030360
         },
         "indexed": {
-          "prepare": 112153120,
-          "executable": 513003222,
-          "write": 92170,
-          "total": 625248512
+          "prepare": 112089562,
+          "executable": 492656604,
+          "write": 95873,
+          "total": 604842039
         },
         "fit": {
-          "prepare": 220512922,
-          "executable": 643166077,
-          "write": 106017,
-          "total": 863785016
+          "prepare": 221444052,
+          "executable": 642904862,
+          "write": 121914,
+          "total": 864470828
         },
         "sdk": {
-          "prepare": 52501025,
-          "permutation": 4680871,
-          "executable": 494681120,
-          "write": 88944,
-          "total": 551951960
+          "prepare": 52190053,
+          "permutation": 4550198,
+          "executable": 494312870,
+          "write": 100727,
+          "total": 551153848
         },
         "prm_autograd": {
-          "prepare": 35381208,
-          "permutation": 4092282,
-          "updates": 665304167,
-          "write": 180331,
-          "total": 704957988
+          "prepare": 35963469,
+          "permutation": 4389627,
+          "updates": 668517502,
+          "write": 136616,
+          "total": 709007214
         },
         "prm_manual": {
-          "prepare": 34731980,
-          "permutation": 4183486,
-          "updates": 317606891,
-          "write": 127286,
-          "total": 356649643
+          "prepare": 36049454,
+          "permutation": 4113947,
+          "updates": 318287345,
+          "write": 137774,
+          "total": 358588520
         }
       },
       "checkpoint_sha256": {
@@ -360,55 +360,55 @@
         "fit",
         "prm_autograd"
       ],
-      "python_import_and_setup_ns": 670487701,
+      "python_import_and_setup_ns": 672054105,
       "times_ns": {
         "autograd": {
-          "prepare": 185706090,
-          "updates": 668384348,
-          "write": 140681,
-          "total": 854231119
+          "prepare": 163821847,
+          "updates": 675306662,
+          "write": 139762,
+          "total": 839268271
         },
         "indexed": {
-          "prepare": 111253826,
-          "executable": 493669991,
-          "write": 100066,
-          "total": 605023883
+          "prepare": 113039085,
+          "executable": 492860431,
+          "write": 111639,
+          "total": 606011155
         },
         "manual": {
-          "prepare": 182828593,
-          "updates": 319815723,
-          "write": 123517,
-          "total": 502767833
+          "prepare": 155475838,
+          "updates": 318357257,
+          "write": 113888,
+          "total": 473946983
         },
         "sdk": {
-          "prepare": 51706446,
-          "permutation": 4362154,
-          "executable": 494796930,
-          "write": 96541,
-          "total": 550962071
+          "prepare": 50751024,
+          "permutation": 4747836,
+          "executable": 494801313,
+          "write": 100375,
+          "total": 550400548
         },
         "tape": {
-          "total": 541120137
+          "total": 541039152
         },
         "prm_manual": {
-          "prepare": 35222034,
-          "permutation": 4099308,
-          "updates": 320475222,
-          "write": 131761,
-          "total": 359928325
+          "prepare": 33914104,
+          "permutation": 4197479,
+          "updates": 317827598,
+          "write": 132791,
+          "total": 356071972
         },
         "fit": {
-          "prepare": 223529797,
-          "executable": 642610453,
-          "write": 97783,
-          "total": 866238033
+          "prepare": 224013453,
+          "executable": 643123119,
+          "write": 120916,
+          "total": 867257488
         },
         "prm_autograd": {
-          "prepare": 36181427,
-          "permutation": 4282814,
-          "updates": 663415789,
-          "write": 125074,
-          "total": 704005104
+          "prepare": 35455268,
+          "permutation": 4289894,
+          "updates": 666801472,
+          "write": 119580,
+          "total": 706666214
         }
       },
       "checkpoint_sha256": {
@@ -443,55 +443,55 @@
         "tape",
         "fit"
       ],
-      "python_import_and_setup_ns": 671485446,
+      "python_import_and_setup_ns": 672859266,
       "times_ns": {
         "indexed": {
-          "prepare": 112106759,
-          "executable": 492427652,
-          "write": 101560,
-          "total": 604635971
+          "prepare": 112748036,
+          "executable": 493096908,
+          "write": 86949,
+          "total": 605931893
         },
         "sdk": {
-          "prepare": 52603840,
-          "permutation": 4394303,
-          "executable": 501883583,
-          "write": 106956,
-          "total": 558988682
+          "prepare": 53088902,
+          "permutation": 4415586,
+          "executable": 494748265,
+          "write": 104382,
+          "total": 552357135
         },
         "autograd": {
-          "prepare": 158004389,
-          "updates": 672599544,
-          "write": 149689,
-          "total": 830753622
+          "prepare": 158218521,
+          "updates": 673761873,
+          "write": 143583,
+          "total": 832123977
         },
         "prm_manual": {
-          "prepare": 33084000,
-          "permutation": 4314135,
-          "updates": 318526734,
-          "write": 120616,
-          "total": 356045485
+          "prepare": 34367497,
+          "permutation": 4378241,
+          "updates": 318631013,
+          "write": 140029,
+          "total": 357516780
         },
         "manual": {
-          "prepare": 156231217,
-          "updates": 319053060,
-          "write": 123867,
-          "total": 475408144
+          "prepare": 158299333,
+          "updates": 321573383,
+          "write": 128497,
+          "total": 480001213
         },
         "prm_autograd": {
-          "prepare": 35189087,
-          "permutation": 6632673,
-          "updates": 690512299,
-          "write": 123692,
-          "total": 732457751
+          "prepare": 34781290,
+          "permutation": 4265770,
+          "updates": 667502382,
+          "write": 136968,
+          "total": 706686410
         },
         "tape": {
-          "total": 540664661
+          "total": 541391141
         },
         "fit": {
-          "prepare": 222748533,
-          "executable": 643437464,
-          "write": 109572,
-          "total": 866295569
+          "prepare": 222214974,
+          "executable": 644077857,
+          "write": 106488,
+          "total": 866399319
         }
       },
       "checkpoint_sha256": {
@@ -526,55 +526,55 @@
         "manual",
         "tape"
       ],
-      "python_import_and_setup_ns": 670229409,
+      "python_import_and_setup_ns": 674038868,
       "times_ns": {
         "sdk": {
-          "prepare": 53151106,
-          "permutation": 4573560,
-          "executable": 496035328,
-          "write": 98079,
-          "total": 553858073
+          "prepare": 53152081,
+          "permutation": 4480285,
+          "executable": 494996078,
+          "write": 92112,
+          "total": 552720556
         },
         "prm_manual": {
-          "prepare": 35038974,
-          "permutation": 4189367,
-          "updates": 319097103,
-          "write": 160592,
-          "total": 358486036
+          "prepare": 35284006,
+          "permutation": 4137986,
+          "updates": 320784249,
+          "write": 156184,
+          "total": 360362425
         },
         "indexed": {
-          "prepare": 113804101,
-          "executable": 492627602,
-          "write": 88613,
-          "total": 606520316
+          "prepare": 112736812,
+          "executable": 509694662,
+          "write": 98258,
+          "total": 622529732
         },
         "prm_autograd": {
-          "prepare": 35639296,
-          "permutation": 4143449,
-          "updates": 671028234,
-          "write": 133536,
-          "total": 710944515
+          "prepare": 36503626,
+          "permutation": 4284257,
+          "updates": 667134224,
+          "write": 131602,
+          "total": 708053709
         },
         "autograd": {
-          "prepare": 158164474,
-          "updates": 666552815,
-          "write": 131347,
-          "total": 824848636
+          "prepare": 156304544,
+          "updates": 664627308,
+          "write": 118503,
+          "total": 821050355
         },
         "fit": {
-          "prepare": 222267912,
-          "executable": 639716140,
-          "write": 119724,
-          "total": 862103776
+          "prepare": 221096897,
+          "executable": 643621234,
+          "write": 107165,
+          "total": 864825296
         },
         "manual": {
-          "prepare": 157328006,
-          "updates": 318027382,
-          "write": 126553,
-          "total": 475481941
+          "prepare": 155905352,
+          "updates": 318215982,
+          "write": 119749,
+          "total": 474241083
         },
         "tape": {
-          "total": 541768102
+          "total": 541026363
         }
       },
       "checkpoint_sha256": {
@@ -609,55 +609,55 @@
         "autograd",
         "manual"
       ],
-      "python_import_and_setup_ns": 676999499,
+      "python_import_and_setup_ns": 672838511,
       "times_ns": {
         "prm_manual": {
-          "prepare": 63666165,
-          "permutation": 4499688,
-          "updates": 320058074,
-          "write": 161086,
-          "total": 388385013
+          "prepare": 50048445,
+          "permutation": 4502738,
+          "updates": 318677588,
+          "write": 149045,
+          "total": 373377816
         },
         "prm_autograd": {
-          "prepare": 35203503,
-          "permutation": 4227091,
-          "updates": 665398894,
-          "write": 111870,
-          "total": 704941358
+          "prepare": 36757982,
+          "permutation": 4146305,
+          "updates": 669595022,
+          "write": 132024,
+          "total": 710631333
         },
         "sdk": {
-          "prepare": 50601843,
-          "permutation": 4666769,
-          "executable": 511474747,
-          "write": 117051,
-          "total": 566860410
+          "prepare": 50895987,
+          "permutation": 4618305,
+          "executable": 493992633,
+          "write": 102439,
+          "total": 549609364
         },
         "fit": {
-          "prepare": 222042038,
-          "executable": 642134563,
-          "write": 112877,
-          "total": 864289478
+          "prepare": 221846911,
+          "executable": 646424209,
+          "write": 108437,
+          "total": 868379557
         },
         "indexed": {
-          "prepare": 112946346,
-          "executable": 492031311,
-          "write": 102726,
-          "total": 605080383
+          "prepare": 112187362,
+          "executable": 492631047,
+          "write": 103417,
+          "total": 604921826
         },
         "tape": {
-          "total": 541312038
+          "total": 541282913
         },
         "autograd": {
-          "prepare": 158048195,
-          "updates": 669959650,
-          "write": 116795,
-          "total": 828124640
+          "prepare": 156973385,
+          "updates": 660274360,
+          "write": 116544,
+          "total": 817364289
         },
         "manual": {
-          "prepare": 156578971,
-          "updates": 318454011,
-          "write": 117764,
-          "total": 475150746
+          "prepare": 155501993,
+          "updates": 317249210,
+          "write": 136427,
+          "total": 472887630
         }
       },
       "checkpoint_sha256": {
@@ -692,55 +692,55 @@
         "indexed",
         "autograd"
       ],
-      "python_import_and_setup_ns": 672968622,
+      "python_import_and_setup_ns": 671231251,
       "times_ns": {
         "prm_autograd": {
-          "prepare": 63625332,
-          "permutation": 4422708,
-          "updates": 672213534,
-          "write": 151042,
-          "total": 740412616
+          "prepare": 56960807,
+          "permutation": 4438635,
+          "updates": 672898550,
+          "write": 154139,
+          "total": 734452131
         },
         "fit": {
-          "prepare": 222524229,
-          "executable": 642771948,
-          "write": 110979,
-          "total": 865407156
+          "prepare": 221000263,
+          "executable": 644002939,
+          "write": 119225,
+          "total": 865122427
         },
         "prm_manual": {
-          "prepare": 34533696,
-          "permutation": 4287911,
-          "updates": 317293619,
-          "write": 134131,
-          "total": 356249357
+          "prepare": 34597666,
+          "permutation": 4306826,
+          "updates": 318915870,
+          "write": 135382,
+          "total": 357955744
         },
         "tape": {
-          "total": 540397909
+          "total": 541104902
         },
         "sdk": {
-          "prepare": 51564288,
-          "permutation": 4600171,
-          "executable": 495338500,
-          "write": 87392,
-          "total": 551590351
+          "prepare": 51187129,
+          "permutation": 4483829,
+          "executable": 495017323,
+          "write": 103746,
+          "total": 550792027
         },
         "manual": {
-          "prepare": 156218484,
-          "updates": 318265984,
-          "write": 122081,
-          "total": 474606549
+          "prepare": 155933223,
+          "updates": 318792402,
+          "write": 126719,
+          "total": 474852344
         },
         "indexed": {
-          "prepare": 112640932,
-          "executable": 503930465,
-          "write": 98281,
-          "total": 616669678
+          "prepare": 111415760,
+          "executable": 492360554,
+          "write": 89293,
+          "total": 603865607
         },
         "autograd": {
-          "prepare": 158910816,
-          "updates": 666165512,
-          "write": 113904,
-          "total": 825190232
+          "prepare": 158653384,
+          "updates": 671921032,
+          "write": 130748,
+          "total": 830705164
         }
       },
       "checkpoint_sha256": {
@@ -775,55 +775,55 @@
         "sdk",
         "indexed"
       ],
-      "python_import_and_setup_ns": 672231695,
+      "python_import_and_setup_ns": 673902956,
       "times_ns": {
         "fit": {
-          "prepare": 222703124,
-          "executable": 641155694,
-          "write": 109493,
-          "total": 863968311
+          "prepare": 222183998,
+          "executable": 664932222,
+          "write": 109460,
+          "total": 887225680
         },
         "tape": {
-          "total": 541886193
+          "total": 540852517
         },
         "prm_autograd": {
-          "prepare": 63018803,
-          "permutation": 4187347,
-          "updates": 670619897,
-          "write": 145443,
-          "total": 737971490
+          "prepare": 64621215,
+          "permutation": 4295889,
+          "updates": 675086465,
+          "write": 148995,
+          "total": 744152564
         },
         "manual": {
-          "prepare": 156799992,
-          "updates": 319986084,
-          "write": 117939,
-          "total": 476904015
+          "prepare": 155686949,
+          "updates": 320590910,
+          "write": 126020,
+          "total": 476403879
         },
         "prm_manual": {
-          "prepare": 33785467,
-          "permutation": 4367999,
-          "updates": 318879393,
-          "write": 144530,
-          "total": 357177389
+          "prepare": 35255033,
+          "permutation": 4196891,
+          "updates": 319013195,
+          "write": 131210,
+          "total": 358596329
         },
         "autograd": {
-          "prepare": 155944466,
-          "updates": 667205298,
-          "write": 120731,
-          "total": 823270495
+          "prepare": 158800667,
+          "updates": 670375916,
+          "write": 126296,
+          "total": 829302879
         },
         "sdk": {
-          "prepare": 51102362,
-          "permutation": 4600809,
-          "executable": 494429661,
-          "write": 95815,
-          "total": 550228647
+          "prepare": 51941872,
+          "permutation": 4531846,
+          "executable": 494793260,
+          "write": 86636,
+          "total": 551353614
         },
         "indexed": {
-          "prepare": 111813964,
-          "executable": 492045279,
-          "write": 94936,
-          "total": 603954179
+          "prepare": 113335379,
+          "executable": 492619460,
+          "write": 94080,
+          "total": 606048919
         }
       },
       "checkpoint_sha256": {
@@ -858,55 +858,55 @@
         "prm_manual",
         "sdk"
       ],
-      "python_import_and_setup_ns": 670493655,
+      "python_import_and_setup_ns": 673809008,
       "times_ns": {
         "tape": {
-          "total": 545978515
+          "total": 541719559
         },
         "manual": {
-          "prepare": 162751341,
-          "updates": 319328317,
-          "write": 141875,
-          "total": 482221533
+          "prepare": 158025236,
+          "updates": 319070137,
+          "write": 151019,
+          "total": 477246392
         },
         "fit": {
-          "prepare": 221675604,
-          "executable": 642053068,
-          "write": 108567,
-          "total": 863837239
+          "prepare": 222215024,
+          "executable": 653354057,
+          "write": 124351,
+          "total": 875693432
         },
         "autograd": {
-          "prepare": 167921650,
-          "updates": 672981228,
-          "write": 118107,
-          "total": 841020985
+          "prepare": 184841943,
+          "updates": 677495850,
+          "write": 121713,
+          "total": 862459506
         },
         "prm_autograd": {
-          "prepare": 64003898,
-          "permutation": 4180381,
-          "updates": 673891514,
-          "write": 126235,
-          "total": 742202028
+          "prepare": 61570021,
+          "permutation": 4141844,
+          "updates": 670688455,
+          "write": 127500,
+          "total": 736527820
         },
         "indexed": {
-          "prepare": 114381329,
-          "executable": 491992094,
-          "write": 98360,
-          "total": 606471783
+          "prepare": 113662982,
+          "executable": 492909955,
+          "write": 86288,
+          "total": 606659225
         },
         "prm_manual": {
-          "prepare": 35431227,
-          "permutation": 4220174,
-          "updates": 319001076,
-          "write": 131683,
-          "total": 358784160
+          "prepare": 33468141,
+          "permutation": 4135221,
+          "updates": 317469524,
+          "write": 138076,
+          "total": 355210962
         },
         "sdk": {
-          "prepare": 51713097,
-          "permutation": 4353662,
-          "executable": 494482042,
-          "write": 93534,
-          "total": 550642335
+          "prepare": 50954873,
+          "permutation": 4333602,
+          "executable": 496032464,
+          "write": 98989,
+          "total": 551419928
         }
       },
       "checkpoint_sha256": {
@@ -941,55 +941,55 @@
         "prm_autograd",
         "prm_manual"
       ],
-      "python_import_and_setup_ns": 671697952,
+      "python_import_and_setup_ns": 670716167,
       "times_ns": {
         "manual": {
-          "prepare": 157988365,
-          "updates": 319394155,
-          "write": 154571,
-          "total": 477537091
+          "prepare": 173722858,
+          "updates": 337180469,
+          "write": 180346,
+          "total": 511083673
         },
         "autograd": {
-          "prepare": 182415681,
-          "updates": 671399615,
-          "write": 127715,
-          "total": 853943011
+          "prepare": 183302841,
+          "updates": 671096617,
+          "write": 134219,
+          "total": 854533677
         },
         "tape": {
-          "total": 541848920
+          "total": 541331677
         },
         "indexed": {
-          "prepare": 112597088,
-          "executable": 492177051,
-          "write": 92299,
-          "total": 604866438
+          "prepare": 111398777,
+          "executable": 492667450,
+          "write": 91745,
+          "total": 604157972
         },
         "fit": {
-          "prepare": 223851891,
-          "executable": 639872857,
-          "write": 115358,
-          "total": 863840106
+          "prepare": 222137833,
+          "executable": 641801449,
+          "write": 118588,
+          "total": 864057870
         },
         "sdk": {
-          "prepare": 52235208,
-          "permutation": 4674732,
-          "executable": 495171203,
-          "write": 106610,
-          "total": 552187753
+          "prepare": 52700336,
+          "permutation": 4485882,
+          "executable": 494495467,
+          "write": 98767,
+          "total": 551780452
         },
         "prm_autograd": {
-          "prepare": 36185345,
-          "permutation": 4139502,
-          "updates": 668084369,
-          "write": 126830,
-          "total": 708536046
+          "prepare": 35313245,
+          "permutation": 4146957,
+          "updates": 665611502,
+          "write": 129109,
+          "total": 705200813
         },
         "prm_manual": {
-          "prepare": 35541720,
-          "permutation": 4105701,
-          "updates": 321813412,
-          "write": 129867,
-          "total": 361590700
+          "prepare": 33827070,
+          "permutation": 4103345,
+          "updates": 317188877,
+          "write": 139784,
+          "total": 355259076
         }
       },
       "checkpoint_sha256": {
@@ -1024,55 +1024,55 @@
         "fit",
         "prm_autograd"
       ],
-      "python_import_and_setup_ns": 669943903,
+      "python_import_and_setup_ns": 674804922,
       "times_ns": {
         "autograd": {
-          "prepare": 186567931,
-          "updates": 673161440,
-          "write": 145636,
-          "total": 859875007
+          "prepare": 181412169,
+          "updates": 671512571,
+          "write": 150843,
+          "total": 853075583
         },
         "indexed": {
-          "prepare": 112772450,
-          "executable": 492524661,
-          "write": 96060,
-          "total": 605393171
+          "prepare": 111889813,
+          "executable": 492672328,
+          "write": 96664,
+          "total": 604658805
         },
         "manual": {
-          "prepare": 183641554,
-          "updates": 320463840,
-          "write": 130834,
-          "total": 504236228
+          "prepare": 179722824,
+          "updates": 319372558,
+          "write": 126173,
+          "total": 499221555
         },
         "sdk": {
-          "prepare": 52390548,
-          "permutation": 4306686,
-          "executable": 494500003,
-          "write": 91042,
-          "total": 551288279
+          "prepare": 52229375,
+          "permutation": 4388003,
+          "executable": 495299962,
+          "write": 106872,
+          "total": 552024212
         },
         "tape": {
-          "total": 541124262
+          "total": 540395325
         },
         "prm_manual": {
-          "prepare": 34148709,
-          "permutation": 4139290,
-          "updates": 317877754,
-          "write": 141271,
-          "total": 356307024
+          "prepare": 34217595,
+          "permutation": 4196020,
+          "updates": 318080108,
+          "write": 137167,
+          "total": 356630890
         },
         "fit": {
-          "prepare": 222118079,
-          "executable": 642276385,
-          "write": 101024,
-          "total": 864495488
+          "prepare": 223926411,
+          "executable": 643743521,
+          "write": 121099,
+          "total": 867791031
         },
         "prm_autograd": {
-          "prepare": 36077920,
-          "permutation": 4158678,
-          "updates": 667151696,
-          "write": 112587,
-          "total": 707500881
+          "prepare": 36093432,
+          "permutation": 4216299,
+          "updates": 662951038,
+          "write": 125237,
+          "total": 703386006
         }
       },
       "checkpoint_sha256": {
@@ -1107,55 +1107,55 @@
         "tape",
         "fit"
       ],
-      "python_import_and_setup_ns": 671030277,
+      "python_import_and_setup_ns": 675106216,
       "times_ns": {
         "indexed": {
-          "prepare": 112496110,
-          "executable": 492283766,
-          "write": 88209,
-          "total": 604868085
+          "prepare": 112167469,
+          "executable": 492703872,
+          "write": 100027,
+          "total": 604971368
         },
         "sdk": {
-          "prepare": 52429429,
-          "permutation": 4352288,
-          "executable": 494820385,
-          "write": 104982,
-          "total": 551707084
+          "prepare": 53262772,
+          "permutation": 4459550,
+          "executable": 494466498,
+          "write": 99796,
+          "total": 552288616
         },
         "autograd": {
-          "prepare": 158752910,
-          "updates": 671638055,
-          "write": 144998,
-          "total": 830535963
+          "prepare": 158338106,
+          "updates": 673284693,
+          "write": 141331,
+          "total": 831764130
         },
         "prm_manual": {
-          "prepare": 34358174,
-          "permutation": 4281675,
-          "updates": 317226541,
-          "write": 127354,
-          "total": 355993744
+          "prepare": 34250179,
+          "permutation": 4287994,
+          "updates": 317699801,
+          "write": 139000,
+          "total": 356376974
         },
         "manual": {
-          "prepare": 156435177,
-          "updates": 319041177,
-          "write": 139498,
-          "total": 475615852
+          "prepare": 155805110,
+          "updates": 318002149,
+          "write": 133668,
+          "total": 473940927
         },
         "prm_autograd": {
-          "prepare": 35966575,
-          "permutation": 4382084,
-          "updates": 668072837,
-          "write": 130273,
-          "total": 708551769
+          "prepare": 35756764,
+          "permutation": 4403003,
+          "updates": 664819623,
+          "write": 125185,
+          "total": 705104575
         },
         "tape": {
-          "total": 540914188
+          "total": 541082258
         },
         "fit": {
-          "prepare": 220612797,
-          "executable": 660162140,
-          "write": 110187,
-          "total": 880885124
+          "prepare": 220321168,
+          "executable": 643780795,
+          "write": 110718,
+          "total": 864212681
         }
       },
       "checkpoint_sha256": {
@@ -1190,55 +1190,55 @@
         "manual",
         "tape"
       ],
-      "python_import_and_setup_ns": 669806557,
+      "python_import_and_setup_ns": 674180189,
       "times_ns": {
         "sdk": {
-          "prepare": 53391556,
-          "permutation": 4459908,
-          "executable": 494924749,
-          "write": 111840,
-          "total": 552888053
+          "prepare": 53145925,
+          "permutation": 4427135,
+          "executable": 494515488,
+          "write": 98561,
+          "total": 552187109
         },
         "prm_manual": {
-          "prepare": 35339470,
-          "permutation": 4128590,
-          "updates": 319785726,
-          "write": 155551,
-          "total": 359409337
+          "prepare": 34924695,
+          "permutation": 4195219,
+          "updates": 317748526,
+          "write": 154230,
+          "total": 357022670
         },
         "indexed": {
-          "prepare": 113091038,
-          "executable": 492717705,
-          "write": 102361,
-          "total": 605911104
+          "prepare": 112484212,
+          "executable": 491927705,
+          "write": 91945,
+          "total": 604503862
         },
         "prm_autograd": {
-          "prepare": 36582805,
-          "permutation": 4196991,
-          "updates": 672283205,
-          "write": 119366,
-          "total": 713182367
+          "prepare": 36262439,
+          "permutation": 4127295,
+          "updates": 666475412,
+          "write": 140530,
+          "total": 707005676
         },
         "autograd": {
-          "prepare": 157211920,
-          "updates": 669792220,
-          "write": 124910,
-          "total": 827129050
+          "prepare": 156214997,
+          "updates": 665499993,
+          "write": 126852,
+          "total": 821841842
         },
         "fit": {
-          "prepare": 221812095,
-          "executable": 654239345,
-          "write": 117964,
-          "total": 876169404
+          "prepare": 220555857,
+          "executable": 664084369,
+          "write": 119787,
+          "total": 884760013
         },
         "manual": {
-          "prepare": 156208470,
-          "updates": 318665986,
-          "write": 125789,
-          "total": 475000245
+          "prepare": 155712466,
+          "updates": 318271296,
+          "write": 127813,
+          "total": 474111575
         },
         "tape": {
-          "total": 540978190
+          "total": 541413359
         }
       },
       "checkpoint_sha256": {
@@ -1273,55 +1273,55 @@
         "autograd",
         "manual"
       ],
-      "python_import_and_setup_ns": 669605545,
+      "python_import_and_setup_ns": 675002926,
       "times_ns": {
         "prm_manual": {
-          "prepare": 63370450,
-          "permutation": 4498259,
-          "updates": 320211221,
-          "write": 154452,
-          "total": 388234382
+          "prepare": 64559807,
+          "permutation": 4440424,
+          "updates": 321871048,
+          "write": 161100,
+          "total": 391032379
         },
         "prm_autograd": {
-          "prepare": 35895867,
-          "permutation": 4250720,
-          "updates": 674326797,
-          "write": 128719,
-          "total": 714602103
+          "prepare": 35073860,
+          "permutation": 4232912,
+          "updates": 668808842,
+          "write": 129277,
+          "total": 708244891
         },
         "sdk": {
-          "prepare": 50632101,
-          "permutation": 4361907,
-          "executable": 494668344,
-          "write": 102466,
-          "total": 549764818
+          "prepare": 51311457,
+          "permutation": 4212034,
+          "executable": 495720436,
+          "write": 106058,
+          "total": 551349985
         },
         "fit": {
-          "prepare": 221215220,
-          "executable": 641986353,
-          "write": 115286,
-          "total": 863316859
+          "prepare": 223605837,
+          "executable": 644488371,
+          "write": 117788,
+          "total": 868211996
         },
         "indexed": {
-          "prepare": 112575737,
-          "executable": 492178923,
-          "write": 94747,
-          "total": 604849407
+          "prepare": 112702306,
+          "executable": 492418844,
+          "write": 84712,
+          "total": 605205862
         },
         "tape": {
-          "total": 541566472
+          "total": 541309447
         },
         "autograd": {
-          "prepare": 158122282,
-          "updates": 674181605,
-          "write": 116274,
-          "total": 832420161
+          "prepare": 156987434,
+          "updates": 670132823,
+          "write": 115153,
+          "total": 827235410
         },
         "manual": {
-          "prepare": 157823457,
-          "updates": 318126026,
-          "write": 123138,
-          "total": 476072621
+          "prepare": 155655881,
+          "updates": 316937482,
+          "write": 138698,
+          "total": 472732061
         }
       },
       "checkpoint_sha256": {
@@ -1356,55 +1356,55 @@
         "indexed",
         "autograd"
       ],
-      "python_import_and_setup_ns": 670803491,
+      "python_import_and_setup_ns": 674229490,
       "times_ns": {
         "prm_autograd": {
-          "prepare": 43136356,
-          "permutation": 4491556,
-          "updates": 669143608,
-          "write": 152918,
-          "total": 716924438
+          "prepare": 62848870,
+          "permutation": 4398940,
+          "updates": 674400487,
+          "write": 157104,
+          "total": 741805401
         },
         "fit": {
-          "prepare": 221533191,
-          "executable": 641545272,
-          "write": 102322,
-          "total": 863180785
+          "prepare": 220787971,
+          "executable": 643408666,
+          "write": 131294,
+          "total": 864327931
         },
         "prm_manual": {
-          "prepare": 34348007,
-          "permutation": 4313945,
-          "updates": 318458447,
-          "write": 125738,
-          "total": 357246137
+          "prepare": 33947866,
+          "permutation": 4182257,
+          "updates": 315418102,
+          "write": 138706,
+          "total": 353686931
         },
         "tape": {
-          "total": 540544108
+          "total": 540788472
         },
         "sdk": {
-          "prepare": 51668208,
-          "permutation": 4544207,
-          "executable": 504231408,
-          "write": 103675,
-          "total": 560547498
+          "prepare": 51421631,
+          "permutation": 4339396,
+          "executable": 493696725,
+          "write": 86784,
+          "total": 549544536
         },
         "manual": {
-          "prepare": 155516281,
-          "updates": 320303943,
-          "write": 126028,
-          "total": 475946252
+          "prepare": 156825996,
+          "updates": 315940670,
+          "write": 125990,
+          "total": 472892656
         },
         "indexed": {
-          "prepare": 111751802,
-          "executable": 491537121,
-          "write": 86816,
-          "total": 603375739
+          "prepare": 111657965,
+          "executable": 509758777,
+          "write": 101373,
+          "total": 621518115
         },
         "autograd": {
-          "prepare": 156574919,
-          "updates": 668351070,
-          "write": 124166,
-          "total": 825050155
+          "prepare": 157483177,
+          "updates": 674679725,
+          "write": 120060,
+          "total": 832282962
         }
       },
       "checkpoint_sha256": {
@@ -1439,55 +1439,55 @@
         "sdk",
         "indexed"
       ],
-      "python_import_and_setup_ns": 670569805,
+      "python_import_and_setup_ns": 673845312,
       "times_ns": {
         "fit": {
-          "prepare": 221107515,
-          "executable": 644306127,
-          "write": 104829,
-          "total": 865518471
+          "prepare": 222125104,
+          "executable": 642636202,
+          "write": 105514,
+          "total": 864866820
         },
         "tape": {
-          "total": 540886381
+          "total": 541580235
         },
         "prm_autograd": {
-          "prepare": 62235976,
-          "permutation": 4235977,
-          "updates": 669086519,
-          "write": 143571,
-          "total": 735702043
+          "prepare": 63027243,
+          "permutation": 4206794,
+          "updates": 674232659,
+          "write": 141673,
+          "total": 741608369
         },
         "manual": {
-          "prepare": 155431360,
-          "updates": 317667318,
-          "write": 133211,
-          "total": 473231889
+          "prepare": 158115083,
+          "updates": 318419121,
+          "write": 128645,
+          "total": 476662849
         },
         "prm_manual": {
-          "prepare": 33646968,
-          "permutation": 4180383,
-          "updates": 317007568,
-          "write": 130708,
-          "total": 354965627
+          "prepare": 34264744,
+          "permutation": 6855713,
+          "updates": 324989696,
+          "write": 122805,
+          "total": 366232958
         },
         "autograd": {
-          "prepare": 155954402,
-          "updates": 665950370,
-          "write": 111855,
-          "total": 822016627
+          "prepare": 159798063,
+          "updates": 671114503,
+          "write": 122353,
+          "total": 831034919
         },
         "sdk": {
-          "prepare": 52557317,
-          "permutation": 7406332,
-          "executable": 495403766,
-          "write": 107771,
-          "total": 555475186
+          "prepare": 51488536,
+          "permutation": 4624394,
+          "executable": 493885384,
+          "write": 95431,
+          "total": 550093745
         },
         "indexed": {
-          "prepare": 110891856,
-          "executable": 493026274,
-          "write": 101264,
-          "total": 604019394
+          "prepare": 112298237,
+          "executable": 492311846,
+          "write": 88816,
+          "total": 604698899
         }
       },
       "checkpoint_sha256": {
@@ -1522,55 +1522,55 @@
         "prm_manual",
         "sdk"
       ],
-      "python_import_and_setup_ns": 671413367,
+      "python_import_and_setup_ns": 673831208,
       "times_ns": {
         "tape": {
-          "total": 541151602
+          "total": 540597426
         },
         "manual": {
-          "prepare": 158602231,
-          "updates": 318610042,
-          "write": 152183,
-          "total": 477364456
+          "prepare": 157770668,
+          "updates": 318909713,
+          "write": 139957,
+          "total": 476820338
         },
         "fit": {
-          "prepare": 222341394,
-          "executable": 641895725,
-          "write": 111371,
-          "total": 864348490
+          "prepare": 221869021,
+          "executable": 644702167,
+          "write": 106960,
+          "total": 866678148
         },
         "autograd": {
-          "prepare": 183483133,
-          "updates": 673442173,
-          "write": 126755,
-          "total": 857052061
+          "prepare": 162026292,
+          "updates": 669480703,
+          "write": 114220,
+          "total": 831621215
         },
         "prm_autograd": {
-          "prepare": 60981660,
-          "permutation": 4135995,
-          "updates": 671818948,
-          "write": 112283,
-          "total": 737048886
+          "prepare": 62377808,
+          "permutation": 4149873,
+          "updates": 668584928,
+          "write": 133053,
+          "total": 735245662
         },
         "indexed": {
-          "prepare": 112884739,
-          "executable": 493118223,
-          "write": 102226,
-          "total": 606105188
+          "prepare": 113126285,
+          "executable": 493343785,
+          "write": 98118,
+          "total": 606568188
         },
         "prm_manual": {
-          "prepare": 33610925,
-          "permutation": 4146348,
-          "updates": 318118838,
-          "write": 130973,
-          "total": 356007084
+          "prepare": 33246535,
+          "permutation": 4207164,
+          "updates": 315766143,
+          "write": 131772,
+          "total": 353351614
         },
         "sdk": {
-          "prepare": 51377764,
-          "permutation": 4139769,
-          "executable": 494478712,
-          "write": 99280,
-          "total": 550095525
+          "prepare": 51283875,
+          "permutation": 4333811,
+          "executable": 495412157,
+          "write": 90038,
+          "total": 551119881
         }
       },
       "checkpoint_sha256": {
@@ -1605,55 +1605,55 @@
         "prm_autograd",
         "prm_manual"
       ],
-      "python_import_and_setup_ns": 670478773,
+      "python_import_and_setup_ns": 672641376,
       "times_ns": {
         "manual": {
-          "prepare": 168894899,
-          "updates": 319592511,
-          "write": 154081,
-          "total": 488641491
+          "prepare": 159771431,
+          "updates": 319353656,
+          "write": 152173,
+          "total": 479277260
         },
         "autograd": {
-          "prepare": 191622749,
-          "updates": 671611871,
-          "write": 118295,
-          "total": 863352915
+          "prepare": 184521979,
+          "updates": 668652589,
+          "write": 122275,
+          "total": 853296843
         },
         "tape": {
-          "total": 540584348
+          "total": 540903741
         },
         "indexed": {
-          "prepare": 117111478,
-          "executable": 492847005,
-          "write": 90991,
-          "total": 610049474
+          "prepare": 111908240,
+          "executable": 492641584,
+          "write": 92815,
+          "total": 604642639
         },
         "fit": {
-          "prepare": 225866411,
-          "executable": 641496574,
-          "write": 108066,
-          "total": 867471051
+          "prepare": 221730233,
+          "executable": 642305723,
+          "write": 112590,
+          "total": 864148546
         },
         "sdk": {
-          "prepare": 52541248,
-          "permutation": 4553854,
-          "executable": 494478612,
-          "write": 98275,
-          "total": 551671989
+          "prepare": 52441271,
+          "permutation": 4643472,
+          "executable": 494264799,
+          "write": 103557,
+          "total": 551453099
         },
         "prm_autograd": {
-          "prepare": 35359759,
-          "permutation": 4091318,
-          "updates": 664741706,
-          "write": 133979,
-          "total": 704326762
+          "prepare": 34983404,
+          "permutation": 4127648,
+          "updates": 662023307,
+          "write": 121953,
+          "total": 701256312
         },
         "prm_manual": {
-          "prepare": 35217813,
-          "permutation": 4106178,
-          "updates": 316218602,
-          "write": 135353,
-          "total": 355677946
+          "prepare": 33929943,
+          "permutation": 4219412,
+          "updates": 316502349,
+          "write": 142387,
+          "total": 354794091
         }
       },
       "checkpoint_sha256": {
@@ -1688,55 +1688,55 @@
         "fit",
         "prm_autograd"
       ],
-      "python_import_and_setup_ns": 670045578,
+      "python_import_and_setup_ns": 673957773,
       "times_ns": {
         "autograd": {
-          "prepare": 185337670,
-          "updates": 672972053,
-          "write": 149557,
-          "total": 858459280
+          "prepare": 160924593,
+          "updates": 669721311,
+          "write": 143704,
+          "total": 830789608
         },
         "indexed": {
-          "prepare": 112924769,
-          "executable": 492300360,
-          "write": 82282,
-          "total": 605307411
+          "prepare": 111732616,
+          "executable": 494182317,
+          "write": 101197,
+          "total": 606016130
         },
         "manual": {
-          "prepare": 182054886,
-          "updates": 319633453,
-          "write": 132128,
-          "total": 501820467
+          "prepare": 180718985,
+          "updates": 319153525,
+          "write": 128426,
+          "total": 500000936
         },
         "sdk": {
-          "prepare": 51089164,
-          "permutation": 4396336,
-          "executable": 495970397,
-          "write": 108557,
-          "total": 551564454
+          "prepare": 51431764,
+          "permutation": 4412493,
+          "executable": 494892137,
+          "write": 103623,
+          "total": 550840017
         },
         "tape": {
-          "total": 541040373
+          "total": 541106209
         },
         "prm_manual": {
-          "prepare": 34052942,
-          "permutation": 4088028,
-          "updates": 317198519,
-          "write": 123974,
-          "total": 355463463
+          "prepare": 33739641,
+          "permutation": 4173728,
+          "updates": 316607661,
+          "write": 137794,
+          "total": 354658824
         },
         "fit": {
-          "prepare": 221896594,
-          "executable": 643649079,
-          "write": 106779,
-          "total": 865652452
+          "prepare": 224389602,
+          "executable": 644705792,
+          "write": 134580,
+          "total": 869229974
         },
         "prm_autograd": {
-          "prepare": 35680564,
-          "permutation": 4162750,
-          "updates": 667448807,
-          "write": 117166,
-          "total": 707409287
+          "prepare": 35325508,
+          "permutation": 4293534,
+          "updates": 670143567,
+          "write": 129854,
+          "total": 709892463
         }
       },
       "checkpoint_sha256": {
@@ -1771,55 +1771,55 @@
         "tape",
         "fit"
       ],
-      "python_import_and_setup_ns": 672491585,
+      "python_import_and_setup_ns": 673142517,
       "times_ns": {
         "indexed": {
-          "prepare": 112841679,
-          "executable": 492703237,
-          "write": 97343,
-          "total": 605642259
+          "prepare": 114290480,
+          "executable": 492820737,
+          "write": 92658,
+          "total": 607203875
         },
         "sdk": {
-          "prepare": 52960002,
-          "permutation": 4338224,
-          "executable": 494276270,
-          "write": 101623,
-          "total": 551676119
+          "prepare": 52842869,
+          "permutation": 4375677,
+          "executable": 494238548,
+          "write": 89654,
+          "total": 551546748
         },
         "autograd": {
-          "prepare": 158465084,
-          "updates": 673541130,
-          "write": 152235,
-          "total": 832158449
+          "prepare": 158453206,
+          "updates": 674182423,
+          "write": 144589,
+          "total": 832780218
         },
         "prm_manual": {
-          "prepare": 34206631,
-          "permutation": 4369658,
-          "updates": 317695189,
-          "write": 139049,
-          "total": 356410527
+          "prepare": 33686183,
+          "permutation": 4111426,
+          "updates": 316720534,
+          "write": 134712,
+          "total": 354652855
         },
         "manual": {
-          "prepare": 155649029,
-          "updates": 317789356,
-          "write": 138826,
-          "total": 473577211
+          "prepare": 155485948,
+          "updates": 318173637,
+          "write": 120355,
+          "total": 473779940
         },
         "prm_autograd": {
-          "prepare": 34572641,
-          "permutation": 4199726,
-          "updates": 669906004,
-          "write": 122546,
-          "total": 708800917
+          "prepare": 35559701,
+          "permutation": 4132548,
+          "updates": 670919517,
+          "write": 127886,
+          "total": 710739652
         },
         "tape": {
-          "total": 541741876
+          "total": 542991863
         },
         "fit": {
-          "prepare": 222678800,
-          "executable": 658309181,
-          "write": 122787,
-          "total": 881110768
+          "prepare": 221546285,
+          "executable": 642318641,
+          "write": 109033,
+          "total": 863973959
         }
       },
       "checkpoint_sha256": {
@@ -1854,55 +1854,55 @@
         "manual",
         "tape"
       ],
-      "python_import_and_setup_ns": 675045273,
+      "python_import_and_setup_ns": 675367604,
       "times_ns": {
         "sdk": {
-          "prepare": 53400005,
-          "permutation": 4429673,
-          "executable": 495196708,
-          "write": 113910,
-          "total": 553140296
+          "prepare": 52803295,
+          "permutation": 4550526,
+          "executable": 495555716,
+          "write": 95135,
+          "total": 553004672
         },
         "prm_manual": {
-          "prepare": 34586422,
-          "permutation": 4206647,
-          "updates": 319332167,
-          "write": 153889,
-          "total": 358279125
+          "prepare": 34629131,
+          "permutation": 4178004,
+          "updates": 319470222,
+          "write": 155122,
+          "total": 358432479
         },
         "indexed": {
-          "prepare": 112940758,
-          "executable": 492488620,
-          "write": 83443,
-          "total": 605512821
+          "prepare": 111827025,
+          "executable": 492603914,
+          "write": 99921,
+          "total": 604530860
         },
         "prm_autograd": {
-          "prepare": 35762849,
-          "permutation": 4158930,
-          "updates": 662162298,
-          "write": 126751,
-          "total": 702210828
+          "prepare": 35659216,
+          "permutation": 4186652,
+          "updates": 664556903,
+          "write": 126901,
+          "total": 704529672
         },
         "autograd": {
-          "prepare": 159260918,
-          "updates": 668382896,
-          "write": 113735,
-          "total": 827757549
+          "prepare": 158529603,
+          "updates": 669726703,
+          "write": 128782,
+          "total": 828385088
         },
         "fit": {
-          "prepare": 221067118,
-          "executable": 641878940,
-          "write": 98514,
-          "total": 863044572
+          "prepare": 221166910,
+          "executable": 641643757,
+          "write": 117154,
+          "total": 862927821
         },
         "manual": {
-          "prepare": 158233844,
-          "updates": 317649321,
-          "write": 129179,
-          "total": 476012344
+          "prepare": 156701982,
+          "updates": 318048610,
+          "write": 119240,
+          "total": 474869832
         },
         "tape": {
-          "total": 540747061
+          "total": 541895718
         }
       },
       "checkpoint_sha256": {
@@ -1937,55 +1937,55 @@
         "autograd",
         "manual"
       ],
-      "python_import_and_setup_ns": 671547826,
+      "python_import_and_setup_ns": 670663756,
       "times_ns": {
         "prm_manual": {
-          "prepare": 50691826,
-          "permutation": 4486537,
-          "updates": 319960832,
-          "write": 160200,
-          "total": 375299395
+          "prepare": 63745866,
+          "permutation": 4426612,
+          "updates": 318881564,
+          "write": 141901,
+          "total": 387195943
         },
         "prm_autograd": {
-          "prepare": 34566176,
-          "permutation": 4211767,
-          "updates": 669964485,
-          "write": 118552,
-          "total": 708860980
+          "prepare": 35238371,
+          "permutation": 4189138,
+          "updates": 666535346,
+          "write": 132753,
+          "total": 706095608
         },
         "sdk": {
-          "prepare": 50768271,
-          "permutation": 4571816,
-          "executable": 494257017,
-          "write": 90064,
-          "total": 549687168
+          "prepare": 50607653,
+          "permutation": 4440230,
+          "executable": 494426770,
+          "write": 110234,
+          "total": 549584887
         },
         "fit": {
-          "prepare": 221137136,
-          "executable": 644872706,
-          "write": 112792,
-          "total": 866122634
+          "prepare": 221731589,
+          "executable": 644231543,
+          "write": 111211,
+          "total": 866074343
         },
         "indexed": {
-          "prepare": 112058485,
-          "executable": 492994941,
-          "write": 85688,
-          "total": 605139114
+          "prepare": 112599012,
+          "executable": 493626185,
+          "write": 100446,
+          "total": 606325643
         },
         "tape": {
-          "total": 540686433
+          "total": 541589516
         },
         "autograd": {
-          "prepare": 158702008,
-          "updates": 665858485,
-          "write": 125063,
-          "total": 824685556
+          "prepare": 156565637,
+          "updates": 667303880,
+          "write": 118319,
+          "total": 823987836
         },
         "manual": {
-          "prepare": 154965652,
-          "updates": 318178351,
-          "write": 118864,
-          "total": 473262867
+          "prepare": 156830351,
+          "updates": 320406853,
+          "write": 141647,
+          "total": 477378851
         }
       },
       "checkpoint_sha256": {
@@ -2020,55 +2020,55 @@
         "indexed",
         "autograd"
       ],
-      "python_import_and_setup_ns": 673316050,
+      "python_import_and_setup_ns": 670317941,
       "times_ns": {
         "prm_autograd": {
-          "prepare": 63430252,
-          "permutation": 4466508,
-          "updates": 670869028,
-          "write": 150198,
-          "total": 738915986
+          "prepare": 60221268,
+          "permutation": 4491985,
+          "updates": 669796345,
+          "write": 152423,
+          "total": 734662021
         },
         "fit": {
-          "prepare": 223343352,
-          "executable": 658199148,
-          "write": 118308,
-          "total": 881660808
+          "prepare": 220290065,
+          "executable": 644018524,
+          "write": 114918,
+          "total": 864423507
         },
         "prm_manual": {
-          "prepare": 34174859,
-          "permutation": 4225436,
-          "updates": 315670729,
-          "write": 132164,
-          "total": 354203188
+          "prepare": 34485091,
+          "permutation": 4327405,
+          "updates": 317872240,
+          "write": 116990,
+          "total": 356801726
         },
         "tape": {
-          "total": 541170033
+          "total": 541703414
         },
         "sdk": {
-          "prepare": 51916049,
-          "permutation": 4490787,
-          "executable": 495354139,
-          "write": 97312,
-          "total": 551858287
+          "prepare": 51021915,
+          "permutation": 4351685,
+          "executable": 494681741,
+          "write": 111306,
+          "total": 550166647
         },
         "manual": {
-          "prepare": 159148603,
-          "updates": 317833852,
-          "write": 128324,
-          "total": 477110779
+          "prepare": 156746611,
+          "updates": 318598540,
+          "write": 124992,
+          "total": 475470143
         },
         "indexed": {
-          "prepare": 113761063,
-          "executable": 493662333,
-          "write": 103433,
-          "total": 607526829
+          "prepare": 111918349,
+          "executable": 492359147,
+          "write": 91618,
+          "total": 604369114
         },
         "autograd": {
-          "prepare": 159743910,
-          "updates": 670448162,
-          "write": 121370,
-          "total": 830313442
+          "prepare": 159576693,
+          "updates": 669375857,
+          "write": 128068,
+          "total": 829080618
         }
       },
       "checkpoint_sha256": {
@@ -2239,7 +2239,7 @@
       "benchmark/permutation/measure.py": "3653e3c2c925c17ed896b3d27891cf17b78e068152437a255760e19be21c4436",
       "boros/__init__.py": "5307f531ea366519c10d27a33dae0ddb7daacd1a0856509db8dee9f009a7b60f",
       "boros/data.py": "f693da521258ba9d5c0f1cb0650efb1143c2b6881feadc7bba0b04538c640ff3",
-      "boros/network.py": "43c0a2cdcce9e1ad59f46f9b766f146165d99e993326894900675da871d5c513",
+      "boros/network.py": "7c40180bfc61bfa82729558b159ece74b0eb600b14352d515ac307dcc0fe9658",
       "boros/runtime.py": "6eb767f3fa429173adcf895d887b21a8b3c7f6ed800e781a2568c167c534932d",
       "boros_run/__init__.py": "c91e53724eeb65f02e8f53890ed8fa91a7f65192aa739e2456b3725154ac3793",
       "boros_run/records.py": "03f1e0b21e384d94bcb743f8e0757bbe848b00d3e17573767dab8e1bde37b4c7",
@@ -3354,55 +3354,55 @@
       "prm_manual",
       "prm_autograd"
     ],
-    "python_import_and_setup_ns": 678669451,
+    "python_import_and_setup_ns": 677571192,
     "times_ns": {
       "fit": {
-        "prepare": 223379749,
-        "executable": 640384849,
-        "write": 112054,
-        "total": 863876652
+        "prepare": 223020301,
+        "executable": 644282824,
+        "write": 109366,
+        "total": 867412491
       },
       "tape": {
-        "total": 543749484
+        "total": 542343447
       },
       "manual": {
-        "prepare": 159967722,
-        "updates": 319912312,
-        "write": 157065,
-        "total": 480037099
+        "prepare": 165110645,
+        "updates": 325909178,
+        "write": 2880312,
+        "total": 493900135
       },
       "autograd": {
-        "prepare": 183911084,
-        "updates": 671573541,
-        "write": 118729,
-        "total": 855603354
+        "prepare": 182435978,
+        "updates": 678730037,
+        "write": 116337,
+        "total": 861282352
       },
       "indexed": {
-        "prepare": 112498420,
-        "executable": 493209741,
-        "write": 103845,
-        "total": 605812006
+        "prepare": 111721868,
+        "executable": 515042706,
+        "write": 106085,
+        "total": 626870659
       },
       "sdk": {
-        "prepare": 51599226,
-        "permutation": 4514395,
-        "executable": 495477148,
-        "write": 106712,
-        "total": 551697481
+        "prepare": 51972963,
+        "permutation": 4481586,
+        "executable": 495077052,
+        "write": 105841,
+        "total": 551637442
       },
       "prm_manual": {
-        "prepare": 34308595,
-        "permutation": 4181345,
-        "updates": 317567630,
-        "write": 136426,
-        "total": 356193996
+        "prepare": 38151574,
+        "permutation": 4116382,
+        "updates": 317816971,
+        "write": 135032,
+        "total": 360219959
       },
       "prm_autograd": {
-        "prepare": 36970954,
-        "permutation": 4357491,
-        "updates": 669987094,
-        "write": 122055,
-        "total": 711437594
+        "prepare": 35215614,
+        "permutation": 4135285,
+        "updates": 670622372,
+        "write": 120367,
+        "total": 710093638
       }
     },
     "checkpoint_sha256": {
@@ -3426,5 +3426,5 @@
       "prm_autograd": "7f1d7b736d90469d6a01c5ade56330c8ef5d96789891c3dbb3bcffcc7e49adca"
     }
   },
-  "utc": "2026-12-20T19:21:15+00:00"
+  "utc": "2026-12-20T20:42:09+00:00"
 }
