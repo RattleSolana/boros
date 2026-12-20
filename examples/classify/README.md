@@ -24,6 +24,14 @@ Held out    1732/1797 (96.38%)
 
 The result uses a fixed recipe. To select the epoch count, we trained on the first 3,200 training rows and compared 1, 5, 20, 60 and 120 epochs on the remaining 623 training rows. The 120-epoch model had the highest validation accuracy (612/623). We then restarted from the same initialization, trained on all 3,823 training images and evaluated on the separate official test set.
 
+## Explore the model in your browser
+
+Open [viewer.html](viewer.html) from your local checkout, choose **Open model** and select the generated `digits.bin`. The single HTML file needs no server, packages or network connection. If training runs on another machine, copy the checkpoint to the computer with your browser.
+
+Draw on the 8 × 8 grid or use **Open CSV** to load `test.csv`. The viewer reports accuracy across the original rows. **Next error** jumps to a misclassified image. Edit it to see how the predicted digit, hidden activations and ten class scores change. **Reset** restores the row. **Save CSV** exports the current pixels for `classify predict`.
+
+With the grid focused, arrow keys move between pixels, Space paints, Delete erases and the plus and minus keys change a pixel by one. The viewer runs an independent JavaScript forward pass in binary64. It checks checkpoint structure, dimensions and parameter bounds. It cannot authenticate a checkpoint and has no formal proof.
+
 ## Resume and predict
 
 The executable is self-contained. In the demo directory, compare a 40 + 80 epoch run with the original 120-epoch checkpoint.
@@ -64,6 +72,14 @@ For an offline test without downloading a dataset, build the executable and omit
 scratch=$(mktemp -d)
 sh examples/classify/build.sh "$RATTLE" "$scratch/classify"
 python3 -B check/classify.py "$scratch/classify"
+```
+
+The optional [browser check](../../check/classify_viewer.cjs) compares every prediction on the test split with the compiled Rattle executable and checks keyboard editing, drawing, CSV export and malformed files. It needs Node.js, Chromium and Playwright Core for testing only. Set `CHROMIUM` to your local Chromium executable.
+
+```sh
+npm install --prefix "$run/browser" --ignore-scripts playwright-core@1.66.1
+NODE_PATH="$run/browser/node_modules" CHROMIUM="$CHROMIUM" \
+  node check/classify_viewer.cjs "$run/digits"
 ```
 
 ## Data

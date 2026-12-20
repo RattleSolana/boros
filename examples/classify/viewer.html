@@ -1,0 +1,583 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Digit classifier · Boros</title>
+<style>
+:root {
+  --ink: #1c1c1b;
+  --paper: #fff9f1;
+  --muted: #65584e;
+  --rust: #ab3f24;
+  --coral: #ff9976;
+  --line: #ddcfc1;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  color: var(--ink);
+  background: var(--paper);
+  font: 100%/1.45 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  accent-color: var(--rust);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+::selection { color: var(--ink); background: #ffccb9 }
+body { max-width: 69rem; padding: 0 2rem; margin: auto }
+h1,h2,p { margin: 0 }
+h1 { font-size: 1.25rem; font-weight: 550; letter-spacing: -.025em }
+h2 { font-size: 1.25rem; font-weight: 650; letter-spacing: -.025em }
+code { font: .925em/1.6 var(--mono); overflow-wrap: anywhere }
+p { text-wrap: pretty }
+button,input { font: inherit; color: inherit }
+button,input[type=number] {
+  border: 1px solid #a49485;
+  background: transparent;
+  min-height: 2.625rem;
+  border-radius: .45rem;
+  padding: .45rem .85rem;
+}
+button {
+  font-size: .9375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: color 140ms, background-color 140ms;
+}
+button:hover:enabled { background-color: #f3e5d9 }
+button:active:enabled { background-color: #edcebb }
+button:disabled { opacity: .5; cursor: default }
+button.primary { background: var(--rust); color: var(--paper); border-color: var(--rust) }
+button.primary:hover:enabled { background-color: #893119 }
+button.primary:active:enabled { background-color: #652514 }
+button.link { color: var(--rust); border: 0; padding-inline: .5rem }
+button:focus-visible,input:focus-visible,summary:focus-visible { outline: 3px solid #216b92; outline-offset: 3px }
+header,.row,nav,footer,.tools { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap }
+header,footer,.spread { justify-content: space-between }
+header { padding: 1.375rem 0; border-bottom: 1px solid var(--line) }
+.brand { gap: .6rem }
+.brand strong { font-size: 1.55rem; letter-spacing: -.035em }
+.brand h1 { border-left: 1px solid #c2b09e; padding-left: .9rem; margin-left: .3rem }
+#modelState { max-width: 19rem; overflow-wrap: anywhere }
+.small,footer { font-size: .9rem; color: var(--muted) }
+#dataset { margin: 1.2rem 0 }
+#datasetText { flex: 1; min-width: 10rem; overflow-wrap: anywhere }
+#pager { gap: .4rem }
+#pager button { min-width: 2.625rem }
+#pager svg { display: block; width: 1rem; height: 1rem }
+#rowNumber { width: 5rem; padding: .35rem; text-align: center }
+#alert { color: #9d281a; font-weight: 600; margin-bottom: 1rem; overflow-wrap: anywhere }
+main { display: grid; grid-template-columns: minmax(20rem, 27rem) minmax(20rem,1fr); gap: 7%; align-items: start }
+.editor { padding: 1.5rem; color: var(--paper); background: var(--ink); border-radius: 1rem }
+.editor .small { color: #d7cbc1 }
+.editor :focus-visible { outline-color: #fac86b }
+.editor button { border-color: #81796f; color: inherit }
+.editor button:hover:enabled { background-color: #453b34 }
+.tools { gap: .35rem; margin: 1rem 0 .85rem }
+.tools input { accent-color: var(--coral); width: 100%; margin: 0; cursor: pointer }
+.tools label { display: flex; flex: 1; align-items: center; margin-left: .75rem; gap: .65rem; min-width: 6rem }
+.tools button[aria-pressed=true] { background: var(--paper); color: var(--ink); border-color: var(--paper) }
+#brushValue { min-width: 1.2rem; text-align: right; font: .9375rem var(--mono) }
+#pad {
+  display: grid;
+  grid-template-columns: repeat(8,1fr);
+  gap: 2px;
+  touch-action: none;
+  user-select: none;
+  margin: 1rem 0;
+}
+#pad button {
+  aspect-ratio: 1;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  cursor: crosshair;
+  transition: none;
+}
+#pad button:hover { box-shadow: inset 0 0 0 2px var(--paper) }
+#pad button:focus-visible { outline-offset: -3px; outline: 2px solid var(--paper); box-shadow: inset 0 0 0 5px var(--ink) }
+#quickGuess { display: none }
+#editState { font-size: .875rem; color: var(--coral); font-weight: 500; letter-spacing: 0 }
+.tight { gap: .5rem }
+.editor details { margin-top: .9rem }
+summary { cursor: pointer; width: fit-content }
+details p { margin: .5rem 0 }
+#setup { align-self: center; padding: 2rem 0 }
+#setup h2 { font-size: 2rem; line-height: 1.18; letter-spacing: -.035em; text-wrap: balance }
+#setup p { margin: .9rem 0; max-width: 47ch }
+#setup code.command { display: block; background: #f3e7d9; padding: 1rem; border-radius: .45rem; word-break: normal }
+.result { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap }
+#guess { display: block; font-size: 5rem; line-height: 1; font-weight: 700; color: var(--rust); letter-spacing: -.04em }
+#hidden { display: grid; grid-template-columns: repeat(8, 1fr); width: 5.6rem; gap: 2px }
+#hidden i { aspect-ratio: 1; background: var(--rust) }
+#activationText { text-align: right }
+#activationText strong { display: block; font-size: 1.025rem; font-weight: 650; color: var(--ink) }
+.scores { margin-top: 1.125rem; border-top: 1px solid var(--line); padding-top: 1.25rem }
+#chart { margin: .85rem 0 }
+.score { display: grid; grid-template-columns: 1.3rem 1fr 6.4rem; gap: .85rem; align-items: center; min-height: 2.16rem; font-family: var(--mono) }
+.score > :last-child { text-align: right }
+.score strong { font-weight: 500 }
+.track { position: relative; height: .625rem; background: #f0e6dd }
+.track::before { content: ""; position: absolute; width: 1px; height: 1.125rem; top: -.25rem; left: var(--zero); background: #857768 }
+.track i { position: absolute; display: block; height: 100%; background: #857768 }
+.winner strong,.winner span { color: var(--rust); font-weight: 700 }
+.winner .track i { background: var(--rust) }
+#readout { padding: .35rem 0 }
+footer { margin-top: 1.8rem; border-top: 1px solid var(--line); padding: 1.2rem 0 2rem }
+footer p { max-width: 62ch }
+@media(max-width: 59rem) {
+  main { gap: 4% }
+  #modelState { max-width: 12rem }
+  #hidden { width: 4.1rem }
+  #activationText strong { font-size: .95rem }
+  .result,.result > .row { gap: .5rem }
+  .editor { padding: 1rem }
+}
+@media(max-width: 48rem) {
+  body { padding-inline: 1rem; max-width: 33rem }
+  header { padding: 1rem 0; gap: .9rem }
+  header > .row { width: 100%; justify-content: space-between }
+  header .brand { justify-content: start }
+  #modelState { max-width: 54% }
+  main { display: flex; flex-direction: column; gap: 1.4rem }
+  main > section { width: 100% }
+  #setup { order: -1; padding: 0 }
+  #setup h2 { font-size: 1.4rem }
+  #setup p { margin: .5rem 0 }
+  #dataset { margin: 1rem 0; gap: .5rem }
+  #pager { gap: .25rem; font-size: .9rem }
+  #rowNumber { width: 4rem }
+  #miss { padding-inline: .3rem; font-size: .9rem }
+  #quickGuess:not(:empty) { display: inline; font-weight: 650 }
+  #quickGuess:not(:empty) + #pixelInfo { display: none }
+  .editor { padding: 1rem }
+  #readout { padding: 0 }
+  .score { grid-template-columns: 1rem 1fr 6rem; gap: .6rem }
+  #guess { font-size: 3.8rem }
+  .tools { margin-top: .75rem }
+  .tools label { margin-left: .3rem }
+  button { padding-inline: .65rem }
+}
+@media(max-width: 22rem) {
+  .result h2 { font-size: 1rem }
+  #hidden { width: 3.5rem }
+}
+@media (forced-colors: active) {
+  #pad button, #hidden, .track { forced-color-adjust: none }
+}
+@media (prefers-reduced-motion: reduce) { button { transition: none } }
+</style>
+</head>
+<body>
+<header>
+  <div class="row brand">
+    <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true" shape-rendering="crispEdges">
+      <path fill="#d47251" d="M0 0h42v42H0z"/>
+      <path fill="#fff9f1" fill-rule="evenodd" d="M18 6h5v1h2v3h-5v2h4v2h-6v-1h-2v1h-2v1h-1v2h-1v7h1v2h2v2h2v1h8v-1h2v-2h1v-2h1v-7h-1v-2h-1v-1h-1v-2h-2v-1h3v1h3v1h1v1h1v2h1v2h1v8h-1v2h-1v1h-1v2h-1v1h-2v1h-2v1h-2v1h-6v-1h-3v-1h-2v-1h-1v-1h-2v-2H9v-2H8v-3H7v-6h1v-3h1v-2h2v-2h2V9h2V8h3zM19 8v2h2V8zM9 18v1H8v1h1v1h1v-1h1v-1h-1v-1zM31 21v1h-1v1h1v1h1v-1h1v-1h-1v-1zM20 31v1h-1v1h1v1h1v-1h1v-1h-1v-1z"/>
+    </svg>
+    <strong>Boros</strong><h1>Digit classifier</h1>
+  </div>
+  <div class="row">
+    <p class="small" id="modelState" role="status">No model loaded</p>
+    <button type="button" class="primary" id="openModel">Open model</button>
+    <input type="file" hidden id="modelFile" accept=".bin">
+  </div>
+</header>
+
+<nav id="dataset" aria-label="Image selection">
+  <button type="button" id="openData">Open CSV</button>
+  <input type="file" hidden id="csvFile" accept=".csv,text/csv">
+  <p class="small" id="datasetText" role="status">Draw a digit or open a file with 64 pixels per row and an optional label.</p>
+  <div class="row" id="pager" hidden>
+    <button type="button" id="previous" aria-label="Previous image"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 2 4 8l6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+    <label for="rowNumber">Row</label>
+    <input type="number" min="1" id="rowNumber" value="1" inputmode="numeric">
+    <span id="total"></span>
+    <button type="button" id="next" aria-label="Next image"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+    <button type="button" id="miss" class="link" hidden>Next error</button>
+  </div>
+</nav>
+<p id="alert" role="alert" hidden></p>
+
+<main>
+  <section class="editor" aria-labelledby="imageTitle">
+    <div class="row spread">
+      <h2 id="imageTitle">Input <span id="editState">Example</span></h2>
+      <span id="quickGuess" aria-hidden="true"></span>
+    <span id="pixelInfo" class="small">8 × 8 pixels</span>
+    </div>
+    <div class="tools" role="group" aria-label="Drawing tools">
+      <button type="button" aria-pressed="true" id="paint">Draw</button>
+      <button type="button" aria-pressed="false" id="erase">Erase</button>
+      <label>Ink <input type="range" id="ink" min="1" max="16" value="16"><output for="ink" id="brushValue">16</output></label>
+    </div>
+    <div id="pad" role="group" aria-label="Editable image" aria-describedby="instructions"></div>
+    <div class="row spread">
+      <div class="row tight">
+        <button type="button" id="clear">Clear</button>
+        <button type="button" id="restore">Reset</button>
+      </div>
+      <button type="button" id="save">Save CSV</button>
+    </div>
+    <details class="small">
+      <summary>Drawing controls</summary>
+      <p id="instructions">Drag to draw. Each pixel holds 0 to 16 units of ink. Use arrow keys to move, Space to paint and Delete to erase. Use + and − for a finer adjustment.</p>
+    </details>
+  </section>
+
+  <section id="setup">
+    <h2>Try the model you trained</h2>
+    <p>Choose <strong>Open model</strong> and select <code>digits.bin</code>. Edit the sample eight or draw a new digit to see the scores change.</p>
+    <details open>
+      <summary>Train a model from the Boros folder</summary>
+      <p class="small">On x86-64 Linux with the pinned Rattle compiler, use a new output folder.</p>
+      <code class="command">run=$(mktemp -d)<br>python3 -B examples/classify/demo.py "$RATTLE" "$run/digits"</code>
+      <p class="small">Open <code>digits/test.csv</code> to explore labelled images and jump to misclassifications.</p>
+    </details>
+  </section>
+
+  <section id="readout" hidden aria-label="Classification">
+    <div class="result">
+      <div>
+        <h2>Prediction</h2>
+        <output id="guess" aria-live="polite"></output>
+        <p class="small" id="truth"></p>
+      </div>
+      <div class="row">
+        <p id="activationText" class="small"><strong id="active"></strong>Hidden units</p>
+        <div id="hidden" role="img" aria-label="64 hidden activations. Darker squares indicate stronger responses." title="64 ReLU activations in unit order. Darker means stronger."></div>
+      </div>
+    </div>
+    <div class="scores">
+      <h2>Class scores</h2>
+      <div id="chart" role="list" aria-label="Raw scores for each digit"></div>
+      <p class="small">The highest score wins. Scores can be negative and do not represent probabilities. Each bar starts at zero.</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <p>Local JavaScript inference. This viewer runs offline and has no formal proof. Only open checkpoints you trust.</p>
+  <code>64 → ReLU(64) → 10</code>
+</footer>
+<noscript>Please enable JavaScript to open and evaluate a checkpoint.</noscript>
+
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+
+// Mirror the fixed shape and numerical checks in Classifier::load and Linear::from_bytes.
+function decodeModel(buffer) {
+  if (buffer.byteLength !== 38512) throw Error("Choose a 38,512-byte BOROSDG1 checkpoint.");
+  const view = new DataView(buffer);
+  let offset = 0;
+  function expect(magic) {
+    for (const character of magic) {
+      if (view.getUint8(offset++) !== character.charCodeAt(0)) throw Error("Unexpected model format. Open digits.bin from the digit demo.");
+    }
+  }
+  function values(count) {
+    const result = new Float64Array(count);
+    for (let i = 0; i < count; i++) {
+      const x = view.getFloat64(offset, true);
+      if (!(Math.abs(x) <= 2 ** 200)) throw Error("Model parameters must be finite and within the Boros bounds.");
+      result[i] = x;
+      offset += 8;
+    }
+    return result;
+  }
+  function layer(inputs, outputs) {
+    expect("BOROSLN1");
+    if (view.getUint8(offset++) !== inputs || view.getUint8(offset++) !== outputs) {
+      throw Error("Expected a 64 → 64 → 10 model.");
+    }
+    return { weights: values(inputs * outputs), bias: values(outputs) };
+  }
+  expect("BOROSDG1");
+  const epochs = view.getUint32(offset, true);
+  offset += 4;
+  if (epochs < 1 || epochs > 1000) throw Error("Expected a checkpoint from epoch 1 to 1,000.");
+  return { epochs, first: layer(64, 64), second: layer(64, 10) };
+}
+
+// Add bias last. Each column follows the same row-ordered binary64 recurrence as Linear.
+function linear(input, layer) {
+  const out = new Float64Array(layer.bias.length);
+  for (let i = 0; i < input.length; i++) {
+    for (let j = 0; j < out.length; j++) out[j] += input[i] * layer.weights[i * out.length + j];
+  }
+  for (let j = 0; j < out.length; j++) out[j] += layer.bias[j];
+  return out;
+}
+
+function infer(model, pixels) {
+  const hidden = linear(Float64Array.from(pixels, p => p / 16), model.first);
+  for (let i = 0; i < hidden.length; i++) if (hidden[i] < 0) hidden[i] = 0;
+  const scores = linear(hidden, model.second);
+  const guess = scores.indexOf(Math.max(...scores));
+  return { hidden, scores, guess };
+}
+
+function parseCSV(buffer) {
+  let text;
+  try { text = new TextDecoder("utf-8", {fatal: true}).decode(buffer); }
+  catch { throw Error("Open a UTF-8 CSV file."); }
+  const lines = text.replace(/\r?\n$/, "").split(/\r?\n/);
+  const columns = lines[0].split(",").length;
+  if (columns !== 64 && columns !== 65) throw Error("Expected 64 pixels per row and an optional digit label.");
+  return lines.map((line, row) => {
+    const fields = line.split(",");
+    if (fields.length !== columns) throw Error("Wrong column count on row " + (row + 1) + ".");
+    const pixels = fields.map((field, col) => {
+      const value = Number(field);
+      if (!/^\+?[0-9]+$/.test(field.trim()) || value > (col === 64 ? 9 : 16)) {
+        throw Error("Invalid integer on row " + (row + 1) + ", column " + (col + 1) + ". Use pixels 0–16 and labels 0–9.");
+      }
+      return value;
+    });
+    const label = columns === 65 ? pixels.pop() : null;
+    return { pixels, label };
+  });
+}
+
+const sample = {
+  pixels: [
+    0,0, 4,13,15, 6,0,0,
+    0,0,15, 8, 7,15,2,0,
+    0,0,14, 3, 9,14,0,0,
+    0,0, 4,15,15, 3,0,0,
+    0,0, 7,15,14, 4,0,0,
+    0,1,16, 4, 5,15,0,0,
+    0,1,15, 4, 6,16,1,0,
+    0,0, 4,14,15, 5,0,0,
+  ],
+  label: null,
+};
+let model = null;
+let rows = [sample], rowIndex = 0, pixels = sample.pixels.slice();
+let csvName = "", mistakes = [];
+let brush = 16, cellIndex = 0, stroke = null;
+const pad = el("pad");
+
+for (let i = 0; i < 64; i++) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.tabIndex = i ? -1 : 0;
+  button.addEventListener("focus", () => {
+    pad.children[cellIndex].tabIndex = -1;
+    cellIndex = i;
+    button.tabIndex = 0;
+  });
+  button.addEventListener("click", e => {
+    if (e.detail === 0) edit(i, brush);
+  });
+  pad.append(button);
+  el("hidden").append(document.createElement("i"));
+}
+for (let digit = 0; digit < 10; digit++) {
+  const row = document.createElement("div");
+  row.setAttribute("role", "listitem");
+  row.className = "score";
+  row.innerHTML = '<strong></strong><div class="track"><i></i></div><span></span>';
+  row.firstChild.textContent = digit;
+  el("chart").append(row);
+}
+
+function number(x) {
+  if (x !== 0 && (Math.abs(x) < .0001 || Math.abs(x) >= 1000)) return x.toExponential(2);
+  return x.toFixed(4);
+}
+
+function showScores(edited) {
+  if (!model) return;
+  const { hidden, scores, guess } = infer(model, pixels);
+  if (el("guess").textContent !== String(guess)) el("guess").textContent = guess;
+  const label = rows[rowIndex].label;
+  el("truth").textContent = edited ? "Edited image" : label === null ? "" : "Label " + label;
+  el("quickGuess").textContent = "Guess " + guess + (edited || label === null ? "" : " · Label " + label);
+  el("active").textContent = hidden.filter(v => v > 0).length + " of 64 active";
+  const peak = Math.max(...hidden) || 1;
+  hidden.forEach((value, i) => {
+    const square = el("hidden").children[i];
+    square.style.opacity = .12 + .88 * value / peak;
+    square.title = "Hidden unit " + (i + 1) + " · " + number(value);
+  });
+
+  const lo = Math.min(0, ...scores);
+  const range = Math.max(0, ...scores) - lo || 1;
+  el("chart").style.setProperty("--zero", (-lo / range * 100) + "%");
+  scores.forEach((value, i) => {
+    const row = el("chart").children[i];
+    row.classList.toggle("winner", i === guess);
+    row.lastChild.textContent = number(value);
+    row.title = String(value);
+    const bar = row.querySelector("i");
+    bar.style.left = ((Math.min(0, value) - lo) / range * 100) + "%";
+    bar.style.width = (Math.abs(value) / range * 100) + "%";
+  });
+}
+
+function render() {
+  const edited = pixels.some((p, i) => p !== rows[rowIndex].pixels[i]);
+  el("editState").textContent = edited ? "Edited" : csvName ? "Row " + (rowIndex + 1) : "Example";
+  el("restore").disabled = !edited;
+  el("clear").disabled = pixels.every(p => p === 0);
+  pixels.forEach((v, i) => {
+    const cell = pad.children[i];
+    const name = "Row " + (1 + Math.floor(i / 8)) + ", column " + (1 + i % 8) + ", ink " + v + " of 16";
+    if (cell.title === name) return;
+    cell.setAttribute("aria-label", name);
+    cell.title = name;
+    cell.style.backgroundColor = "rgb(" + [52 + 203 * v / 16, 50 + 103 * v / 16, 47 + 71 * v / 16].join(",") + ")";
+  });
+  showScores(edited);
+}
+
+function visit(i) {
+  rowIndex = i;
+  pixels = rows[i].pixels.slice();
+  el("rowNumber").value = i + 1;
+  el("previous").disabled = i === 0;
+  el("next").disabled = i === rows.length - 1;
+  render();
+}
+
+function updateDataset() {
+  if (!csvName) return;
+  el("pager").hidden = false;
+  el("rowNumber").max = rows.length;
+  el("total").textContent = "of " + rows.length;
+  let summary = csvName;
+  mistakes = [];
+  if (model && rows[0].label !== null) {
+    rows.forEach((row, i) => {
+      if (infer(model, row.pixels).guess !== row.label) mistakes.push(i);
+    });
+    const n = rows.length - mistakes.length;
+    summary += " · " + n + "/" + rows.length + " correct (" + (100 * n / rows.length).toFixed(2) + "%)";
+  }
+  el("datasetText").textContent = summary;
+  el("miss").hidden = !mistakes.length;
+}
+
+function picker(button, field, limit, onLoad) {
+  el(button).onclick = () => el(field).click();
+  el(field).onchange = async e => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    const trigger = el(button);
+    const text = trigger.textContent;
+    el("alert").hidden = true;
+    trigger.disabled = true;
+    trigger.textContent = "Reading…";
+    try {
+      if (file.size > limit) throw Error("Choose a file up to " + limit.toLocaleString() + " bytes.");
+      onLoad(await file.arrayBuffer(), file.name);
+      updateDataset();
+    } catch (error) {
+      el("alert").hidden = false;
+      el("alert").textContent = file.name + " · " + error.message;
+    } finally {
+      trigger.disabled = false;
+      trigger.textContent = text;
+      trigger.focus();
+    }
+  };
+}
+picker("openModel", "modelFile", 38512, (buffer, name) => {
+  model = decodeModel(buffer);
+  el("modelState").textContent = name + " · Epoch " + model.epochs;
+  el("setup").hidden = true;
+  el("readout").hidden = false;
+  render();
+});
+picker("openData", "csvFile", 1024 * 1024, (buffer, name) => {
+  rows = parseCSV(buffer);
+  csvName = name;
+  visit(0);
+});
+el("previous").onclick = () => visit(rowIndex - 1);
+el("next").onclick = () => visit(rowIndex + 1);
+el("rowNumber").onchange = e => {
+  const n = e.target.valueAsNumber;
+  visit(Number.isInteger(n) && n >= 1 && n <= rows.length ? n - 1 : rowIndex);
+};
+el("miss").onclick = () => visit(mistakes.find(i => i > rowIndex) ?? mistakes[0]);
+el("restore").onclick = () => visit(rowIndex);
+el("clear").onclick = () => { pixels.fill(0); render(); };
+el("save").onclick = () => {
+  const link = document.createElement("a");
+  link.download = "pixels.csv";
+  link.href = URL.createObjectURL(new Blob([pixels.join(",") + "\n"], {type: "text/csv"}));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+function setBrush(erase) {
+  el("paint").setAttribute("aria-pressed", !erase);
+  el("erase").setAttribute("aria-pressed", erase);
+  el("ink").disabled = erase;
+  brush = erase ? 0 : el("ink").valueAsNumber;
+  el("brushValue").textContent = brush;
+}
+el("paint").onclick = () => setBrush(false);
+el("erase").onclick = () => setBrush(true);
+el("ink").oninput = () => setBrush(false);
+
+function edit(i, value) {
+  pixels[i] = Math.min(16, Math.max(0, value));
+  render();
+}
+pad.addEventListener("keydown", e => {
+  const i = cellIndex;
+  if (e.key === "ArrowRight" && i % 8 !== 7) pad.children[i + 1].focus();
+  else if (e.key === "ArrowLeft" && i % 8) pad.children[i - 1].focus();
+  else if (e.key === "ArrowDown" && i < 56) pad.children[i + 8].focus();
+  else if (e.key === "ArrowUp" && i > 7) pad.children[i - 8].focus();
+  else if (e.key === "Backspace" || e.key === "Delete") edit(i, 0);
+  else if (e.key === "+" || e.key === "=") edit(i, pixels[i] + 1);
+  else if (e.key === "-") edit(i, pixels[i] - 1);
+  else if (!e.key.startsWith("Arrow")) return;
+  e.preventDefault();
+});
+
+function point(e) {
+  const bounds = pad.getBoundingClientRect();
+  const x = Math.floor(8 * (e.clientX - bounds.left) / bounds.width);
+  const y = Math.floor(8 * (e.clientY - bounds.top) / bounds.height);
+  return x < 0 || y < 0 || x > 7 || y > 7 ? null : {x, y};
+}
+pad.onpointerdown = e => {
+  if (!e.isPrimary || e.button !== 0) return;
+  const pos = point(e);
+  if (!pos) return;
+  e.preventDefault();
+  pad.setPointerCapture(e.pointerId);
+  const i = 8 * pos.y + pos.x;
+  pad.children[i].focus({preventScroll:true});
+  stroke = pos;
+  edit(i, brush);
+};
+pad.onpointermove = e => {
+  if (!pad.hasPointerCapture(e.pointerId)) return;
+  const pos = point(e);
+  if (pos && stroke) {
+    // Fill gaps when pointer events skip a cell during a quick stroke.
+    const dx = pos.x - stroke.x, dy = pos.y - stroke.y;
+    const n = Math.max(Math.abs(dx), Math.abs(dy));
+    if (!n) return;
+    for (let k = 1; k <= n; k++) {
+      const x = Math.round(stroke.x + dx * k / n);
+      const y = Math.round(stroke.y + dy * k / n);
+      pixels[y * 8 + x] = brush;
+    }
+    render();
+  } else if (pos) edit(pos.y * 8 + pos.x, brush);
+  stroke = pos;
+};
+pad.onlostpointercapture = () => { stroke = null; };
+visit(0);
+</script>
+</body>
+</html>

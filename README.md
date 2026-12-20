@@ -128,6 +128,8 @@ python3 -B check/classify.py "$run/digits/classify" --demo "$run/digits"
 
 The second command independently checks every prediction and compares the saved weights from 120 continuous epochs with a run resumed after epoch 40.
 
+Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-browser) to draw your own digits, inspect the hidden units and browse mistakes. It reads `digits.bin` locally and runs an independent JavaScript forward pass.
+
 ## Examples
 
 | What you want to do | Start here | Verification |
