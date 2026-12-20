@@ -9,3 +9,4 @@ python3 -B check/compiled.py
 python3 -B benchmark/threads/validate.py
 python3 -B benchmark/threads/test_validate.py
 python3 -B benchmark/digits/validate.py
+python3 -B benchmark/indexed/audit.py

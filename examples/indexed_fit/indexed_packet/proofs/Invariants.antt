@@ -1,0 +1,38 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌-◌
+from Rattle.indexed_packet.crate.given use network-given, dataset-given, schedule-given, gather-given
+from Rattle.indexed_packet.specs use Batch, Frames, LayerFrame, RowFrame, BatchFrame, Gather
+from Rattle.sequential.specs use trained, accepted
+from native.List use length
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub network {𝓁} : network-given {𝓁, _}
+network = record {
+  loop-left = λ now. (length now.layers + now.left ≡ now.depth)
+      × Frames LayerFrame now.layers now.raw.now now.tail.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub dataset {𝓁} : dataset-given {𝓁, _}
+dataset = record {
+  loop-left = λ now. (length now.samples + now.left ≡ now.rows)
+      × Frames (RowFrame now.k now.n) now.samples now.raw.now now.tail.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub gather {𝓁} : gather-given {𝓁, _}
+gather = record {
+  loop-i = λ now. (now.i ≤ now.m) × Gather now.samples.now now.order.now now.i now.xs now.ys;
+  loop-i-measure = λ now. now.m - now.i;
+}
+
+abbrev pub schedule {𝓁} : schedule-given {𝓁, _}
+schedule = record {
+  loop-left = λ now. (batches : List Batch) × (length batches + now.left ≡ now.count)
+      × Frames (BatchFrame now.samples.now now.k now.n) batches now.raw.now now.tail.now
+      × accepted now.args.layers batches × (now.current ≡ trained now.args.layers batches);
+  loop-left-measure = λ now. now.left;
+}

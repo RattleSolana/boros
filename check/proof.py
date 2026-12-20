@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARIES = ["linalg", "checkpoint", "boros", "backward", "parallel", "sequential", "momentum",
-             "examples/sequential_fit/net_packet"]
+             "examples/sequential_fit/net_packet", "examples/indexed_fit/indexed_packet"]
 PROGRAMS = [
     "examples/products",
     "examples/regression",
@@ -23,6 +23,7 @@ PROGRAMS = [
     "examples/threads",
     "examples/momentum_fit",
     "examples/linear_fit",
+    "examples/indexed_fit",
     "examples/sequential_fit",
     "examples/sequential_fit/verify_net",
     "examples/sequential_fit/train_net",
@@ -33,6 +34,20 @@ PROGRAMS = [
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
+    (
+        "examples/indexed_fit/indexed_packet/src/lib.rt",
+        "let index = lo as usize + hi as usize * 256;",
+        "let index = lo as usize + hi as usize * 255;",
+        "goal loop-i-preserved",
+        "decoding the wrong high byte of a row index",
+    ),
+    (
+        "examples/indexed_fit/src/main.rt",
+        "io::write_all(1, &out)",
+        "io::write_all(2, &out)",
+        "expected type `WritesOn 1",
+        "sending trained layers to the wrong stream",
+    ),
     (
         "examples/linear_fit/src/main.rt",
         "start.fit(&x, &y, rate, steps)",
@@ -205,6 +220,11 @@ CONTROLS = [
 
 
 def sample(program):
+    if program == "examples/indexed_fit":
+        header = struct.pack("<4sBBHHBB", b"IDX1", 1, 0, 1, 1, 1, 1)
+        layer = b"BOROSLN1\x01\x01" + struct.pack("<dd", 1.0, 0.0)
+        data = struct.pack("<2d", 1.0, 3.0)
+        return header + layer + data + struct.pack("<BBdH", 1, 0, 0.125, 0)
     if program == "examples/linear_fit":
         return b"LIN1" + sample("verify")[4:-26]
     if program == "examples/sequential_fit/predict_net":
@@ -241,7 +261,7 @@ def output(program):
         return bytes(18) + b"\x01" + bytes(7)
     if program == "examples/sequential_fit/predict_net":
         return struct.pack("<dd", -2.0, 7.0)
-    if program == "examples/sequential_fit/train_net":
+    if program in ("examples/sequential_fit/train_net", "examples/indexed_fit"):
         return b"BOROSLN1\x01\x01" + struct.pack("<dd", 1.5, 0.5)
     return b""
 
@@ -289,7 +309,7 @@ def check(rattle, work, artifacts):
             if actual != output(program):
                 raise RuntimeError(f"Unexpected output from {target}")
             hashes[target] = digest(path)
-            if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net", "momentum_fit", "linear_fit"):
+            if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net", "momentum_fit", "linear_fit", "indexed_fit"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
                     raise RuntimeError(f"Review the new verdict before updating the {target} pin")

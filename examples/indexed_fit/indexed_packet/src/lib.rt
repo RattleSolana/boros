@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Read one dense dataset and an ordered schedule of row indices. Each
+//! mini-batch is materialized only for the duration of its SGD update.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::{Linear, Tensor};
+use core::slice::copy_chunk_at;
+
+fn layer(raw: &[u8]) -> Option<(Linear, usize)>
+    ensures sound {
+        (l : specs.Layer) (n : ℕ) → result ≡ Some (l, n) →
+            (n ≤ length raw.now) × specs.LayerFrame l raw.now (specs.drop n raw.now)
+    }
+{
+    if raw.len() < 10 { return None; }
+    let [rows, cols] = copy_chunk_at(raw, 8);
+    if rows > 64 || cols == 0 || cols > 64 { return None; }
+    let k = rows as usize;
+    let n = cols as usize;
+    let size = 10 + (k * n + n) * 8;
+    if raw.len() < size { return None; }
+    let Some(l) = Linear::from_bytes(raw.split_at(size).0) else { return None; };
+    Some((l, size))
+}
+
+// Check every input and target, including rows the schedule never selects.
+fn row(raw: &[u8], k: usize, n: usize) -> Option<(Tensor, Tensor, usize)>
+    ensures sound {
+        (x y : specs.Matrix) (size : ℕ) → result ≡ Some (x, y, size) →
+            (size ≤ length raw.now) × specs.RowFrame k n (x, y) raw.now (specs.drop size raw.now)
+    }
+{
+    if k > 64 || n == 0 || n > 64 { return None; }
+    let size = k * 8 + n * 8;
+    if raw.len() < size { return None; }
+    let (features, rest) = raw.split_at(k * 8);
+    let targets = rest.split_at(n * 8).0;
+    let Some(xs) = checkpoint::decode_values(features, k) else { return None; };
+    let Some(ys) = checkpoint::decode_values(targets, n) else { return None; };
+    let Some(x) = Tensor::cpu(&xs, 1, k) else { return None; };
+    let Some(y) = Tensor::cpu(&ys, 1, n) else { return None; };
+    Some((x, y, size))
+}
+
+fn gather(
+    samples: &[(Tensor, Tensor)], order: &[u8], m: usize, k: usize, n: usize,
+) -> Option<(Tensor, Tensor)>
+    ensures sound {
+        (x y : specs.Matrix) → result ≡ Some (x, y) →
+            specs.Selected samples.now order.now m k n x y
+    }
+{
+    if m > 64 || k > 64 || n > 64 || order.len() != m * 2 { return None; }
+    let mut xs = Vec::with_capacity(m * k);
+    let mut ys = Vec::with_capacity(m * n);
+    let mut i = 0;
+    while i < m {
+        let [lo, hi] = copy_chunk_at(order, i * 2);
+        let index = lo as usize + hi as usize * 256;
+        if index >= samples.len() { return None; }
+        let sample = &samples[index];
+        xs.extend_from_slice(sample.0.values());
+        ys.extend_from_slice(sample.1.values());
+        i += 1;
+    }
+    let Some(x) = Tensor::cpu(&xs, m, k) else { return None; };
+    let Some(y) = Tensor::cpu(&ys, m, n) else { return None; };
+    Some((x, y))
+}
+
+fn batch(
+    samples: &[(Tensor, Tensor)], raw: &[u8], k: usize, n: usize,
+) -> Option<(Tensor, Tensor, f64, usize)>
+    ensures sound {
+        (x y : specs.Matrix) (rate : specs.Float) (size : ℕ) →
+            result ≡ Some (x, y, rate, size) →
+                (size ≤ length raw.now)
+                × specs.BatchFrame samples.now k n (x, y, rate) raw.now (specs.drop size raw.now)
+    }
+{
+    if raw.len() < 10 { return None; }
+    let [rows, reserved] = copy_chunk_at(raw, 0);
+    if rows == 0 || rows > 64 || reserved != 0 { return None; }
+    let m = rows as usize;
+    let size = 10 + m * 2;
+    if raw.len() < size { return None; }
+    let rate = f64::from_le_bytes(copy_chunk_at(raw, 2));
+    if !(0.0 <= rate && rate.abs() <= 3.273390607896142e150) { return None; }
+    let order = raw.split_at(10).1.split_at(m * 2).0;
+    let Some((x, y)) = gather(samples, order, m, k, n) else { return None; };
+    Some((x, y, rate, size))
+}
+
+// Keep only the current model. The proof records the ordered batch prefix.
+fn schedule(
+    layers: Vec<Linear>, samples: &[(Tensor, Tensor)], raw: &[u8],
+    count: usize, k: usize, n: usize,
+) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out →
+            specs.Transition layers samples.now raw.now count k n out
+    }
+{
+    if count == 0 { return None; }
+    let mut current = layers;
+    let mut tail = raw;
+    let mut left = count;
+    while left > 0 {
+        let Some((x, y, rate, size)) = batch(samples, tail, k, n) else { return None; };
+        let Some(next) = sequential::step(&current, &x, &y, rate) else { return None; };
+        current = next;
+        tail = tail.split_at(size).1;
+        left -= 1;
+    }
+    if tail.len() != 0 { return None; }
+    Some(sequential::to_bytes(&current))
+}
+
+fn dataset(
+    layers: Vec<Linear>, raw: &[u8], rows: usize, count: usize, k: usize, n: usize,
+) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out →
+            specs.Dataset layers raw.now rows count k n out
+    }
+{
+    let mut tail = raw;
+    let mut samples = Vec::new();
+    let mut left = rows;
+    while left > 0 {
+        let Some((x, y, size)) = row(tail, k, n) else { return None; };
+        samples.push((x, y));
+        tail = tail.split_at(size).1;
+        left -= 1;
+    }
+    schedule(layers, &samples, tail, count, k, n)
+}
+
+fn network(
+    raw: &[u8], depth: usize, rows: usize, count: usize, k: usize, n: usize,
+) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Network raw.now depth rows count k n out
+    }
+{
+    let mut tail = raw;
+    let mut layers = Vec::new();
+    let mut left = depth;
+    while left > 0 {
+        let Some((l, size)) = layer(tail) else { return None; };
+        layers.push(l);
+        tail = tail.split_at(size).1;
+        left -= 1;
+    }
+    dataset(layers, tail, rows, count, k, n)
+}
+
+/// Decode one IDX1 request through its final index, then emit the checkpoint.
+pub fn train(packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Trained packet.now out
+    }
+{
+    if packet.len() < 12 { return None; }
+    let [a, b, c, d, depth, reserved, lo, hi, rlo, rhi, k, n] = copy_chunk_at(packet, 0);
+    if a != b'I' || b != b'D' || c != b'X' || d != b'1' { return None; }
+    if depth == 0 || depth > 64 || reserved != 0 { return None; }
+    let count = lo as usize + hi as usize * 256;
+    let rows = rlo as usize + rhi as usize * 256;
+    if count == 0 || count > 8192 || rows == 0 || rows > 65535 { return None; }
+    if k > 64 || n == 0 || n > 64 { return None; }
+    network(packet.split_at(12).1, depth as usize, rows, count, k as usize, n as usize)
+}

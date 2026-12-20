@@ -17,6 +17,7 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//examples/pullback`](../examples/pullback/src/main.rt) | Whole x86 program exercising gradient addition, ReLU at zero, rejected inputs and two training steps with both layers reloaded between them. Exit code 0 |
 | [`//sequential`](../sequential/src/lib.rt) | Forward pass, simultaneous dense ReLU updates, ordered mini-batches, full layer-stack round trip and exact replay equivalence |
 | [`//examples/sequential_fit`](../examples/sequential_fit/README.md) | Three-layer update with exact parameter checks, ordered two-batch training and inconsistent checkpoint rejection |
+| [`//examples/indexed_fit`](../examples/indexed_fit/specs/Lib.antt) | The IDX1 request supplies a shared dataset. Successful output matches sequential training on the exact batches selected by each ordered list of indices, including repeats. |
 | [`//examples/sequential_fit/train_net`](../examples/sequential_fit/train_net/specs/Lib.antt) | Normal exit 0 requires a valid FIT1 request, an end-of-input read and complete writes of the exact trained layers to stdout |
 | [`//examples/sequential_fit/verify_net`](../examples/sequential_fit/verify_net/specs/Lib.antt) | Normal exit 0 requires reading a complete SEQ1 request through EOF and a valid ordered training result with exact parameter bytes |
 | [`//examples/sequential_fit/predict_net`](../examples/sequential_fit/predict_net/README.md) | Normal exit 0 ties the exact binary64 output scores to the PRD1 request and its decoded models |

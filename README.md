@@ -177,6 +177,7 @@ Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-
 | Train two output blocks concurrently | [Threads](examples/threads/README.md) | Proof-enabled |
 | Locate checkpoint differences | [Replay and difference mask](examples/sequential_fit/diff_net/README.md) | Proof-enabled mask, host annotations |
 | Predict with a saved network | [PRD1 predictor](examples/sequential_fit/predict_net/README.md) | Proof-enabled scores on stdout |
+| Send the data once and train by index | [Indexed trainer](examples/indexed_fit/README.md) · [20-round comparison](benchmark/indexed/README.md) | Checks the exact order of rows and updates |
 | Train a network from bytes on stdin | [FIT1 trainer](examples/sequential_fit/train_net/src/main.rt) | Proof-enabled input, computation and output |
 | Train and replay dense networks | [Ordered mini-batches](examples/sequential_fit/README.md) | Proof-enabled training and replay |
 | Check scalar and SIMD arithmetic | [Products](examples/products/README.md) | Proof-enabled |

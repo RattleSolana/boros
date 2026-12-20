@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "indexed_packet",
+    visibility = ["//examples/indexed_fit:__pkg__"],
+    deps = ["//boros", "//checkpoint", "//sequential", "@rattle//library/std"],
+)

@@ -1,0 +1,97 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- IDX1 records bind the row bytes, every selected index and rate, the
+-- ordered SGD updates, and the final checkpoint to the same request.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌*◌, ◌≤◌, ◌<◌
+pub from Rattle.boros.specs use Layer, Matrix, Float
+from Rattle.boros.specs use matrix_input, rate_ok, readable
+from Rattle.checkpoint.specs use read_word, unpack
+pub from Rattle.sequential.specs use Batch
+from Rattle.sequential.specs use can_fit, normalized, trained, payload
+pub from native.List use drop
+from native.List use get_elem?, length, take
+from std.List use List, ◌++◌, ◌∷◌, []
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub Row : Type 0
+Row = Matrix × Matrix
+
+abbrev pub LayerFrame : Layer → Bytes → Bytes → Type 0
+LayerFrame l raw tail =
+    (size : ℕ) × (size ≤ length raw) × readable l (take size raw)
+    × (l ≡ normalized l) × (tail ≡ drop size raw)
+
+abbrev pub RowFrame : ℕ → ℕ → Row → Bytes → Bytes → Type 0
+RowFrame k n r raw tail =
+    let x = unpack k (take (k * 8) raw) in
+    let y = unpack n (take (n * 8) (drop (k * 8) raw)) in
+    (k * 8 + n * 8 ≤ length raw) × matrix_input 1 k x × matrix_input 1 n y
+    × (r ≡ ((1, k, x), (1, n, y))) × (tail ≡ drop (k * 8 + n * 8) raw)
+
+-- Each 16-bit index identifies a specific row. Appending its two exact
+-- payloads keeps repeats and the caller's order, including the last row.
+mod _ (samples : List Row) (order : Bytes) where
+  abbrev pub Gather : ℕ → List Float → List Float → Type 0
+  Gather zero xs ys = (xs ≡ []) × (ys ≡ [])
+  Gather (suc i) xs ys =
+      (before_x : List Float) × (before_y : List Float) × (lo : ℕ) × (hi : ℕ) × (r : Row)
+      × Gather i before_x before_y
+      × (take 2 (drop (i * 2) order) ≡ [ lo, hi ])
+      × (lo + hi * 256 < length samples)
+      × (get_elem? samples (lo + hi * 256) ≡ some r)
+      × (xs ≡ before_x ++ r.0.2) × (ys ≡ before_y ++ r.1.2)
+
+  abbrev pub Selected : ℕ → ℕ → ℕ → Matrix → Matrix → Type 0
+  Selected m k n x y = (length order ≡ m * 2)
+      × (x.0 ≡ m) × (x.1 ≡ k) × (y.0 ≡ m) × (y.1 ≡ n)
+      × Gather m x.2 y.2
+
+abbrev pub BatchFrame : List Row → ℕ → ℕ → Batch → Bytes → Bytes → Type 0
+BatchFrame samples k n b raw tail =
+    (m : ℕ) × (1 ≤ m) × (m ≤ 64) × (take 2 raw ≡ [ m, 0 ])
+    × (10 + m * 2 ≤ length raw)
+    × (b.2 ≡ read_word (drop 2 raw)) × rate_ok b.2
+    × Selected samples (take (m * 2) (drop 10 raw)) m k n b.0 b.1
+    × (tail ≡ drop (10 + m * 2) raw)
+
+abbrev pub Frames : {A : Type 0} → (A → Bytes → Bytes → Type 0) → List A → Bytes → Bytes → Type 0
+Frames frame [] raw tail = raw ≡ tail
+Frames frame (a ∷ rest) raw tail =
+    (next : Bytes) × frame a raw next × Frames frame rest next tail
+
+-- A successful run denotes the same full sequence as sequential::fit.
+-- No hidden or unconsumed bytes can follow its last row index.
+abbrev pub Transition : List Layer → List Row → Bytes → ℕ → ℕ → ℕ → Bytes → Type 0
+Transition layers samples raw count k n out =
+    (batches : List Batch) × (tail : Bytes)
+    × (length batches ≡ count)
+    × Frames (BatchFrame samples k n) batches raw tail
+    × can_fit layers batches × (length tail ≡ 0)
+    × (out ≡ payload (trained layers batches))
+
+abbrev pub Dataset : List Layer → Bytes → ℕ → ℕ → ℕ → ℕ → Bytes → Type 0
+Dataset layers raw rows count k n out =
+    (samples : List Row) × (remaining : Bytes)
+    × (length samples ≡ rows)
+    × Frames (RowFrame k n) samples raw remaining
+    × Transition layers samples remaining count k n out
+
+abbrev pub Network : Bytes → ℕ → ℕ → ℕ → ℕ → ℕ → Bytes → Type 0
+Network raw depth rows count k n out =
+    (layers : List Layer) × (remaining : Bytes)
+    × (length layers ≡ depth)
+    × Frames LayerFrame layers raw remaining
+    × Dataset layers remaining rows count k n out
+
+abbrev pub Trained : Bytes → Bytes → Type 0
+Trained packet out =
+    (depth : ℕ) × (lo : ℕ) × (hi : ℕ) × (rlo : ℕ) × (rhi : ℕ) × (k : ℕ) × (n : ℕ)
+    × (take 12 packet ≡ [ 73, 68, 88, 49, depth, 0, lo, hi, rlo, rhi, k, n ])
+    × (1 ≤ depth) × (depth ≤ 64)
+    × (1 ≤ lo + hi * 256) × (lo + hi * 256 ≤ 8192)
+    × (1 ≤ rlo + rhi * 256) × (rlo + rhi * 256 ≤ 65535)
+    × (k ≤ 64) × (1 ≤ n) × (n ≤ 64)
+    × Network (drop 12 packet) depth (rlo + rhi * 256) (lo + hi * 256) k n out
