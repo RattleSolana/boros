@@ -49,6 +49,7 @@ if python3 -c 'import cryptography' 2>/dev/null; then
     echo "=== Signed assignments, per-worker replay and checkpoint transfer ==="
     python3 check/signed.py "$out/verified/linear_fit" "$out/verified/verify" --checked
     python3 check/signed.py "$out/unproved/boros" "$out/verified/verify"
+    BOROS_BIN_DIR="$out/verified" python3 -B examples/handoff/check.py
 else
     echo "Skipping signed run tests. Install boros_run/requirements.txt to include them."
 fi

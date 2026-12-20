@@ -14,6 +14,10 @@ We changed one bit of a trained neural network and ran the entire test set again
 
 The last bias contributes to the score for digit 9. Flipping its lowest bit changed **1,644 of 17,970 raw scores**, all in that column. In the first test image, the score for 9 moved from `0.020417608479611174` to `0.0204176084796112`. The score for 0 stayed at `0.9824642208295573`, comfortably ahead. The predicted digit was still 0.
 
+## What if the worker signs the edit?
+
+In a [second experiment](../examples/handoff/README.md), three worker processes each trained for 40 epochs on the same machine. Each checked the previous signed checkpoint against the agreed training recipe. The final model matched uninterrupted training byte for byte. We then asked the last worker to sign a copy with the same one-bit edit and gave the auditor the correct new digest. The signature and digest checks passed. **Replaying the training rejected the result.** A signature establishes which key endorsed a claim. Replay checks the arithmetic of that claim.
+
 ## Which bit changed?
 
 The initial verifier gave a yes or no answer. We then ran a [separate proof-checked diagnostic](../examples/sequential_fit/diff_net/README.md) with the training schedule and a single proposed checkpoint. It received no original final model or hint about the edit location. The original produced an all-zero mask. The edited checkpoint produced exactly one set bit, **bit 0 of byte 38,492**, in the second layer’s bias for digit 9. [Inspect the reports](../examples/sequential_fit/diff_net/result.json) or try a different edit.

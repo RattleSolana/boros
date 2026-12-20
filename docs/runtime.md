@@ -92,6 +92,8 @@ signed=$("$b" train examples/csv/train.csv --seed 0 --outputs 1 --lr .25 \
 
 The same options in Python are `model.save(path, sign_with=key_directory)` and `load(path, owner=public_key_path, expect=head)`. Loading a signed file needs both the trusted owner and the pinned digest. Saving its continuation requires signing. A new worker may use a different key if the recipient expects that worker. Unsigned checksums alone offer no sender authentication.
 
+Try the [three-worker example](../examples/handoff/README.md) to check the expected worker, model, row order, training schedule and signed result at each handoff. It includes a correctly signed but numerically wrong claim.
+
 ## What replay checks
 
 `load` validates the record and parameter layout. `inspect`, `predict` and `evaluate` can read a model before checking its training history. Call `verify` before accepting a training claim. A loaded trained model undergoes replay before further fitting. Successful verification can be reused on that immutable Python object. A new load starts with its own check pending.

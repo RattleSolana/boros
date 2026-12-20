@@ -18,7 +18,7 @@
 
 Train a neural network, save its parameters and check someone else's result by replaying the updates. Rattle checks proofs about the x86 executables that train, verify and predict.
 
-**[We changed one bit of a trained model.](docs/one-bit.md)** All 1,797 predicted digits stayed the same. [Replay located the exact bit](examples/sequential_fit/diff_net/README.md) in the bias for digit 9.
+**[Three local workers trained one network.](examples/handoff/README.md)** Each trained for 40 epochs. All 38,500 parameter bytes matched uninterrupted training. Then the last worker signed a checkpoint with [one flipped bit](docs/one-bit.md). Every test prediction stayed the same. Replay rejected the checkpoint and [located the bit](examples/sequential_fit/diff_net/README.md) in the bias for digit 9.
 
 **CPU alpha** · x86-64 Linux with AVX2 · binary64 · row-major tensors up to 64 × 64 · [Apache-2.0](LICENSE)
 
@@ -189,6 +189,7 @@ Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-
 | Build tensors and train a Linear layer | [Typed workflow](examples/workflow/README.md) | Proof-enabled |
 | Verify a claimed checkpoint by recomputation | [Replay](examples/replay/README.md) | Proof-enabled |
 | Check an external training result | [Standard-input verifier](verify/README.md) | Proof-enabled verifier, experimental CSV helper |
+| Hand a classifier to the next worker | [Three signed checkpoints](examples/handoff/README.md) | Trusted recipe and keys, checked numerical replay |
 | Check signed jobs and resume on a second host | [Multi-party run](boros_run/README.md) | Proof-enabled worker and replay, Python orchestration |
 | Backpropagate through Linear and ReLU layers | [Two-layer update](examples/pullback/README.md) | Proof-enabled |
 | Resume SGD with momentum | [Optimizer state](examples/momentum_fit/README.md) | Proof-enabled |

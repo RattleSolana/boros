@@ -61,6 +61,8 @@ The [Python interface](runtime.md#what-replay-checks) selects an indexed or expa
 
 The [signed-run host](../boros_run/README.md) authenticates coordinator assignments and worker claims using Ed25519, checks an independently supplied head digest and calls the pinned verifier on each result and the merged layer. The proof covers each replay input. Signatures, control flow between invocations, key custody and the selection of the latest head require separate trust. A valid transcript shows consistency of the stated work. It supplies no hardware attestation.
 
+The [three-worker classifier example](../examples/handoff/README.md) also checks an independently chosen recipe and the expected sender at each step. It uses separate local worker processes on one host. A correct signature on a numerical error still fails replay. A valid replay alone does not identify the worker or establish when it trained the model.
+
 The [thread contracts](../parallel/specs/Lib.antt) keep both operands borrowed and read-only. Each thread computes its own complete outputs with no cross-thread reduction. Totality depends on the lock limit in Rattle's `thread::join`. A Linux thread creation failure can still abort the process. These guarantees apply to this decomposition and do not extend to arbitrary thread code or distributed execution.
 
 The [thread benchmark](../benchmark/threads/README.md) is a separate proof-enabled build. Its serial-pair and threaded-pair branches have the same contract for numerical results. Timing and command-line I/O are unconfined. The proof makes no claims about speed, machine identity or the accuracy of timing records.
