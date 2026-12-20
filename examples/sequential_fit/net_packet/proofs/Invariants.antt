@@ -1,0 +1,22 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌
+from Rattle.net_packet.crate.given use network-given, schedule-given
+from Rattle.net_packet.specs use Frames, LayerFrame, BatchFrame
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub network {𝓁} : network-given {𝓁, _}
+network = record {
+  loop-left = λ now. (length now.layers + now.left ≡ now.depth)
+      × Frames LayerFrame now.layers now.raw.now now.tail.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub schedule {𝓁} : schedule-given {𝓁, _}
+schedule = record {
+  loop-left = λ now. (length now.batches + now.left ≡ now.count)
+      × Frames BatchFrame now.batches now.raw.now now.tail.now;
+  loop-left-measure = λ now. now.left;
+}

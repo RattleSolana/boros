@@ -1,0 +1,77 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The accepted stdin bytes determine every initial parameter, update and claim.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌≤◌
+pub from Rattle.boros.specs use Layer
+from Rattle.boros.specs use Matrix, readable
+from Rattle.checkpoint.specs use read_word, unpack
+pub from Rattle.sequential.specs use Batch
+from Rattle.sequential.specs use can_fit, trained, payload
+pub from native.List use drop
+from native.List use length, take
+from std.List use List, ◌++◌, ◌∷◌, []
+from std.Path use ◌≡◌
+from std.Bool use Bool, false, true
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+-- Each frame consumes exactly one record, leaving the next one untouched.
+abbrev pub LayerFrame : Layer → Bytes → Bytes → Type 0
+LayerFrame l raw tail =
+    (size : ℕ) × (size ≤ length raw) × readable l (take size raw) × (tail ≡ drop size raw)
+
+abbrev pub BatchFrame : Batch → Bytes → Bytes → Type 0
+BatchFrame b raw tail =
+    (m : ℕ) × (k : ℕ) × (n : ℕ)
+    × (take 4 raw ≡ [ m, k, n, 0 ])
+    × (12 + m * k * 8 + m * n * 8 ≤ length raw)
+    × (let features = drop 12 raw in
+       let targets = drop (m * k * 8) features in
+       let x : Matrix = (m, k, unpack (m * k) (take (m * k * 8) features)) in
+       let y : Matrix = (m, n, unpack (m * n) (take (m * n * 8) targets)) in
+       b ≡ (x, y, read_word (drop 4 raw)))
+    × (tail ≡ drop (12 + m * k * 8 + m * n * 8) raw)
+
+abbrev pub Frames : {A : Type 0} → (A → Bytes → Bytes → Type 0) → List A → Bytes → Bytes → Type 0
+Frames frame [] raw tail = raw ≡ tail
+Frames frame (a ∷ rest) raw tail =
+    (next : Bytes) × frame a raw next × Frames frame rest next tail
+
+-- The two packet forms share exactly the same layer and batch prefix.
+-- FIT1 must end with the last batch. SEQ1 must include a matching claim.
+abbrev Outcome : Bool → Bytes → Bytes → Bytes → Type 0
+Outcome true expected tail out = (length tail ≡ 0) × (out ≡ expected)
+Outcome false expected tail out = (tail ≡ expected) × (out ≡ [])
+
+abbrev pub Transition : List Layer → Bytes → ℕ → Bool → Bytes → Type 0
+Transition layers raw count training out =
+    (batches : List Batch) × (tail : Bytes)
+    × (length batches ≡ count)
+    × Frames BatchFrame batches raw tail
+    × can_fit layers batches
+    × Outcome training (payload (trained layers batches)) tail out
+
+abbrev pub Network : Bytes → ℕ → ℕ → Bool → Bytes → Type 0
+Network raw depth count training out =
+    (layers : List Layer) × (remaining : Bytes)
+    × (length layers ≡ depth)
+    × Frames LayerFrame layers raw remaining
+    × Transition layers remaining count training out
+
+abbrev header : Bool → ℕ → ℕ → ℕ → Bytes
+header true depth lo hi = [ 70, 73, 84, 49, depth, 0, lo, hi ]
+header false depth lo hi = [ 83, 69, 81, 49, depth, 0, lo, hi ]
+
+abbrev pub Request : Bytes → Bool → Bytes → Type 0
+Request packet training out =
+    (depth : ℕ) × (lo : ℕ) × (hi : ℕ)
+    × (take 8 packet ≡ header training depth lo hi)
+    × (1 ≤ depth) × (depth ≤ 64)
+    × (1 ≤ lo + hi * 256) × (lo + hi * 256 ≤ 8192)
+    × Network (drop 8 packet) depth (lo + hi * 256) training out
+
+abbrev pub Trained : Bytes → Bytes → Type 0
+Trained packet out = Request packet true out
+
+abbrev pub Valid : Bytes → Type 0
+Valid packet = Request packet false []

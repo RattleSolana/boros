@@ -1,16 +1,21 @@
 # Train a dense network and verify its checkpoint
 
-`//sequential` trains **1 to 64 Linear layers** with a ReLU after each hidden layer. You supply the initial parameters and the ordered mini-batches. The [standalone verifier](verify_net/src/main.rt) reads those inputs and a candidate checkpoint, replays every update and checks the entire result byte for byte.
+`//sequential` trains **1 to 64 Linear layers** with a ReLU after each hidden layer. You supply the initial parameters and the ordered mini-batches. The [trainer](train_net/src/main.rt) writes a new stack of layers. The [standalone verifier](verify_net/src/main.rt) reads those inputs and a candidate checkpoint, replays every update and checks the entire result byte for byte.
 
-On the [handwritten digit example](../classify/README.md), the verifier accepted the model after **7,200 updates**. Changing one bit in the last bias caused rejection. The model has 4,810 binary64 parameters in a 64 → 64 → 10 network.
+On the [handwritten digit example](../classify/README.md), the trainer reproduced **all 38,500 parameter bytes** of the model after **7,200 updates**. Changing one bit in the last bias caused rejection. The model has 4,810 binary64 parameters in a 64 → 64 → 10 network.
 
 ## Start with three layers
 
-From the repository root, follow the [compiler setup](../../README.md#run-the-proof) on x86-64 Linux. Then build the example and verifier.
+From the repository root, follow the [compiler setup](../../README.md#run-the-proof) on x86-64 Linux. Then build the example, trainer and verifier.
 
 ```sh
-bazel build --jobs=1 --lockfile_mode=error //examples/sequential_fit //examples/sequential_fit/verify_net
+bazel build --jobs=1 --lockfile_mode=error //examples/sequential_fit \
+  //examples/sequential_fit/train_net //examples/sequential_fit/verify_net
 ./bazel-bin/examples/sequential_fit/sequential_fit && echo 'Three-layer update and replay passed'
+trainer=./bazel-bin/examples/sequential_fit/train_net/train_net
+cmp "$trainer" "$trainer.verdict"
+printf '%s  %s\n' "$(cat examples/sequential_fit/train_net/verdict.sha256)" "$trainer" | sha256sum -c -
+test ! -e "$trainer.verdict.axioms"
 verifier=./bazel-bin/examples/sequential_fit/verify_net/verify_net
 cmp "$verifier" "$verifier.verdict"
 printf '%s  %s\n' "$(cat examples/sequential_fit/verify_net/verdict.sha256)" "$verifier" | sha256sum -c -
@@ -53,39 +58,54 @@ Each batch has up to 64 rows. Input width ranges from 0 to 64. Each layer has 1 
 
 The loss is **summed squared error**. To average over a nonempty batch, divide the base rate by the number of rows. The [pullbacks](../pullback/README.md) double each residual before reduction and set the ReLU derivative to zero at zero. Multiplications and additions use a fixed binary64 order. The single-layer `Linear::fit` recurrence doubles gradients after reduction. Use the same recurrence on both sides of a replay.
 
-## Verify the handwriting model
+## Reproduce the handwriting model
 
-Use the [digit demo](../classify/README.md) to generate a candidate. The [Python helper](digits.py) checks the official training CSV digest and reconstructs the initial model, 120 epoch-specific shuffles and all per-batch rates. It checks the candidate's outer `BOROSDG1` header and passes its 38,500-byte parameter payload to the verifier.
+The [digit demo](../classify/README.md) uses a dynamic autodiff tape to train its classifier. Run it once to get the data and the reference model. The [Python helper](digits.py) checks the official training CSV digest and reconstructs the initialization, 120 epoch-specific shuffles and all per-batch rates.
 
 ```sh
 run=$(mktemp -d)
 python3 -B examples/classify/demo.py "$RATTLE" "$run/digits"
-python3 -B examples/sequential_fit/digits.py "$run/digits/train.csv" "$run/digits/digits.bin" \
-  > "$run/request.seq"
-"$verifier" < "$run/request.seq" && echo 'Accepted all 7,200 updates'
+python3 -B examples/sequential_fit/digits.py --train "$run/digits/train.csv" \
+  | "$trainer" > "$run/layers.bin" && echo 'Trained with FIT1'
+tail -c +13 "$run/digits/digits.bin" | cmp - "$run/layers.bin"
 ```
 
-The request occupies 271,749,328 bytes. The verifier buffers the request and materializes the batches in memory. Replaying costs another training run. You can also pipe the helper directly into the verifier. Use a deadline for an untrusted input stream because the verifier waits for EOF.
+The trainer reads only the initial model and training schedule. Its stdout contains both full BOROSLN1 records in layer order. The reference model also has a 12-byte `BOROSDG1` envelope, so the comparison skips this header. For a separate replay, supply the candidate to the helper. This checks its envelope and appends the claimed payload to a SEQ1 request.
 
-The [AnTT specification](verify_net/specs/Lib.antt) and [I/O proof](verify_net/proofs/Lib.antt) bind exit 0 to the actual stdin bytes through a successful EOF read. The [network specification](../../sequential/specs/Lib.antt) defines the ordered training recurrence for those bytes. Acceptance establishes the final parameter values under that recurrence. It cannot identify the producer or show which implementation the producer ran. The intended dataset, starting model, order and rates must come from a trusted source. The Python recipe, training program, dataset provenance, generalization accuracy and convergence are outside the proof.
+```sh
+python3 -B examples/sequential_fit/digits.py "$run/digits/train.csv" "$run/digits/digits.bin" \
+  | "$verifier" && echo 'Accepted all 7,200 updates'
+```
 
-## SEQ1 request format
+The training request occupies 271,710,828 bytes. The replay request adds 38,500 bytes. Both executables buffer the full input and materialize the batches in memory. Replaying costs another training run. Use a deadline for an untrusted stream because both executables wait for EOF.
+
+## What exit 0 establishes
+
+The shared [packet decoder](net_packet/src/lib.rt) and [AnTT specification](net_packet/specs/Lib.antt) bind the complete stdin request to the [ordered training recurrence](../../sequential/specs/Lib.antt).
+
+* The [training proof](train_net/proofs/Lib.antt) requires a successful EOF read before any output and establishes the exact trained parameter bytes on stdout, including across short writes.
+* The [verification proof](verify_net/proofs/Lib.antt) requires EOF and equality of every claimed byte with the replayed result. Acceptance cannot identify the producer or show which implementation the producer ran.
+
+Supply the intended dataset, starting model, order and rates from a trusted source. The Python recipe, original dynamic tape, dataset provenance, generalization accuracy and convergence are outside these proofs.
+
+## FIT1 and SEQ1 request formats
 
 All numbers are little-endian. Matrix data uses row-major binary64. Each request contains these fields in order.
 
 | Field | Encoding |
 | --- | --- |
-| Header | ASCII `SEQ1`, one byte for depth, one zero byte, a two-byte unsigned batch count |
+| Header | ASCII `FIT1` for training or `SEQ1` for replay, one byte for depth, one zero byte, a two-byte unsigned batch count |
 | Initial model | One complete BOROSLN1 record per layer, in forward order |
 | Each batch | Four bytes `m, k, n, 0`, binary64 rate, `m × k` features, then `m × n` targets |
-| Claimed result | One complete BOROSLN1 record per updated layer in the same order, followed by EOF |
+| FIT1 end | EOF immediately after the last target |
+| SEQ1 end | One complete BOROSLN1 record per updated layer in the same order, followed by EOF |
 
-The executable allows 1 to 8,192 batches and at most 288 MiB per request. Here `m` is that batch's row count, `k` the input width and `n` the output width. A malformed or inconsistent request exits 1. A failed input read exits 2. Accept only normal exit 0.
+Both executables allow 1 to 8,192 batches and at most 288 MiB per request. Here `m` is that batch's row count, `k` the input width and `n` the output width. A malformed or inconsistent request exits 1. An I/O failure can exit 2. Accept output only on normal exit 0. A failed write can leave a partial file.
 
 ## Test the implementation
 
 ```sh
-python3 -B check/sequential.py "$RATTLE" --replay "$verifier" --digits "$run/digits"
+python3 -B check/sequential.py "$RATTLE" --train "$trainer" --replay "$verifier" --digits "$run/digits"
 ```
 
-Omit `--digits` to run offline. The [test suite](../../check/sequential.py) compares the unproved baseline and optimized builds against ordered scalar calculations. It also exercises the proof-enabled executable with maximum dimensions, changed batch order, truncated frames, signed zero and invalid parameters. The optional digit check verifies the full expected request digest, runs the verifier and repeats with a one-bit change in the last bias.
+Omit `--digits` to run offline. The [test suite](../../check/sequential.py) compares the unproved baseline and optimized builds against ordered scalar calculations. It also exercises both proof-enabled executables with maximum dimensions, changed batch order, truncated frames, signed zero and invalid parameters. The optional digit check verifies the request digests, compares the trained bytes, runs the verifier and repeats with a one-bit change in the last bias.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Stream a SEQ1 request for the published 120-epoch Optdigits recipe."""
+"""Stream a FIT1 or SEQ1 request for the published 120-epoch Optdigits recipe."""
 
 import argparse
 import hashlib
@@ -51,12 +51,16 @@ def request(training, claimed, out):
         ys.append(struct.pack("<10d", *(float(k == label) for k in range(10))))
 
     layers = b"".join(initial())
-    with claimed.open("rb") as stream:
-        model = stream.read(12 + len(layers) + 1)
-    if len(model) != 12 + len(layers) or model[:12] != struct.pack("<8sI", b"BOROSDG1", EPOCHS):
-        raise ValueError("expected a 120-epoch BOROSDG1 checkpoint")
+    claim = b""
+    if claimed is not None:
+        with claimed.open("rb") as stream:
+            model = stream.read(12 + len(layers) + 1)
+        if len(model) != 12 + len(layers) or model[:12] != struct.pack("<8sI", b"BOROSDG1", EPOCHS):
+            raise ValueError("expected a 120-epoch BOROSDG1 checkpoint")
+        claim = model[12:]
 
-    out.write(struct.pack("<4sBBH", b"SEQ1", 2, 0, UPDATES))
+    magic = b"FIT1" if claimed is None else b"SEQ1"
+    out.write(struct.pack("<4sBBH", magic, 2, 0, UPDATES))
     out.write(layers)
     for epoch in range(EPOCHS):
         order = permutation(epoch)
@@ -65,16 +69,19 @@ def request(training, claimed, out):
             out.write(struct.pack("<BBBBd", len(rows), 64, 10, 0, 0.0625 / len(rows)))
             out.write(b"".join(xs[i] for i in rows))
             out.write(b"".join(ys[i] for i in rows))
-    out.write(model[12:])
+    out.write(claim)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("training", type=Path, help="official train.csv from examples/classify")
-    parser.add_argument("claimed", type=Path, help="candidate digits.bin from examples/classify")
+    parser.add_argument("--train", action="store_true", help="emit FIT1 with no claim")
+    parser.add_argument("claimed", type=Path, nargs="?", help="candidate digits.bin from examples/classify")
     args = parser.parse_args()
+    if args.train != (args.claimed is None):
+        parser.error("provide --train alone or supply a candidate digits.bin")
     if sys.stdout.isatty():
-        parser.error("redirect stdout to a file or pipe it into verify_net")
+        parser.error("redirect stdout to a file or pipe it into the matching executable")
     try:
         request(args.training, args.claimed, sys.stdout.buffer)
     except (OSError, ValueError) as exc:

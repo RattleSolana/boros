@@ -135,7 +135,7 @@ This example prints predictions of `2.8125` and `-0.9375` before the last update
 
 ## Recognize handwritten digits
 
-The [digit classifier](examples/classify/README.md) trains a two-layer ReLU network on 3,823 images using Boros reverse-mode autodiff. It classified **1,732 of 1,797 held-out images correctly (96.38%)** on the official [UCI Optdigits](https://doi.org/10.24432/C50P49) split. The classifier runs with proofs disabled. A [separate proof-enabled executable](examples/sequential_fit/README.md#verify-the-handwriting-model) replayed **all 7,200 training updates**, matched all 38,500 parameter bytes and rejected a one-bit change in the last bias. The Python recipe and held-out accuracy are outside that proof.
+The [digit classifier](examples/classify/README.md) trains a two-layer ReLU network on 3,823 images using Boros reverse-mode autodiff. It classified **1,732 of 1,797 held-out images correctly (96.38%)** on the official [UCI Optdigits](https://doi.org/10.24432/C50P49) split. A [proof-enabled trainer and verifier](examples/sequential_fit/README.md#reproduce-the-handwriting-model) trained the model from scratch and replayed **all 7,200 updates**. The trainer emitted exactly the same 38,500 parameter bytes as the experimental autodiff program. The verifier rejected a one-bit change in the last bias. The Python recipe and held-out accuracy are outside that proof.
 
 With the [pinned compiler](#run-the-proof) available, this command downloads and checks the dataset, trains the model, saves it and shows four predictions in your terminal.
 
@@ -159,6 +159,7 @@ Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-
 | Check signed jobs and resume on a second host | [Multi-party run](boros_run/README.md) | Proof-enabled replay, experimental host and worker |
 | Backpropagate through Linear and ReLU layers | [Two-layer update](examples/pullback/README.md) | Proof-enabled |
 | Train two output blocks concurrently | [Threads](examples/threads/README.md) | Proof-enabled |
+| Train a network from bytes on stdin | [FIT1 trainer](examples/sequential_fit/train_net/src/main.rt) | Proof-enabled input, computation and output |
 | Train and replay dense networks | [Ordered mini-batches](examples/sequential_fit/README.md) | Proof-enabled training and replay |
 | Check scalar and SIMD arithmetic | [Products](examples/products/README.md) | Proof-enabled |
 | Inspect update rules, rejection and checkpoint bytes | [Regression](examples/regression/README.md) | Proof-enabled |

@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Ordered mini-batch packets for training and independent checkpoint replay.
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::{Linear, Tensor};
+use core::slice::copy_chunk_at;
+use sequential::Batch;
+
+fn layer(raw: &[u8]) -> Option<(Linear, usize)>
+    ensures sound {
+        (l : specs.Layer) (n : ℕ) → result ≡ Some (l, n) →
+            (n ≤ length raw.now) × specs.LayerFrame l raw.now (specs.drop n raw.now)
+    }
+{
+    if raw.len() < 10 { return None; }
+    let [rows, cols] = copy_chunk_at(raw, 8);
+    if rows > 64 || cols > 64 || cols == 0 { return None; }
+    let k = rows as usize;
+    let n = cols as usize;
+    let size = 10 + (k * n + n) * 8;
+    if raw.len() < size { return None; }
+    let Some(l) = Linear::from_bytes(raw.split_at(size).0) else { return None; };
+    Some((l, size))
+}
+
+fn batch(raw: &[u8]) -> Option<(Batch, usize)>
+    ensures sound {
+        (b : specs.Batch) (n : ℕ) → result ≡ Some (b, n) →
+            (n ≤ length raw.now) × specs.BatchFrame b raw.now (specs.drop n raw.now)
+    }
+{
+    if raw.len() < 12 { return None; }
+    let [rows, inputs, outputs, reserved] = copy_chunk_at(raw, 0);
+    if rows > 64 || inputs > 64 || outputs > 64 || outputs == 0 || reserved != 0 {
+        return None;
+    }
+    let m = rows as usize;
+    let k = inputs as usize;
+    let n = outputs as usize;
+    let size = 12 + m * k * 8 + m * n * 8;
+    if raw.len() < size { return None; }
+    let word: [u8; 8] = copy_chunk_at(raw, 4);
+    let rate = f64::from_le_bytes(word);
+    let (features, rest) = raw.split_at(12).1.split_at(m * k * 8);
+    let targets = rest.split_at(m * n * 8).0;
+    let Some(xs) = checkpoint::decode_values(features, m * k) else { return None; };
+    let Some(ys) = checkpoint::decode_values(targets, m * n) else { return None; };
+    let Some(x) = Tensor::cpu(&xs, m, k) else { return None; };
+    let Some(y) = Tensor::cpu(&ys, m, n) else { return None; };
+    Some((Batch::new(x, y, rate), size))
+}
+
+fn schedule(layers: &[Linear], raw: &[u8], count: usize, training: bool) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Transition layers.now raw.now count training out
+    }
+{
+    let mut tail = raw;
+    let mut batches = Vec::new();
+    let mut left = count;
+    while left > 0 {
+        let Some((b, size)) = batch(tail) else { return None; };
+        batches.push(b);
+        tail = tail.split_at(size).1;
+        left -= 1;
+    }
+    if training {
+        if tail.len() != 0 { return None; }
+        let Some(updated) = sequential::fit(layers, &batches) else { return None; };
+        return Some(sequential::to_bytes(&updated));
+    }
+    if !sequential::check_transition(layers, &batches, tail) { return None; }
+    Some(Vec::new())
+}
+
+fn network(raw: &[u8], depth: usize, count: usize, training: bool) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Network raw.now depth count training out
+    }
+{
+    let mut tail = raw;
+    let mut layers = Vec::new();
+    let mut left = depth;
+    while left > 0 {
+        let Some((l, size)) = layer(tail) else { return None; };
+        layers.push(l);
+        tail = tail.split_at(size).1;
+        left -= 1;
+    }
+    schedule(&layers, tail, count, training)
+}
+
+fn process(packet: &[u8], training: bool) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Request packet.now training out
+    }
+{
+    if packet.len() < 8 { return None; }
+    let [a, b, c, d, depth, reserved, lo, hi] = copy_chunk_at(packet, 0);
+    if training {
+        if a != b'F' || b != b'I' || c != b'T' || d != b'1' { return None; }
+    } else {
+        if a != b'S' || b != b'E' || c != b'Q' || d != b'1' { return None; }
+    }
+    if depth == 0 || depth > 64 || reserved != 0 { return None; }
+    let count = lo as usize + hi as usize * 256;
+    if count == 0 || count > 8192 { return None; }
+    network(packet.split_at(8).1, depth as usize, count, training)
+}
+
+/// Accept a FIT1 request with no trailing bytes and return the trained stack.
+pub fn train(packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Trained packet.now out
+    }
+{
+    process(packet, true)
+}
+
+/// Check the exact final stack appended to a SEQ1 request.
+pub fn verify(packet: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Valid packet.now }
+{
+    let Some(_) = process(packet, false) else { return false; };
+    true
+}

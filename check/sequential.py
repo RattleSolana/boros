@@ -184,7 +184,7 @@ def differential(repo, tmp, code, expected):
         print(f"{mode}: scores and checkpoint bytes match after 1, 2, 3 and 5 layers")
 
 
-def replay(binary, requests):
+def replay_cases(requests):
     unit = [(1, 1, [1.0], [-0.0])]
     unchanged = [(1, [1.0], [1.0], 0.125)]
     for n in (64, 65):
@@ -206,6 +206,10 @@ def replay(binary, requests):
         requests.append((small[:38] + pack([value]) + small[46:], 1))
     for i, value in ((18, float("nan")), (18, 2.0**201), (26, float("inf")), (46, float("nan"))):
         requests.append((small[:i] + pack([value]) + small[i + 8:], 1))
+    return requests
+
+
+def replay(binary, requests):
     for i, (data, expected) in enumerate(requests):
         result = subprocess.run([binary], input=data, timeout=30)
         if result.returncode != expected:
@@ -220,19 +224,65 @@ def replay(binary, requests):
     print(f"SEQ1 passed {len(requests)} requests plus a failed read")
 
 
-def digits(binary, demo):
+def training(binary, requests):
+    count = 0
+    for data, status in requests:
+        if status:
+            continue
+        end = 8
+        for _ in range(data[4]):
+            k, n = data[end + 8:end + 10]
+            end += 10 + 8 * (k + 1) * n
+        size = end - 8
+        fit, expected = b"FIT1" + data[4:-size], data[-size:]
+        output = subprocess.check_output([binary], input=fit, timeout=30)
+        if output != expected:
+            raise AssertionError((count, "wrong trained payload"))
+        for bad in (data, fit + expected, fit[:-1], fit + b"!"):
+            rejected = subprocess.run([binary], input=bad, capture_output=True, timeout=30)
+            if rejected.returncode != 1 or rejected.stdout:
+                raise AssertionError((count, "invalid request returned data"))
+        count += 1
+    # A failed write must never report success, even after a valid training run.
+    with open("/dev/full", "wb") as sink:
+        result = subprocess.run([binary], input=fit, stdout=sink, timeout=30)
+    if result.returncode != 2:
+        raise AssertionError("write error did not produce status 2")
+    print(f"FIT1 passed {count} exact outputs, {4 * count} rejections and a failed write")
+
+
+def digest_of(stream):
+    stream.seek(0)
+    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    stream.seek(0)
+    return digest
+
+
+def digits(binary, trainer, demo):
     recipe = ROOT / "examples" / "sequential_fit" / "digits.py"
     with tempfile.TemporaryFile() as stream:
+        if trainer:
+            subprocess.run(
+                [sys.executable, "-B", recipe, "--train", demo / "train.csv"],
+                stdout=stream, timeout=60, check=True,
+            )
+            digest = digest_of(stream)
+            if digest != "de7bd2210a9d91008841dcefd336807063cb6f0c389cd1926b000484ca505658":
+                raise AssertionError(f"Optdigits training request changed: {digest}")
+            trained = subprocess.check_output([trainer], stdin=stream, timeout=300)
+            if trained != (demo / "digits.bin").read_bytes()[12:]:
+                raise AssertionError("FIT1 output differs from the digit classifier")
+            print("Optdigits training matched all 38,500 payload bytes after 7,200 updates")
+            stream.seek(0)
+            stream.truncate()
         subprocess.run(
             [sys.executable, "-B", recipe, demo / "train.csv", demo / "digits.bin"],
             stdout=stream, timeout=60, check=True,
         )
-        stream.seek(0)
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        digest = digest_of(stream)
         expected = "30c926171cec6827a01da7f962a01b27ff8a6a288dfd4984d1d72d2b8e0d130e"
         if digest != expected:
-            raise AssertionError(f"Optdigits request changed: {digest}")
-        stream.seek(0)
+            raise AssertionError(f"Optdigits replay request changed: {digest}")
         subprocess.run([binary], stdin=stream, check=True, timeout=300)
         stream.seek(-8, os.SEEK_END)
         byte = stream.read(1)[0]
@@ -247,6 +297,7 @@ def digits(binary, demo):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rattle_repo", type=Path)
+    parser.add_argument("--train", type=Path, help="proof-enabled train_net executable")
     parser.add_argument("--replay", type=Path, help="proof-enabled verify_net executable")
     parser.add_argument("--digits", type=Path, help="optional examples/classify demo directory")
     args = parser.parse_args()
@@ -255,10 +306,14 @@ def main():
     code, expected, requests = generate()
     with tempfile.TemporaryDirectory(prefix="boros-sequential-") as tmp:
         differential(args.rattle_repo, Path(tmp), code, expected)
+    requests = replay_cases(requests)
+    trainer = args.train.resolve() if args.train else None
+    if trainer:
+        training(trainer, requests)
     if args.replay:
         replay(args.replay.resolve(), requests)
         if args.digits:
-            digits(args.replay.resolve(), args.digits)
+            digits(args.replay.resolve(), trainer, args.digits)
 
 
 if __name__ == "__main__":

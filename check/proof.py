@@ -12,7 +12,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARIES = ["linalg", "checkpoint", "boros", "backward", "parallel", "sequential"]
+LIBRARIES = ["linalg", "checkpoint", "boros", "backward", "parallel", "sequential",
+             "examples/sequential_fit/net_packet"]
 PROGRAMS = [
     "examples/products",
     "examples/regression",
@@ -22,6 +23,7 @@ PROGRAMS = [
     "examples/threads",
     "examples/sequential_fit",
     "examples/sequential_fit/verify_net",
+    "examples/sequential_fit/train_net",
     "verify",
 ]
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
@@ -119,11 +121,25 @@ CONTROLS = [
         "reversed layer order after backpropagation",
     ),
     (
-        "examples/sequential_fit/verify_net/src/main.rt",
-        "sequential::check_transition(layers, &batches, tail)",
-        "batches.as_mut_slice().reverse(); sequential::check_transition(layers, &batches, tail)",
+        "examples/sequential_fit/net_packet/src/lib.rt",
+        "if !sequential::check_transition(layers, &batches, tail)",
+        "batches.as_mut_slice().reverse(); if !sequential::check_transition(layers, &batches, tail)",
         "goal returns-clause-sound",
         "reversed input batch order during network replay",
+    ),
+    (
+        "examples/sequential_fit/net_packet/src/lib.rt",
+        "return Some(sequential::to_bytes(&updated));",
+        "return Some(sequential::to_bytes(layers));",
+        "goal returns-then-training-clause-sound",
+        "outputting the untrained layers",
+    ),
+    (
+        "examples/sequential_fit/train_net/src/main.rt",
+        "io::write_all(1, &out)",
+        "io::write_all(2, &out)",
+        "WritesOn 2 known.deref-then-count-eq0.result.now",
+        "sending trained layers to the wrong file descriptor",
     ),
     (
         "verify/src/main.rt",
@@ -136,10 +152,12 @@ CONTROLS = [
 
 
 def sample(program):
-    if program == "examples/sequential_fit/verify_net":
+    if program in ("examples/sequential_fit/verify_net", "examples/sequential_fit/train_net"):
         start = b"BOROSLN1\x01\x01" + struct.pack("<dd", 1.0, 0.0)
         batch = struct.pack("<4B3d", 1, 1, 1, 0, 0.125, 1.0, 3.0)
         finish = b"BOROSLN1\x01\x01" + struct.pack("<dd", 1.5, 0.5)
+        if program.endswith("/train_net"):
+            return struct.pack("<4sBBH", b"FIT1", 1, 0, 1) + start + batch
         return struct.pack("<4sBBH", b"SEQ1", 1, 0, 1) + start + batch + finish
     if program == "verify":
         # A literal request independent of the user-facing packet writer.
@@ -153,6 +171,12 @@ def sample(program):
     return b""
 
 
+def output(program):
+    if program == "examples/sequential_fit/train_net":
+        return b"BOROSLN1\x01\x01" + struct.pack("<dd", 1.5, 0.5)
+    return b""
+
+
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -162,7 +186,7 @@ def check(rattle, work, artifacts):
     tree.mkdir()
     for name in (".bazelversion", "MODULE.bazel", "MODULE.bazel.lock"):
         shutil.copyfile(ROOT / name, tree / name)
-    for folder in LIBRARIES + PROGRAMS:
+    for folder in sorted(LIBRARIES + PROGRAMS, key=lambda name: len(Path(name).parts)):
         # Some examples contain additional, separately named Bazel targets.
         if not (tree / folder).exists():
             shutil.copytree(ROOT / folder, tree / folder)
@@ -192,12 +216,14 @@ def check(rattle, work, artifacts):
                 raise RuntimeError(f"{target} does not match the verdict executable")
             if path.with_suffix(".verdict.axioms").exists():
                 raise RuntimeError(f"Unexpected axiom list for {target}")
-            subprocess.run([str(path)], cwd=work, input=sample(program), check=True, timeout=30)
+            actual = subprocess.check_output([str(path)], cwd=work, input=sample(program), timeout=30)
+            if actual != output(program):
+                raise RuntimeError(f"Unexpected output from {target}")
             hashes[target] = digest(path)
-            if program in ("verify", "examples/sequential_fit/verify_net"):
+            if target in ("verify", "verify_net", "train_net"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
-                    raise RuntimeError("Verifier changed. Review the new verdict before updating its pin.")
+                    raise RuntimeError(f"Review the new verdict before updating the {target} pin")
             print(f"Verdict executable {target} returned 0, SHA-256 {hashes[target]}", flush=True)
         return hashes
 

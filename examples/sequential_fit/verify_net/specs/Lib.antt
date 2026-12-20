@@ -1,68 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
--- The accepted stdin bytes determine every initial parameter, update and claim.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌≤◌
-pub from Rattle.boros.specs use Layer
-from Rattle.boros.specs use Matrix, readable
-from Rattle.checkpoint.specs use read_word, unpack
-pub from Rattle.sequential.specs use Batch
-from Rattle.sequential.specs use can_fit, trained, payload
+pub from Rattle.net_packet.specs use Valid
 pub from Rattle.std.specs.System.Io use Own, all_calls
 from Rattle.std.specs.System.Io use Exchange, bytes_in, is_transfer
 from RattleIntegers.Integer use pos
 from RattleLanguage.Options use all
-pub from native.List use drop
-from native.List use length, take
-from std.List use List, ◌++◌, ◌∷◌, []
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
 from std.Bool use true
-
-abbrev pub Bytes : Type 0
-Bytes = List ℕ
-
--- Each frame consumes exactly one record, leaving the next one untouched.
-abbrev pub LayerFrame : Layer → Bytes → Bytes → Type 0
-LayerFrame l raw tail =
-    (size : ℕ) × (size ≤ length raw) × readable l (take size raw) × (tail ≡ drop size raw)
-
-abbrev pub BatchFrame : Batch → Bytes → Bytes → Type 0
-BatchFrame b raw tail =
-    (m : ℕ) × (k : ℕ) × (n : ℕ)
-    × (take 4 raw ≡ [ m, k, n, 0 ])
-    × (12 + m * k * 8 + m * n * 8 ≤ length raw)
-    × (let features = drop 12 raw in
-       let targets = drop (m * k * 8) features in
-       let x : Matrix = (m, k, unpack (m * k) (take (m * k * 8) features)) in
-       let y : Matrix = (m, n, unpack (m * n) (take (m * n * 8) targets)) in
-       b ≡ (x, y, read_word (drop 4 raw)))
-    × (tail ≡ drop (12 + m * k * 8 + m * n * 8) raw)
-
-abbrev pub Frames : {A : Type 0} → (A → Bytes → Bytes → Type 0) → List A → Bytes → Bytes → Type 0
-Frames frame [] raw tail = raw ≡ tail
-Frames frame (a ∷ rest) raw tail =
-    (next : Bytes) × frame a raw next × Frames frame rest next tail
-
-abbrev pub Transition : List Layer → Bytes → ℕ → Type 0
-Transition layers raw count =
-    (batches : List Batch) × (claim : Bytes)
-    × (length batches ≡ count)
-    × Frames BatchFrame batches raw claim
-    × can_fit layers batches
-    × (claim ≡ payload (trained layers batches))
-
-abbrev pub Network : Bytes → ℕ → ℕ → Type 0
-Network raw depth count =
-    (layers : List Layer) × (remaining : Bytes)
-    × (length layers ≡ depth)
-    × Frames LayerFrame layers raw remaining
-    × Transition layers remaining count
-
-abbrev pub Valid : Bytes → Type 0
-Valid packet =
-    (depth : ℕ) × (lo : ℕ) × (hi : ℕ)
-    × (take 8 packet ≡ [ 83, 69, 81, 49, depth, 0, lo, hi ])
-    × (1 ≤ depth) × (depth ≤ 64)
-    × (1 ≤ lo + hi * 256) × (lo + hi * 256 ≤ 8192)
-    × Network (drop 8 packet) depth (lo + hi * 256)
 
 abbrev pub Reading : List Exchange → Type 0
 Reading calls = all (is_transfer "read" 0) calls ≡ true

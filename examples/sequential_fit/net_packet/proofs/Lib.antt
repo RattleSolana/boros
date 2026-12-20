@@ -1,0 +1,40 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from native.List use length-append
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl, subst, sym
+from Rattle.net_packet.crate.needs use network-loop-left-preserved-goal,
+    schedule-loop-left-preserved-goal
+from Rattle.net_packet.specs use Bytes, Frames, LayerFrame, BatchFrame
+
+-- Appending a decoded frame extends the exact consumed prefix by one record.
+extend : {A : Type 0} (frame : A → Bytes → Bytes → Type 0)
+    → (xs : List A) (x : A) (raw split tail : Bytes)
+    → Frames frame xs raw split → frame x split tail
+    → Frames frame (xs ++ [ x ]) raw tail
+extend frame [] x raw split tail same last =
+    (tail, subst (λ r. frame x r tail) (sym same) last, refl)
+extend frame (a ∷ xs) x raw split tail (next, first, rest) last =
+    (next, first, extend frame xs x next split tail rest last)
+
+pub schedule-loop-left-preserved {𝓁} : schedule-loop-left-preserved-goal {𝓁}
+schedule-loop-left-preserved known =
+    let old = known.loop-left in
+    let frame = known.batch-b.ensures.sound _ _ known.in-Some.is in
+    (rw (known.push.ensures.value, length-append)
+        (omega only (old.invariant.0, known.loop-left-test.is, known.left.is)),
+     rw (known.push.ensures.value, known.split_at-tail.ensures.rest)
+        (extend BatchFrame old.batches _ known.args.raw.now old.tail.now _
+            old.invariant.1 frame.1))
+
+pub network-loop-left-preserved {𝓁} : network-loop-left-preserved-goal {𝓁}
+network-loop-left-preserved known =
+    let old = known.loop-left in
+    let frame = known.layer-l.ensures.sound _ _ known.in-Some.is in
+    (rw (known.push.ensures.value, length-append)
+        (omega only (old.invariant.0, known.loop-left-test.is, known.left.is)),
+     rw (known.push.ensures.value, known.split_at-tail.ensures.rest)
+        (extend LayerFrame old.layers _ known.args.raw.now old.tail.now _
+            old.invariant.1 frame.1))

@@ -29,7 +29,8 @@ python3 check/reference.py
 echo "=== Proof-enabled builds, executions and negative controls ==="
 python3 check/proof.py "$rattle" --artifacts "$out/verified"
 python3 check/verify.py "$out/verified/verify"
-python3 check/sequential.py "$rattle" --replay "$out/verified/verify_net"
+python3 check/sequential.py "$rattle" --replay "$out/verified/verify_net" \
+    --train "$out/verified/train_net"
 echo "=== Unproved example executables ==="
 sh scripts/build-unproved.sh "$rattle" "$out/unproved"
 python3 check/binaries.py "$out/unproved"
