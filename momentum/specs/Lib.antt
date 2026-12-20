@@ -1,0 +1,158 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- State consists of a layer, a velocity of the same shape, an update
+-- count and two binary64 hyperparameters, in that order.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌/◌
+pub from Rattle.boros.specs use Matrix, Layer, Float
+from Rattle.boros.specs use can_combine, can_predict, filled, layer_shape, matches, moderate,
+    prediction, rate_ok, sgd, sizes_ok, zero_f, zeros, zip_add, zip_mul
+from Rattle.backward.specs use Gradient, can_linear, can_loss, gradients, loss_grad
+from RattleIeee.Compare use le, lt
+from RattleIeee.Float use fin, binary64
+from RattleIeee.Bits use of_bits, to_bits
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from RattleIntegers.Integer use pos
+from std.Bool use false, true
+from std.Path use ◌≡◌
+
+abbrev pub State : Type 0
+State = Layer × Layer × ℕ × Float × Float
+
+abbrev pub compatible : Layer → Layer → Float → Float → Type 0
+compatible p v rate beta = matches p.0 v.0
+    × (le zero_f rate ≡ true) × (le rate (fin false 1 (pos 200)) ≡ true)
+    × (le zero_f beta ≡ true) × (lt beta (fin false 1 (pos 0)) ≡ true)
+    × (p.1.0 ≡ 1) × (p.1.1 ≡ p.0.1) × (v.1.0 ≡ 1) × (v.1.1 ≡ v.0.1)
+
+mod _ (p : Layer) (rate beta : Float) where
+  abbrev fresh : Layer
+  fresh = zeros p.0.0 p.0.1
+
+  abbrev pub can_start : Type 0
+  can_start = layer_shape p.0.0 p.0.1 × compatible p fresh rate beta
+
+  abbrev pub initial : State
+  initial = (p, fresh, 0, rate, beta)
+
+mod _ (v g : Matrix) (beta : Float) where
+  abbrev factor : Matrix
+  factor = (v.0, v.1, filled (v.0 * v.1) beta)
+
+  abbrev carried : Matrix
+  carried = (v.0, v.1, zip_mul factor.2 v.2)
+
+  abbrev pub advanced : Matrix
+  advanced = (v.0, v.1, zip_add carried.2 g.2)
+
+  abbrev pub can_advance : Type 0
+  can_advance = sizes_ok v.0 v.1 × moderate beta
+      × can_combine factor v carried.2 × can_combine carried g advanced.2
+
+mod _ (s : State) (g : Gradient) where
+  abbrev vw : Matrix
+  vw = advanced s.1.0 g.1 s.4
+
+  abbrev vb : Matrix
+  vb = advanced s.1.1 g.2 s.4
+
+  abbrev w : Matrix
+  w = (s.0.0.0, s.0.0.1, sgd s.3 s.0.0.2 vw.2)
+
+  abbrev b : Matrix
+  b = (s.0.1.0, s.0.1.1, sgd s.3 s.0.1.2 vb.2)
+
+  abbrev pub can_apply : Type 0
+  can_apply = (s.2 < 18446744073709551615)
+      × can_advance s.1.0 g.1 s.4 × can_advance s.1.1 g.2 s.4
+      × Rattle.boros.specs.compatible vw vb × rate_ok s.3
+      × can_combine s.0.0 vw w.2 × can_combine s.0.1 vb b.2
+      × Rattle.boros.specs.compatible w b × compatible (w, b) (vw, vb) s.3 s.4
+
+  abbrev pub applied : State
+  applied = ((w, b), (vw, vb), s.2 + 1, s.3, s.4)
+
+mod _ (s : State) (x target : Matrix) where
+  abbrev y : Matrix
+  y = prediction s.0 x
+
+  abbrev g : Matrix
+  g = loss_grad y target
+
+  abbrev pub can_step : Type 0
+  can_step = can_predict s.0 x × can_loss y target × can_linear s.0 x g
+      × can_apply s (gradients s.0 x g)
+
+  abbrev pub stepped : State
+  stepped = applied s (gradients s.0 x g)
+
+-- Metadata occupies four little-endian words. Two equal-sized BOROSLN1
+-- records follow. Their own decoders check exact sizes and value ranges.
+abbrev pub magic : List ℕ
+magic = [ 66, 79, 82, 79, 83, 77, 79, 49 ]
+
+abbrev pub word : Float → List ℕ
+word x = little_endian 8 (to_bits binary64 x)
+
+abbrev pub read_word : List ℕ → Float
+read_word bytes = of_bits binary64 (of_little_endian (take 8 bytes))
+
+abbrev pub encoded : State → List ℕ
+encoded s = ((((magic ++ little_endian 8 s.2) ++ word s.3) ++ word s.4)
+    ++ Rattle.boros.specs.bytes s.0) ++ Rattle.boros.specs.bytes s.1
+
+mod _ (s : State) (file : List ℕ) where
+  abbrev body : List ℕ
+  body = drop 32 file
+
+  abbrev half : ℕ
+  half = length body / 2
+
+  abbrev pub readable : Type 0
+  readable = compatible s.0 s.1 s.3 s.4
+      × (32 ≤ length file) × (take 8 file ≡ magic)
+      × (s.2 ≡ of_little_endian (take 8 (drop 8 file)))
+      × (s.3 ≡ read_word (drop 16 file)) × (s.4 ≡ read_word (drop 24 file))
+      × Rattle.boros.specs.readable s.0 (take half body)
+      × Rattle.boros.specs.readable s.1 (drop half body)
+
+mod _ (a b : State) (x target : Matrix) where
+  abbrev z : Matrix
+  z = prediction a.0 x
+  abbrev hidden : Matrix
+  hidden = (z.0, z.1, Rattle.boros.specs.relu_all z.2)
+  abbrev output : Matrix
+  output = prediction b.0 hidden
+  abbrev output_grad : Matrix
+  output_grad = loss_grad output target
+  abbrev right : Gradient
+  right = gradients b.0 hidden output_grad
+  abbrev to_hidden : Matrix
+  to_hidden = Rattle.backward.specs.relu_grad z right.0
+  abbrev left : Gradient
+  left = gradients a.0 x to_hidden
+
+  abbrev pub can_pair : Type 0
+  can_pair = (a.2 ≡ b.2) × can_predict a.0 x × can_predict b.0 hidden
+      × can_loss output target × can_linear b.0 hidden output_grad
+      × Rattle.backward.specs.can_relu z right.0 × can_linear a.0 x to_hidden
+      × can_apply a left × can_apply b right
+
+  abbrev pub pair : State × State
+  pair = (applied a left, applied b right)
+
+mod _ (s : State) (x target : Matrix) where
+  abbrev pub fitted : ℕ → State
+  fitted zero = s
+  fitted (suc i) = stepped (fitted i) x target
+
+  abbrev pub at_step : ℕ → Type 0
+  at_step i = can_step (fitted i) x target
+
+  abbrev pub accepted : ℕ → Type 0
+  accepted zero = Unit
+  accepted (suc i) = accepted i × at_step i
+
+  abbrev pub can_fit : ℕ → Type 0
+  can_fit count = (x.1 ≡ s.0.0.0) × (x.0 ≡ target.0)
+      × (target.1 ≡ s.0.0.1) × accepted count

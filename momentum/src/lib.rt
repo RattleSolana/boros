@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Full-batch momentum SGD for dense layers. Each accepted update owns
+//! the new parameters, velocity and counter. Rejection preserves the caller.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use backward::LinearGrad;
+use boros::{Linear, Tensor};
+use core::marker::Model;
+use core::slice::copy_chunk_at;
+
+/// A layer and its optimizer state. A velocity has exactly the same shape
+/// and magnitude limits as the parameters it will update.
+#[derive(Drop)]
+pub struct Momentum {
+    layer: Linear,
+    velocity: Linear,
+    steps: u64,
+    rate: f64,
+    beta: f64,
+    ghost valid: { specs.compatible layer velocity rate beta },
+}
+
+impl Model for Momentum {
+    ghost Value = { specs.State };
+    ghost Momentum = { λ layer velocity steps rate beta. (layer, velocity, steps, rate, beta) };
+}
+
+fn advance(old: &Tensor, grad: &Tensor, beta: f64) -> Option<Tensor>
+    ensures accepts {
+        specs.can_advance old.now grad.now beta →
+            result ≡ Some (specs.advanced old.now grad.now beta)
+    }
+    ensures valid {
+        (v : specs.Matrix) → result ≡ Some v → specs.can_advance old.now grad.now beta
+    }
+{
+    let Some(factor) = Tensor::full(old.rows(), old.cols(), beta) else { return None; };
+    let Some(carried) = factor.mul(old) else { return None; };
+    carried.add(grad)
+}
+
+impl Momentum {
+    fn build(layer: Linear, velocity: Linear, steps: u64, rate: f64, beta: f64) -> Option<Self>
+        ensures accepts {
+            specs.compatible layer velocity rate beta →
+                result ≡ Some (layer, velocity, steps, rate, beta)
+        }
+        ensures valid {
+            (v : specs.State) → result ≡ Some v → specs.compatible layer velocity rate beta
+        }
+    {
+        if !(0.0 <= rate && rate <= 1.6069380442589903e60) { return None; }
+        if !(0.0 <= beta && beta < 1.0) { return None; }
+        if layer.weight().rows() != velocity.weight().rows()
+            || layer.weight().cols() != velocity.weight().cols() { return None; }
+        // The wire records store only their weight dimensions.
+        if layer.bias().rows() != 1 || layer.bias().cols() != layer.weight().cols()
+            || velocity.bias().rows() != 1 || velocity.bias().cols() != velocity.weight().cols() {
+            return None;
+        }
+        Some(Self { layer, velocity, steps, rate, beta })
+    }
+
+    /// Start with zero velocity. The learning rate must be in [0, 2^200]
+    /// and the momentum coefficient must be in [0, 1).
+    pub fn new(layer: Linear, rate: f64, beta: f64) -> Option<Self>
+        ensures accepts {
+            specs.can_start layer rate beta → result ≡ Some (specs.initial layer rate beta)
+        }
+        ensures valid {
+            (v : specs.State) → result ≡ Some v → specs.can_start layer rate beta
+        }
+    {
+        let Some(velocity) = Linear::zeros(layer.weight().rows(), layer.weight().cols())
+            else { return None; };
+        Self::build(layer, velocity, 0, rate, beta)
+    }
+
+    pub fn layer(&self) -> &Linear
+        ensures { result.now ≡ self.now.0 }
+    {
+        &self.layer
+    }
+
+    pub fn velocity(&self) -> &Linear
+        ensures { result.now ≡ self.now.1 }
+    {
+        &self.velocity
+    }
+
+    pub fn steps(&self) -> u64
+        ensures { result ≡ self.now.2 }
+    {
+        self.steps
+    }
+
+    pub fn rate(&self) -> f64
+        ensures { result ≡ self.now.3 }
+    {
+        self.rate
+    }
+
+    pub fn beta(&self) -> f64
+        ensures { result ≡ self.now.4 }
+    {
+        self.beta
+    }
+
+    /// Apply an incoming pullback. First compute beta * velocity + gradient
+    /// for both tensors, then subtract rate * new_velocity from the layer.
+    pub fn apply(&self, grad: &LinearGrad) -> Option<Self>
+        ensures accepts {
+            specs.can_apply self.now grad.now → result ≡ Some (specs.applied self.now grad.now)
+        }
+        ensures valid {
+            (v : specs.State) → result ≡ Some v → specs.can_apply self.now grad.now
+        }
+    {
+        if self.steps == u64::MAX { return None; }
+        let Some(vw) = advance(self.velocity.weight(), grad.weight(), self.beta)
+            else { return None; };
+        let Some(vb) = advance(self.velocity.bias(), grad.bias(), self.beta)
+            else { return None; };
+        let Some(velocity) = Linear::new(vw, vb) else { return None; };
+        let Some(w) = self.layer.weight().sgd(velocity.weight(), self.rate)
+            else { return None; };
+        let Some(b) = self.layer.bias().sgd(velocity.bias(), self.rate)
+            else { return None; };
+        let Some(layer) = Linear::new(w, b) else { return None; };
+        Self::build(layer, velocity, self.steps + 1, self.rate, self.beta)
+    }
+
+    /// One full-batch step on the sum of squared prediction errors.
+    pub fn step(&self, x: &Tensor, target: &Tensor) -> Option<Self>
+        ensures accepts {
+            specs.can_step self.now x.now target.now → result ≡ Some (specs.stepped self.now x.now target.now)
+        }
+        ensures valid {
+            (v : specs.State) → result ≡ Some v → specs.can_step self.now x.now target.now
+        }
+    {
+        let Some(prediction) = self.layer.forward(x) else { return None; };
+        let Some(grad) = backward::squared_error(&prediction, target) else { return None; };
+        let Some(layer_grad) = backward::linear(&self.layer, x, &grad) else { return None; };
+        self.apply(&layer_grad)
+    }
+}
+
+fn identical(a: &[u8], b: &[u8]) -> bool
+    ensures { (result ≡ true) ↔ (a.now ≡ b.now) }
+{
+    a == b
+}
+
+impl Momentum {
+    /// BOROSMO1 contains both the parameters and the SGD history.
+    pub fn to_bytes(&self) -> Vec<u8>
+        ensures { result ≡ specs.encoded self.now }
+        ensures readable { specs.readable self.now result }
+    {
+        let model = self.layer.to_bytes();
+        let velocity = self.velocity.to_bytes();
+        let mut bytes: Vec<u8> = Vec::with_capacity(32 + model.len() + velocity.len());
+        bytes.extend_from_slice(b"BOROSMO1");
+        bytes.extend_from_slice(&self.steps.to_le_bytes());
+        bytes.extend_from_slice(&self.rate.to_le_bytes());
+        bytes.extend_from_slice(&self.beta.to_le_bytes());
+        bytes.extend_from_slice(&model);
+        bytes.extend_from_slice(&velocity);
+        bytes
+    }
+
+    /// Both records must decode to matching shapes. Plain BOROSLN1 has
+    /// no optimizer history and must be loaded explicitly via Linear.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self>
+        ensures accepts {
+            (v : specs.State) → specs.readable v bytes.now → result ≡ Some v
+        }
+        ensures valid {
+            (v : specs.State) → result ≡ Some v → specs.readable v bytes.now
+        }
+    {
+        if bytes.len() < 32 { return None; }
+        let [a, b, c, d, e, f, g, h] = copy_chunk_at(bytes, 0);
+        if a != b'B' || b != b'O' || c != b'R' || d != b'O'
+            || e != b'S' || f != b'M' || g != b'O' || h != b'1' { return None; }
+        let steps = u64::from_le_bytes(copy_chunk_at(bytes, 8));
+        let rate = f64::from_le_bytes(copy_chunk_at(bytes, 16));
+        let beta = f64::from_le_bytes(copy_chunk_at(bytes, 24));
+        let payload = bytes.split_at(32).1;
+        let (model, velocity) = payload.split_at(payload.len() / 2);
+        let Some(layer) = Linear::from_bytes(model) else { return None; };
+        let Some(history) = Linear::from_bytes(velocity) else { return None; };
+        Self::build(layer, history, steps, rate, beta)
+    }
+
+    /// Replay one transition from this trusted state. A match covers the
+    /// complete checkpoint including the updated counter and both velocities.
+    pub fn check_transition(&self, x: &Tensor, target: &Tensor, claimed: &[u8]) -> bool
+        ensures sound {
+            result ≡ true → specs.can_step self.now x.now target.now
+                × (claimed.now ≡ specs.encoded (specs.stepped self.now x.now target.now))
+        }
+        ensures complete {
+            specs.can_step self.now x.now target.now →
+            claimed.now ≡ specs.encoded (specs.stepped self.now x.now target.now) →
+                result ≡ true
+        }
+    {
+        let Some(next) = self.step(x, target) else { return false; };
+        identical(next.to_bytes().as_slice(), claimed)
+    }
+}
+
+/// Update Linear → ReLU → Linear as a pair. Both gradients use the old
+/// parameters. The counters must agree and both updates must succeed.
+pub fn mlp_step(
+    first: &Momentum, second: &Momentum, x: &Tensor, target: &Tensor,
+) -> Option<(Momentum, Momentum)>
+    ensures accepts {
+        specs.can_pair first.now second.now x.now target.now →
+            result ≡ Some (specs.pair first.now second.now x.now target.now)
+    }
+    ensures valid {
+        (a b : specs.State) → result ≡ Some (a, b) →
+            specs.can_pair first.now second.now x.now target.now
+    }
+{
+    if first.steps != second.steps { return None; }
+    let Some(z) = first.layer.forward(x) else { return None; };
+    let hidden = z.relu();
+    let Some(prediction) = second.layer.forward(&hidden) else { return None; };
+    let Some(grad) = backward::squared_error(&prediction, target) else { return None; };
+    let Some(right) = backward::linear(&second.layer, &hidden, &grad) else { return None; };
+    let Some(to_hidden) = backward::relu(&z, right.input()) else { return None; };
+    let Some(left) = backward::linear(&first.layer, x, &to_hidden) else { return None; };
+    let Some(next_first) = first.apply(&left) else { return None; };
+    let Some(next_second) = second.apply(&right) else { return None; };
+    Some((next_first, next_second))
+}
+
+impl Momentum {
+    /// Run a checked sequence of full-batch updates. A zero-step fit returns
+    /// an exact snapshot after checking the shapes of the input and target.
+    pub fn fit(&self, x: &Tensor, target: &Tensor, steps: usize) -> Option<Self>
+        ensures accepts {
+            specs.can_fit self.now x.now target.now steps →
+                result ≡ Some (specs.fitted self.now x.now target.now steps)
+        }
+        ensures valid {
+            (v : specs.State) → result ≡ Some v → specs.can_fit self.now x.now target.now steps
+        }
+    {
+        if x.cols() != self.layer.weight().rows() || x.rows() != target.rows()
+            || target.cols() != self.layer.weight().cols() { return None; }
+        if steps == 0 {
+            return Self::from_bytes(&self.to_bytes());
+        }
+        let Some(initial) = self.step(x, target) else { return None; };
+        let mut current = initial;
+        let mut i = 1;
+        while i < steps {
+            let Some(next) = current.step(x, target) else { return None; };
+            current = next;
+            i += 1;
+        }
+        Some(current)
+    }
+
+    /// Replay every step from the current state and compare the entire result.
+    pub fn check_fit(&self, x: &Tensor, target: &Tensor, steps: usize, claimed: &[u8]) -> bool
+        ensures sound {
+            result ≡ true → specs.can_fit self.now x.now target.now steps
+                × (claimed.now ≡ specs.encoded (specs.fitted self.now x.now target.now steps))
+        }
+        ensures complete {
+            specs.can_fit self.now x.now target.now steps →
+            claimed.now ≡ specs.encoded (specs.fitted self.now x.now target.now steps) →
+                result ≡ true
+        }
+    {
+        let Some(next) = self.fit(x, target, steps) else { return false; };
+        identical(next.to_bytes().as_slice(), claimed)
+    }
+}

@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARIES = ["linalg", "checkpoint", "boros", "backward", "parallel", "sequential",
+LIBRARIES = ["linalg", "checkpoint", "boros", "backward", "parallel", "sequential", "momentum",
              "examples/sequential_fit/net_packet"]
 PROGRAMS = [
     "examples/products",
@@ -21,6 +21,7 @@ PROGRAMS = [
     "examples/replay",
     "examples/pullback",
     "examples/threads",
+    "examples/momentum_fit",
     "examples/sequential_fit",
     "examples/sequential_fit/verify_net",
     "examples/sequential_fit/train_net",
@@ -30,6 +31,20 @@ PROGRAMS = [
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
+    (
+        "momentum/src/lib.rt",
+        "Self::build(layer, velocity, self.steps + 1, self.rate, self.beta)",
+        "Self::build(layer, velocity, self.steps, self.rate, self.beta)",
+        "goal returns-clause-accepts",
+        "momentum step count did not advance",
+    ),
+    (
+        "examples/momentum_fit/src/main.rt",
+        "cold.layer().weight().values()[0] != 0.375",
+        "cold.layer().weight().values()[0] != 0.5",
+        "goal returns-then-values-ne",
+        "velocity reset claimed the resumed answer",
+    ),
     (
         "linalg/src/lib.rt",
         "xs[i] * ys[i]",
@@ -241,7 +256,7 @@ def check(rattle, work, artifacts):
             if actual != output(program):
                 raise RuntimeError(f"Unexpected output from {target}")
             hashes[target] = digest(path)
-            if target in ("verify", "verify_net", "train_net", "predict_net"):
+            if target in ("verify", "verify_net", "train_net", "predict_net", "momentum_fit"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
                     raise RuntimeError(f"Review the new verdict before updating the {target} pin")

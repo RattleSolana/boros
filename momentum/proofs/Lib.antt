@@ -1,0 +1,120 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use ℕ, suc, zero, ◌<◌, ◌^◌, ◌/◌
+from Rattle.boros.specs use Layer, readable as layer_file
+from Rattle.core.specs.Lemmas.Text.Pattern use same_bytes
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.momentum.crate.needs use identical-returns-goal,
+    impl-Momentum-2-to_bytes-returns-clause-readable-goal,
+    impl-Momentum-2-from_bytes-returns-clause-valid-goal,
+    impl-Momentum-3-fit-returns-else-step-clause-accepts-goal,
+    impl-Momentum-3-fit-returns-else-step-2-clause-accepts-goal,
+    impl-Momentum-3-fit-loop-i-preserved-goal
+from Rattle.momentum.specs use Float, Matrix, State, accepted, at_step, compatible, encoded,
+    magic, readable, read_word, word
+from RattleIeee.Bits use to_bits
+from RattleIeee.Float use binary64
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits, to_bits-lt
+from RattleSep.Proofs.Ieee.Class use fits
+from RattleTriples.Tests use T
+from native.List use drop_left, length, length-append, take_left
+from native.Nat use le-suc_iff, not-suc-le-zero
+from std.List use List, ◌++◌
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Metadata is bit-preserving, including either sign of zero.
+count-back : (n : ℕ) → n < 2 ^ 64 → of_little_endian (little_endian 8 n) ≡ n
+count-back n bounded = omega only bounded
+
+word-back : (x : Float) (suffix : List ℕ) → T (fits binary64 x)
+    → read_word (word x ++ suffix) ≡ x
+word-back x suffix in-range =
+    let bits = count-back (to_bits binary64 x) (to_bits-lt binary64 x in-range) in
+    rw bits (of_bits-to_bits binary64 x in-range)
+
+roundtrip : (p v : Layer) (steps : ℕ) (rate beta : Float) (left right : List ℕ)
+    → compatible p v rate beta → steps < 2 ^ 64
+    → T (fits binary64 rate) → T (fits binary64 beta)
+    → layer_file p left → layer_file v right
+    → readable (p, v, steps, rate, beta)
+        (((((magic ++ little_endian 8 steps) ++ word rate) ++ word beta) ++ left) ++ right)
+roundtrip p v steps rate beta left right ok bounded lr momentum model velocity =
+    let same : length left ≡ length right =
+        grind_qf only (ok.0, model.2, velocity.2) in
+    let half : length (left ++ right) / 2 ≡ length left =
+        omega only (length-append left right, same) in
+    (ok, omega, refl, sym (count-back steps bounded),
+     sym (word-back rate (word beta ++ (left ++ right)) lr),
+     sym (word-back beta (left ++ right) momentum),
+     rw (half, take_left) model,
+     rw (half, drop_left) velocity)
+
+pub impl-Momentum-2-to_bytes-returns-clause-readable {𝓁} :
+    impl-Momentum-2-to_bytes-returns-clause-readable-goal {𝓁}
+impl-Momentum-2-to_bytes-returns-clause-readable known =
+    let s = known.fields_of-self in
+    let ranges = known.ranges-fields_of-self in
+    let file : known.borrow-extend_from_slice-6.new ≡ encoded known.args.self.now =
+        grind default_tactic in
+    rw (file, s.is)
+        (roundtrip s.layer s.velocity s.steps s.rate s.beta _ _
+            known.invariant_of-self.valid ranges.self-steps ranges.self-rate.0 ranges.self-beta.0
+            (rw known.to_bytes-model.ensures.value at known.to_bytes-model.ensures.readable)
+            (rw known.to_bytes-velocity.ensures.value at known.to_bytes-velocity.ensures.readable))
+
+pub impl-Momentum-2-from_bytes-returns-clause-valid {𝓁} :
+    impl-Momentum-2-from_bytes-returns-clause-valid-goal {𝓁}
+impl-Momentum-2-from_bytes-returns-clause-valid known v ok =
+    let aligned = known.build.ensures.valid v ok in
+    let restored = known.build.ensures.accepts aligned in
+    let model = known.from_bytes-layer.ensures.valid _ known.in-Some.is in
+    let velocity = known.from_bytes-history.ensures.valid _ known.in-Some-from_bytes.is in
+    grind_qf
+
+pub identical-returns {𝓁} : identical-returns-goal {𝓁}
+identical-returns known =
+    rw known.eq.ensures.value (same_bytes known.args.a.now known.args.b.now)
+
+-- A successful run requires every update, including the one currently
+-- under consideration, to have met its bounds and counter precondition.
+mod _ (s : State) (x y : Matrix) where
+  accepted-at : (count i : ℕ) → i < count → accepted s x y count → at_step s x y i
+  accepted-at zero _ bound _ = absurd (not-suc-le-zero bound)
+  accepted-at (suc count) i bound ok =
+      elim (le-suc_iff.0 bound)
+      [ inl earlier ↦ accepted-at count i earlier ok.0
+      | inr last ↦ let same : count ≡ i = omega only last in
+          subst (at_step s x y) same ok.1 ]
+
+pub impl-Momentum-3-fit-returns-else-step-clause-accepts {𝓁} :
+    impl-Momentum-3-fit-returns-else-step-clause-accepts-goal {𝓁}
+impl-Momentum-3-fit-returns-else-step-clause-accepts known ok =
+    let args = known.args in
+    let first = accepted-at args.self.now args.x.now args.target.now args.steps 0
+        (omega only known.if-steps-eq0.is) ok.3 in
+    let permitted = known.step-initial.ensures.accepts first in
+    grind_qf only (permitted, known.in-None.is)
+
+pub impl-Momentum-3-fit-returns-else-step-2-clause-accepts {𝓁} :
+    impl-Momentum-3-fit-returns-else-step-2-clause-accepts-goal {𝓁}
+impl-Momentum-3-fit-returns-else-step-2-clause-accepts known ok =
+    let args = known.args in
+    let current = accepted-at args.self.now args.x.now args.target.now args.steps known.loop-i.i
+        known.loop-i-test.is ok.3 in
+    let permitted = known.step-next.ensures.accepts (rw known.loop-i.invariant.1 current) in
+    grind_qf only (permitted, known.in-None-step.is)
+
+pub impl-Momentum-3-fit-loop-i-preserved {𝓁} : impl-Momentum-3-fit-loop-i-preserved-goal {𝓁}
+impl-Momentum-3-fit-loop-i-preserved known =
+    let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+    let valid = known.step-next.ensures.valid _ known.in-Some-step.is in
+    let result = some-injective _ _
+        (sym known.in-Some-step.is ∙ known.step-next.ensures.accepts valid) in
+    (omega only (next, known.loop-i-test.is),
+     rw next (rw known.loop-i.invariant.1 at result),
+     rw next (known.loop-i.invariant.2, rw known.loop-i.invariant.1 at valid))

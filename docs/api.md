@@ -34,6 +34,12 @@ The [backward API](../examples/pullback/README.md) takes the original forward op
 - [`sequential`](../examples/sequential_fit/README.md) trains a dense network with 1–64 layers. `forward` takes a slice of Linear layers, `step` returns all updated layers together, and `fit` applies a nonempty slice of `Batch` values in order. Each batch has its own rate. `check_transition` compares every byte of the concatenated final layers.
 - [`parallel`](../examples/threads/README.md) applies `matmul`, `forward` or `fit` to two independent output blocks sharing immutable inputs. It returns an ordered pair, or `None` if either computation fails. For one full matrix, interleave blocks by row. A pair can hold 128 output columns in total.
 
+## Momentum SGD
+
+[`momentum::Momentum`](../examples/momentum_fit/README.md) owns a Linear layer, its velocity, an update count, a rate and a momentum coefficient. `step` and `fit` return a new state. `apply` accepts a typed gradient. `momentum::mlp_step` updates two synchronized states from one Linear → ReLU → Linear pass. Preserve both states together when continuing a network.
+
+`to_bytes` and `from_bytes` use the [BOROSMO1 format](../examples/momentum_fit/README.md#checkpoint-layout). `check_fit` verifies a proposed final state against every byte from a specified starting state and batch, including velocity. An ordinary BOROSLN1 file holds parameters alone.
+
 ## Experimental `nn` interface
 
 The remaining examples use [`nn`](../nn/src/lib.rt), built with proofs disabled in the Rattle Rust dialect. It offers descriptive errors, disk I/O and autodiff. Its `try_` names and legacy constructors have different signatures from `boros`. Read the [verification boundary](verification.md) before using them.

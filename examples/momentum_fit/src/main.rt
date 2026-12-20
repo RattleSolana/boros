@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Save after the first update, restore optimizer history, and verify the next step.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::{Linear, Tensor};
+use momentum::Momentum;
+
+fn resume() -> u8
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::full(1, 1, 1.0) else { return 1; };
+    let Some(layer) = Linear::zeros(1, 1) else { return 2; };
+    let Some(start) = Momentum::new(layer, 0.125, 0.5) else { return 3; };
+    let Some(first) = start.step(&x, &x) else { return 4; };
+    let saved = first.to_bytes();
+    if saved.len() != 84 || !start.check_transition(&x, &x, &saved) { return 5; }
+    let Some(restored) = Momentum::from_bytes(&saved) else { return 6; };
+    if restored.steps() != 1 || restored.rate() != 0.125 || restored.beta() != 0.5 { return 7; }
+    if restored.layer().weight().values()[0] != 0.25 { return 8; }
+    if restored.velocity().weight().values()[0] != -2.0 { return 9; }
+
+    let Some(resumed) = restored.step(&x, &x) else { return 10; };
+    if resumed.steps() != 2 || resumed.layer().weight().values()[0] != 0.5 { return 11; }
+    if resumed.layer().bias().values()[0] != 0.5 { return 12; }
+    let claimed = resumed.to_bytes();
+    if !first.check_transition(&x, &x, &claimed) { return 13; }
+    if !start.check_fit(&x, &x, 2, &claimed) { return 19; }
+
+    0
+}
+
+fn layer_only() -> u8
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::full(1, 1, 1.0) else { return 1; };
+    let Some(layer) = Linear::zeros(1, 1) else { return 2; };
+    let Some(start) = Momentum::new(layer, 0.125, 0.5) else { return 3; };
+    let Some(first) = start.step(&x, &x) else { return 4; };
+    // A layer-only save loses velocity and resets the counter.
+    let plain = first.layer().to_bytes();
+    if Momentum::from_bytes(&plain).is_some() { return 14; }
+    let Some(p) = Linear::from_bytes(&plain) else { return 15; };
+    let Some(reset) = Momentum::new(p, 0.125, 0.5) else { return 16; };
+    let Some(cold) = reset.step(&x, &x) else { return 17; };
+    if cold.layer().weight().values()[0] != 0.375 { return 18; }
+    0
+}
+
+fn rejects() -> u8
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::full(1, 1, 1.0) else { return 20; };
+    let Some(y) = Tensor::full(1, 1, 1.6069380442589903e60) else { return 21; };
+    let Some(layer) = Linear::zeros(1, 1) else { return 22; };
+    if Momentum::new(layer, 0.125, 1.0).is_some() { return 23; }
+    let Some(p) = Linear::zeros(1, 1) else { return 24; };
+    let Some(state) = Momentum::new(p, 0.125, 0.0) else { return 25; };
+    if state.step(&x, &y).is_some() { return 26; }
+    if state.steps() != 0 || state.layer().weight().values()[0] != 0.0 { return 27; }
+    let Some(b) = state.fit(&x, &x, 2) else { return 28; };
+    if b.steps() != 2 { return 29; }
+    if b.layer().weight().values()[0] != 0.375 { return 30; }
+    0
+}
+
+// Both pullbacks see the original network. After step one the hidden unit
+// switches off, and the first layer continues to move through its velocity.
+fn network() -> u8
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::full(1, 0, 0.0) else { return 40; };
+    let Some(y) = Tensor::full(1, 1, 0.0) else { return 41; };
+    let Some(w1) = Tensor::full(0, 1, 0.0) else { return 42; };
+    let Some(w2) = Tensor::full(1, 1, 2.0) else { return 43; };
+    let Some(b1) = Tensor::full(1, 1, 1.0) else { return 44; };
+    let Some(b2) = Tensor::full(1, 1, 0.0) else { return 45; };
+    let Some(p) = Linear::new(w1, b1) else { return 46; };
+    let Some(q) = Linear::new(w2, b2) else { return 47; };
+    let Some(a) = Momentum::new(p, 0.125, 0.5) else { return 48; };
+    let Some(b) = Momentum::new(q, 0.125, 0.5) else { return 49; };
+    let Some((c, d)) = momentum::mlp_step(&a, &b, &x, &y) else { return 50; };
+    if c.layer().bias().values()[0] != 0.0 || d.layer().weight().values()[0] != 1.5 {
+        return 51;
+    }
+    if momentum::mlp_step(&a, &d, &x, &y).is_some() { return 52; }
+    let Some((e, f)) = momentum::mlp_step(&c, &d, &x, &y) else { return 53; };
+    if e.layer().bias().values()[0] != -0.5 || f.layer().weight().values()[0] != 1.25 {
+        return 54;
+    }
+    0
+}
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    if resume() != 0 { return 1; }
+    if layer_only() != 0 { return 2; }
+    if rejects() != 0 { return 3; }
+    network()
+}

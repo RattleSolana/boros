@@ -43,6 +43,10 @@ let Some(next) = saved.fit(&x, &y, 0.125, 1) else { return 10; };
 
 The proof checks these results for the example. The library contracts establish the binary64 update rule and bit-preserving checkpoint round trip for supported inputs. A training run can reject invalid shapes, nonfinite values or an out-of-range intermediate. The proof makes no claim that every dataset will converge.
 
+### Keep the optimizer state
+
+With momentum, two models can have identical weights and still take different next steps. The [checked momentum example](examples/momentum_fit/README.md) saves the velocities, learning rate, momentum coefficient, update count and layer. Reloading the whole state gives a weight of **0.5** after the next update. Resetting the velocity gives **0.375**.
+
 ### Check another worker's result
 
 Given a starting layer and the intended training inputs, [replay a claim](examples/replay/README.md) before accepting a checkpoint.
@@ -169,6 +173,7 @@ Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-
 | Check an external training result | [Standard-input verifier](verify/README.md) | Proof-enabled verifier, experimental CSV helper |
 | Check signed jobs and resume on a second host | [Multi-party run](boros_run/README.md) | Proof-enabled replay, experimental host and worker |
 | Backpropagate through Linear and ReLU layers | [Two-layer update](examples/pullback/README.md) | Proof-enabled |
+| Resume SGD with momentum | [Optimizer state](examples/momentum_fit/README.md) | Proof-enabled |
 | Train two output blocks concurrently | [Threads](examples/threads/README.md) | Proof-enabled |
 | Predict with a saved network | [PRD1 predictor](examples/sequential_fit/predict_net/README.md) | Proof-enabled scores on stdout |
 | Train a network from bytes on stdin | [FIT1 trainer](examples/sequential_fit/train_net/src/main.rt) | Proof-enabled input, computation and output |

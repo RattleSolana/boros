@@ -27,4 +27,5 @@ exec "$r/build/rattle" build --unproved "$mode" --threads 1 --crate-name "$4" --
     backward=backward/src/lib.rt,boros,linalg,core,std \
     parallel=parallel/src/lib.rt,boros,core,std \
     sequential=sequential/src/lib.rt,boros,backward,core,std \
-    "$4=$5,boros,backward,parallel,sequential,linalg,checkpoint,core,std"
+    momentum=momentum/src/lib.rt,boros,backward,core,std \
+    "$4=$5,boros,backward,parallel,sequential,momentum,linalg,checkpoint,core,std"

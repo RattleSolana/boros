@@ -1,0 +1,15 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from std.Path use ◌≡◌
+from Rattle.momentum.crate.given use impl-Momentum-3-fit-given
+from Rattle.momentum.specs use accepted, fitted
+
+abbrev pub impl-Momentum-3-fit {𝓁} : impl-Momentum-3-fit-given {𝓁, _}
+impl-Momentum-3-fit = record {
+  loop-i = λ now. (now.i ≤ now.steps)
+      × (now.current ≡ fitted now.self.now now.x.now now.target.now now.i)
+      × accepted now.self.now now.x.now now.target.now now.i;
+  loop-i-measure = λ now. now.steps - now.i;
+}

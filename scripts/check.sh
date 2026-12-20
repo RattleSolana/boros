@@ -44,7 +44,7 @@ else
     echo "Skipping signed run tests. Install boros_run/requirements.txt to include them."
 fi
 echo "=== Unproved compiled differential, guard and persistence tests ==="
-for test in matmul_differential tensor_bounds model_errors linear_errors linear_grad checkpoint linear_persistence adam fit autodiff backward threads models; do
+for test in matmul_differential tensor_bounds model_errors linear_errors linear_grad checkpoint linear_persistence adam fit autodiff backward threads momentum models; do
     python3 "check/$test.py" "$rattle"
 done
 (
