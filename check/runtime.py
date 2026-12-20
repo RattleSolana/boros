@@ -97,6 +97,19 @@ def test(tmp, directory, archive):
         shutil.copyfile(tmp / "signer/public.hex", tmp / "trusted.hex")
         auth = ["--owner", "trusted.hex"]
         sign = ["--sign-with", "signer"]
+    (tmp / "xor.csv").write_text("0,0,0\n0,1,1\n1,0,1\n1,1,0\n")
+    wide_options = ["--classes", "2", "--hidden", "80", "--loss", "cross_entropy",
+                    "--optimizer", "adamw", "--lr", ".02", "--batch-size", "128"]
+    part = run([trainer, "train", "xor.csv", *wide_options, "--epochs", "25",
+                "--out", "wide.bnet", *sign], tmp)
+    joined = run([link, "resume", "wide.bnet", "xor.csv", "--epochs", "30",
+                  "--out", "wide-end.bnet", "--expect", part, *auth, *sign], tmp)
+    full = run([trainer, "train", "xor.csv", *wide_options, "--epochs", "55",
+                "--out", "wide-full.bnet", *sign], tmp)
+    if joined != full:
+        raise AssertionError("AdamW state changed after relocation")
+    run([link, "verify", "wide-end.bnet", "xor.csv", "--expect", joined, "--expanded", *auth], tmp)
+    print("A second runtime resumed AdamW with matching moments, parameters and checkpoint digest")
     head = run([trainer, "train", "data.csv", *options, "--epochs", "4",
                 "--out", "first.bnet", *sign], tmp)
     if head != hashlib.sha256((tmp / "first.bnet").read_bytes()).hexdigest():

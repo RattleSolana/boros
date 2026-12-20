@@ -162,7 +162,7 @@ def chunks(tmp):
 def invalid(tmp):
     m = Sequential(1, 1, seed=0)
     for call in (
-        lambda: Sequential(1), lambda: Sequential(*(1,) * 66), lambda: Sequential(65, 1),
+        lambda: Sequential(1), lambda: Sequential(*(1,) * 66), lambda: Sequential(4097, 1),
         lambda: Sequential(2, 3, 2, seed=0), lambda: Sequential(False, 1),
         lambda: Sequential(1, 1, classifier=True), lambda: Sequential(1, 1, scale=0),
         lambda: m.predict([]), lambda: m.predict([1]), lambda: m.predict([[float("inf")]]),
@@ -230,7 +230,7 @@ def invalid(tmp):
 def commands(tmp):
     x, query = ROOT / "examples/csv/train.csv", ROOT / "examples/csv/predict.csv"
     a, b = tmp / "cli.bnet", tmp / "more.bnet"
-    require(cli("doctor").count("matches") == 8, "missing programs")
+    require(cli("doctor").count("matches") == 12, "missing programs")
     head = cli("train", x, "--seed", "0", "--outputs", "1", "--lr", ".25", "--no-shuffle",
                "--batch-size", "2", "--epochs", "4", "--out", a)
     require(head == digest(a.read_bytes()), "wrong CLI head")

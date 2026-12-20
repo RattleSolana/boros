@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import Sequential, load, classification
+from . import Sequential, load, classification, optim
 from .data import csv_rows, csv_training
 from .runtime import PROGRAMS, executable
 
@@ -39,7 +39,7 @@ def arguments():
         cmd = commands.add_parser(name, help=description, description=description)
         link = name in ("submit", "verify-submission")
         if name != "train":
-            cmd.add_argument("model", type=Path, help="BOROSNET1 checkpoint")
+            cmd.add_argument("model", type=Path, help="Boros network checkpoint")
             cmd.add_argument("--owner", type=Path, help="trusted public.hex for a signed model")
             cmd.add_argument("--expect", required=link,
                              help="independently pinned checkpoint SHA-256")
@@ -54,12 +54,17 @@ def arguments():
             cmd.add_argument("data", type=Path, help="headerless, unquoted CSV")
         if name == "train":
             mode = cmd.add_mutually_exclusive_group(required=True)
-            mode.add_argument("--outputs", type=int, choices=range(1, 65), metavar="N",
+            mode.add_argument("--outputs", type=int, choices=range(1, 4097), metavar="N",
                               help="last N columns are regression targets")
-            mode.add_argument("--classes", type=int, choices=range(2, 65), metavar="N",
+            mode.add_argument("--classes", type=int, choices=range(2, 4097), metavar="N",
                               help="last column contains integers from 0 through N-1")
             cmd.add_argument("--hidden", type=int, nargs="+", metavar="WIDTH",
                              help="hidden widths, e.g. --hidden 16 8")
+            cmd.add_argument("--loss", choices=["squared_error", "mse", "cross_entropy"],
+                             default="squared_error")
+            cmd.add_argument("--optimizer", choices=["sgd", "adam", "adamw"])
+            cmd.add_argument("--momentum", type=float, help="coefficient for SGD")
+            cmd.add_argument("--weight-decay", type=float, help="AdamW decay, default 0.01")
             cmd.add_argument("--seed", type=int, default=12345,
                              help="initialization seed, use 0 for zero-initialized single layer")
             cmd.add_argument("--scale", type=float, default=1.0,
@@ -71,29 +76,50 @@ def arguments():
         if name in ("train", "resume") or link:
             cmd.add_argument("--epochs", type=int, default=1, help="additional full passes")
             cmd.add_argument("--lr", type=float, help="learning rate before division by batch size")
-            cmd.add_argument("--batch-size", type=int, help="mini-batch size, 1–64")
+            cmd.add_argument("--batch-size", type=int, help="mini-batch size, up to 4096 in v2")
             order = cmd.add_mutually_exclusive_group()
             order.add_argument("--shuffle-seed", type=int, help="epoch-specific shuffling seed")
             order.add_argument("--no-shuffle", action="store_true", help="keep CSV row order")
         if name == "verify":
             cmd.add_argument("--expanded", action="store_true",
-                             help="replay explicit batches through the SEQ1 verifier")
+                             help="expand each selected row separately for replay")
         if name == "diagnose":
             cmd.add_argument("--limit", type=int, default=16, help="report at most N changed bytes")
         if name == "predict":
-            cmd.add_argument("--scores", action="store_true", help="print raw output rows")
+            options = cmd.add_mutually_exclusive_group()
+            options.add_argument("--scores", action="store_true", help="print raw output rows")
+            options.add_argument("--probabilities", action="store_true", help="print softmax rows")
+            options.add_argument("--log-probabilities", action="store_true", help="print log softmax")
     return parser
 
 
 def describe(model):
     from boros_run.records import digest
     return {
+        "format": "BOROSNET2" if model._wide else "BOROSNET1",
+        "loss": model.loss, "optimizer": {"name": type(model.optimizer).__name__,
+                                          **asdict(model.optimizer)},
+        "state_sha256": digest(model.state_bytes),
         "widths": list(model.widths), "classifier": model.classifier,
         "epochs": model.epochs, "updates": model.updates, "seed": model.seed,
         "scale": model.scale, "parameter_sha256": digest(model.parameters),
         "schedule": [asdict(phase) for phase in model.schedule],
         "replay_required": model.replay_required, "signing_required": model.signing_required,
     }
+
+
+def _optimizer(args):
+    if args.momentum is not None and args.optimizer not in (None, "sgd"):
+        raise ValueError("--momentum applies to SGD")
+    if args.weight_decay is not None and args.optimizer != "adamw":
+        raise ValueError("--weight-decay requires --optimizer adamw")
+    if args.optimizer == "adamw":
+        return optim.AdamW(weight_decay=0.01 if args.weight_decay is None else args.weight_decay)
+    if args.optimizer == "adam":
+        return optim.Adam()
+    if args.optimizer or args.momentum is not None or (args.batch_size or 0) > 64:
+        return optim.SGD(momentum=0 if args.momentum is None else args.momentum)
+    return None
 
 
 def main(args):
@@ -131,7 +157,8 @@ def main(args):
         n = args.classes if classifier else args.outputs
         x, y = csv_training(args.data, n, classifier)
         model = Sequential(len(x[0]), *(args.hidden or ()), n, seed=args.seed,
-                           scale=args.scale, classifier=classifier)
+                           scale=args.scale, classifier=classifier, loss=args.loss,
+                           optimizer=_optimizer(args))
     else:
         model = load(args.model, owner=args.owner, expect=args.expect)
         if args.command == "inspect":
@@ -139,7 +166,11 @@ def main(args):
             return
         if args.command == "predict":
             data = csv_rows(args.data)
-            if model.classifier and not args.scores:
+            if args.probabilities:
+                predicted = model.predict_proba(data)
+            elif args.log_probabilities:
+                predicted = model.log_softmax(data)
+            elif model.classifier and not args.scores:
                 predicted = classification.classify(model, data)
             else:
                 predicted = model.scores(data)

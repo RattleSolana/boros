@@ -41,6 +41,10 @@ python3 -B examples/indexed_fit/check.py --binary "$out/verified/indexed_fit" \
 python3 -B examples/permutation/check.py --binary "$out/verified/permutation"
 echo "=== Python interface and portable runtime ==="
 BOROS_BIN_DIR="$out/verified" python3 -B check/network.py
+BOROS_BIN_DIR="$out/verified" python3 -B check/dense.py
+if python3 -c 'import torch' 2>/dev/null; then
+    BOROS_BIN_DIR="$out/verified" python3 -B check/dense_torch.py
+fi
 python3 -B check/runtime.py --verified "$out/verified"
 echo "=== Unproved example executables ==="
 sh scripts/build-unproved.sh "$rattle" "$out/unproved"

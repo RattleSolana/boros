@@ -37,8 +37,8 @@ def number(name, value, low=-LIMIT, high=LIMIT):
 def csv_rows(path):
     """Read an unquoted numeric CSV as rows, with no rescaling or target conversion."""
     for i, line in enumerate(read(path, 64 << 20).decode("ascii").splitlines(), 1):
-        fields = line.split(",", 128)
-        require(i <= MAX_ROWS and 1 <= len(fields) <= 128, f"invalid CSV shape at row {i}")
+        fields = line.split(",", 8192)
+        require(i <= MAX_ROWS and 1 <= len(fields) <= 8192, f"invalid CSV shape at row {i}")
         try:
             yield [float(value) for value in fields]
         except ValueError as exc:
@@ -49,7 +49,7 @@ def csv_training(path, outputs, classifier):
     x, y = [], []
     count = 1 if classifier else outputs
     for i, row in enumerate(csv_rows(path), 1):
-        require(count < len(row) <= 64 + count and (not x or len(row) == len(x[0]) + count),
+        require(count < len(row) <= 4096 + count and (not x or len(row) == len(x[0]) + count),
                 f"unexpected CSV width at row {i}")
         x.append(row[:-count])
         y.append(row[-1] if classifier else row[-count:])
@@ -76,13 +76,16 @@ def rows(values, width, scale=1.0):
 
 
 def classes(labels, width):
-    options = [pack([float(i == label) for i in range(width)]) for label in range(width)]
+    options = {}
     result = []
     for i, label in enumerate(labels, 1):
         require(i <= MAX_ROWS, "too many labels")
         label = number("class label", label, 0, width-1)
         require(label.is_integer(), f"expected an integer label at row {i}")
-        result.append(options[int(label)])
+        label = int(label)
+        if label not in options:
+            options[label] = bytes(label * 8) + struct.pack("<d", 1.0) + bytes((width-label-1) * 8)
+        result.append(options[label])
     return tuple(result)
 
 
@@ -124,7 +127,7 @@ class Phase:
 
     def __post_init__(self):
         integer("epochs", self.epochs, 1, MAX_EPOCHS)
-        integer("batch size", self.batch_size, 1, 64)
+        integer("batch size", self.batch_size, 1, 4096)
         if self.shuffle_seed is not None:
             integer("shuffle seed", self.shuffle_seed, 1, MODULUS - MAX_EPOCHS)
         object.__setattr__(self, "lr", number("learning rate", self.lr, 0))
@@ -143,14 +146,35 @@ def merge(phases, phase):
     return (*phases, phase)
 
 
+def feature_rows(values, model):
+    """Keep contiguous unsigned-byte images compact when the divisor is exactly 255."""
+    width = model.widths[0]
+    if model._wide and model.scale == 255.0:
+        try:
+            buf = memoryview(values)
+        except TypeError:
+            buf = None
+        if buf is not None and buf.format == "B" and buf.ndim == 2 and buf.c_contiguous:
+            count, columns = buf.shape
+            integer("row count", count, 1, MAX_ROWS)
+            require(columns == width, f"expected {width} feature columns")
+            flat = memoryview(buf.tobytes())
+            return tuple(flat[i:i+width] for i in range(0, len(flat), width)), True
+    return rows(values, width, model.scale), False
+
+
 class Dataset:
     def __init__(self, features, targets, model):
         self.k, self.n = model.widths[0], model.widths[-1]
-        self.x = rows(features, self.k, model.scale)
+        self.x, self.packed = feature_rows(features, model)
         self.y = (classes(targets, self.n) if model.classifier else rows(targets, self.n))
         self.count = len(self.x)
         require(len(self.y) == self.count, "expected one target per feature row")
-        h = hashlib.sha256(b"Boros/DenseData/v1\0" + struct.pack("<IBB", self.count, self.k, self.n))
+        if model._wide:
+            header = struct.pack("<IHHB", self.count, self.k, self.n, self.packed)
+            h = hashlib.sha256(b"Boros/DenseData/v2\0" + header)
+        else:
+            h = hashlib.sha256(b"Boros/DenseData/v1\0" + struct.pack("<IBB", self.count, self.k, self.n))
         for x, y in zip(self.x, self.y, strict=True):
             h.update(x)
             h.update(y)

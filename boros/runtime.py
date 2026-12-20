@@ -14,6 +14,8 @@ from verify.packet import layer, read, size
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = Path("examples/sequential_fit")
 PROGRAMS = {
+    "dense_net": Path("examples/dense_net"), "dense_predict": Path("examples/dense_predict"),
+    "dense_verify": Path("examples/dense_verify"), "dense_diff": Path("examples/dense_diff"),
     "train_net": TARGET / "train_net", "verify_net": TARGET / "verify_net",
     "predict_net": TARGET / "predict_net", "diff_net": TARGET / "diff_net",
     "permutation": Path("examples/permutation"), "indexed_fit": Path("examples/indexed_fit"),

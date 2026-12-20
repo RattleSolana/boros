@@ -20,7 +20,7 @@ Train a neural network, save its parameters and check someone else's result by r
 
 **[Three local workers trained one network.](examples/handoff/README.md)** Each trained for 40 epochs. All 38,500 parameter bytes matched uninterrupted training. Then the last worker signed a checkpoint with [one flipped bit](docs/one-bit.md). Every test prediction stayed the same. Replay rejected the checkpoint and [located the bit](examples/sequential_fit/diff_net/README.md) in the bias for digit 9.
 
-**CPU alpha** · x86-64 Linux with AVX2 · binary64 · Rattle tensors up to 4,096 × 4,096 · BOROSLN1 layers up to 64 × 64 · [Apache-2.0](LICENSE)
+**CPU alpha** · x86-64 Linux with AVX2 · binary64 · Rattle tensors up to 4,096 × 4,096 · dense layers up to 4,096 wide · [Apache-2.0](LICENSE)
 
 ## Try it with Python
 
@@ -34,6 +34,17 @@ y = [0, 1, 1, 0]
 model = Sequential(2, 8, 2, classifier=True).fit(x, y, epochs=200, lr=0.1)
 assert model.verify(x, y)
 print(model.predict(x))  # [0, 1, 1, 0]
+```
+
+For larger networks, [use dense v2](docs/runtime.md#dense-v2). Choose SGD with momentum, Adam or AdamW. The checkpoint includes every velocity or moment and the update count. Replay compares all of them, even when a changed slot leaves every current prediction intact.
+
+```python
+from boros import Sequential, optim
+
+model = Sequential(784, 128, 10, classifier=True, loss="cross_entropy",
+                   optimizer=optim.SGD(lr=0.05, momentum=0.9), scale=255)
+# images has shape [rows, 784] and labels is a vector of class indices.
+# trained = model.fit(images, labels, epochs=12, batch_size=128)
 ```
 
 The [runtime guide](docs/runtime.md) covers saving, resuming, verification and signing. Python handles the data and calls proof-enabled Rattle programs for training, replay and prediction.

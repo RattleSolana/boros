@@ -4,7 +4,6 @@
 from pathlib import Path
 
 from boros_run.records import digest, encode, load_record, require, unhex, unique_write
-from . import runtime
 from .data import csv_training, merge
 from .network import Sequential, _INHERIT, _signature_tools
 
@@ -48,8 +47,8 @@ def submit(parent, x, y=None, *, out, expect, sign_with, owner=None, context=Non
     child = original.fit(x, y, epochs=phase.epochs, lr=phase.lr,
                          batch_size=phase.batch_size, shuffle_seed=phase.shuffle_seed)
     # Only a successful fit can reach the signing step. Sign the ordinary
-    # BOROSNET1 checkpoint and the separate parent link with the very same key.
-    checkpoint = encode(tools.sign(key, "network", child._description()))
+    # checkpoint and the separate parent link with the very same key.
+    checkpoint = child._checkpoint(key)
     head = digest(checkpoint)
     receipt = tools.sign(key, "submission", dict(agreement, candidate=head))
     directory.mkdir(mode=0o700)
@@ -83,8 +82,7 @@ def verify(parent, x, y=None, *, submission, expect, worker, owner=None, context
             "submission differs from the expected parent, context or training settings")
     candidate = Sequential._load(directory / "candidate.bnet", identity, head)
     data = original._dataset(x, y)
-    require((candidate.widths, candidate.classifier, candidate.seed, candidate.scale) ==
-            (original.widths, original.classifier, original.seed, original.scale),
+    require(encode(candidate._settings()) == encode(original._settings()),
             "candidate model settings differ from the parent")
     require(candidate._state.count == data.count and candidate._state.dataset == data.digest,
             "candidate belongs to different training data")
@@ -97,6 +95,6 @@ def verify(parent, x, y=None, *, submission, expect, worker, owner=None, context
         original._replay(data)
     else:
         original.verify()
-    runtime.execute(original.parameters, original.widths, data, (phase,), original.epochs,
-                    claim=candidate.parameters)
+    original._execute(original.state_bytes, data, (phase,), epoch=original.epochs,
+                      completed=original.updates, claim=candidate.state_bytes)
     return head

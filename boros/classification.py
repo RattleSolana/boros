@@ -39,6 +39,9 @@ def _references(values, count, width):
 
 def _run(model, x, y):
     require(model.classifier, "expected a classifier")
+    if model._wide:
+        from .wide import predict
+        return predict(model, x, 3 if y is None else 4, y)
     k, n = model.widths[0], model.widths[-1]
     features = rows(x, k, model.scale)
     refs = b"" if y is None else _references(y, len(features), n)

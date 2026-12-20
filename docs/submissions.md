@@ -4,7 +4,7 @@ A colleague has continued your training run. You want to check three things befo
 
 1. Did the worker sign an update to **this exact file**, including the parent's signature?
 2. Did the worker agree to your training settings and, optionally, the rules for this task?
-3. Does the requested continuation produce every byte of the submitted parameters?
+3. Does the requested continuation produce every byte of the submitted parameters and optimizer state?
 
 `boros submit` packages a signed checkpoint with a signed answer to the first two questions. `boros verify-submission` checks both records and replays the arithmetic before it prints the new SHA-256. A regular [resume](runtime.md#sign-and-resume) still works when you only need the checkpoint.
 
@@ -78,7 +78,7 @@ You can also pass a single training CSV path in place of `x, y`. The arguments `
 
 ## What gets checked
 
-- `candidate.bnet` is an ordinary signed `BOROSNET1` checkpoint.
+- `candidate.bnet` is a signed `BOROSNET1` or `BOROSNET2` checkpoint. The candidate must use the same initialization, architecture, scale, loss and optimizer configuration as its pinned parent. V2 replay includes every velocity or moment and continues the bias-correction step counter.
 - `submission.json` is a canonical `BOROSSUB1` record signed by the same key in a distinct Ed25519 message domain. It contains the parent and candidate file digests, worker public key, context and exact phase settings. The learning rate uses Python's hexadecimal float representation.
 - The [receiver](../boros/submission.py) checks the model configuration, ordered training data digest and full training schedule. It handles a phase that merges into the previous phase and distinguishes positive and negative zero learning rates.
 - The receiver replays the parent from initialization and checks the agreed continuation starting at the parent's epoch offset. [Rattle executables](verification.md) check the numerical work. Python handles the file formats, signature checks, schedule construction, data preparation and orchestration.

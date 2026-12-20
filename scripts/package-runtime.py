@@ -10,6 +10,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
+    "dense_net": "examples/dense_net",
+    "dense_verify": "examples/dense_verify",
+    "dense_predict": "examples/dense_predict",
+    "dense_diff": "examples/dense_diff",
     "train_net": "examples/sequential_fit/train_net",
     "verify_net": "examples/sequential_fit/verify_net",
     "predict_net": "examples/sequential_fit/predict_net",
@@ -24,7 +28,7 @@ TARGETS = {
 FILES = (
     "LICENSE", "NOTICE", "RATTLE_COMPILER.sha256", "RATTLE_REVISION",
     "boros/__init__.py", "boros/__main__.py", "boros/data.py", "boros/network.py", "boros/runtime.py",
-    "boros/classification.py", "boros/submission.py",
+    "boros/classification.py", "boros/submission.py", "boros/optim.py", "boros/wide.py",
     "boros_run/__init__.py", "boros_run/__main__.py", "boros_run/requirements.txt",
     "boros_run/records.py", "boros_run/signing.py", "boros_run/protocol.py", "boros_run/execution.py",
     "verify/__init__.py", "verify/packet.py", "verify/differences.py",
