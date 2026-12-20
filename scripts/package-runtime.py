@@ -16,6 +16,7 @@ TARGETS = {
     "diff_net": "examples/sequential_fit/diff_net",
     "classify_net": "examples/classify_net",
     "indexed_fit": "examples/indexed_fit",
+    "indexed_verify_net": "examples/indexed_verify_net",
     "permutation": "examples/permutation",
     "linear_fit": "examples/linear_fit",
     "verify": "verify",

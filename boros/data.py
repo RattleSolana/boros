@@ -192,10 +192,22 @@ class Dataset:
             epoch += phase.epochs
         return bytes(request)
 
-    def chunks(self, phases, start_epoch):
-        """Yield consecutive wire frames. Every frame has its own true batch size."""
-        frames = bytearray()
-        count = 0
+    def replay_indexed(self, initial, depth, phases, start_epoch, claim):
+        """Rebuild IVR1 from the original rows, independently of the trainer and PRM1."""
+        updates = sum(p.updates(self.count) for p in phases)
+        packet = bytearray(struct.pack("<4sI", b"IVR1", len(claim)))
+        packet.extend(claim)
+        packet.extend(struct.pack("<4sBBHHBB", b"IDX1", depth, 0, updates,
+                                  self.count, self.k, self.n))
+        packet.extend(initial)
+        for x, y in zip(self.x, self.y, strict=True):
+            packet.extend(x)
+            packet.extend(y)
+        for ids, rate in self._batches(phases, start_epoch):
+            packet.extend(struct.pack(f"<BBd{len(ids)}H", len(ids), 0, rate, *ids))
+        return packet
+
+    def _batches(self, phases, start_epoch):
         epoch = start_epoch
         for phase in phases:
             for _ in range(phase.epochs):
@@ -203,16 +215,23 @@ class Dataset:
                 epoch += 1
                 for i in range(0, self.count, phase.batch_size):
                     ids = indices[i:i + phase.batch_size]
-                    length = 12 + len(ids) * (self.k + self.n) * 8
-                    if count == CHUNK_UPDATES or len(frames) + length > CHUNK_BYTES:
-                        yield count, bytes(frames)
-                        frames = bytearray()
-                        count = 0
-                    frames.extend(struct.pack("<4Bd", len(ids), self.k, self.n, 0, phase.lr/len(ids)))
-                    for j in ids:
-                        frames.extend(self.x[j])
-                    for j in ids:
-                        frames.extend(self.y[j])
-                    count += 1
+                    yield ids, phase.lr / len(ids)
+
+    def chunks(self, phases, start_epoch):
+        """Yield consecutive wire frames. Every frame has its own true batch size."""
+        frames = bytearray()
+        count = 0
+        for ids, rate in self._batches(phases, start_epoch):
+            length = 12 + len(ids) * (self.k + self.n) * 8
+            if count == CHUNK_UPDATES or (count and len(frames) + length > CHUNK_BYTES):
+                yield count, bytes(frames)
+                frames = bytearray()
+                count = 0
+            frames.extend(struct.pack("<4Bd", len(ids), self.k, self.n, 0, rate))
+            for j in ids:
+                frames.extend(self.x[j])
+            for j in ids:
+                frames.extend(self.y[j])
+            count += 1
         if count:
             yield count, bytes(frames)

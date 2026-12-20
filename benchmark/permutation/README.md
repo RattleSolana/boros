@@ -40,6 +40,8 @@ These timings use the SDK with [signed submission support](../../docs/submission
 
 ## Reproduce
 
+For the published results, run the commands below at [the measured CPU alpha source](https://github.com/RattleSolana/boros/tree/a778704d59aecf12e9d5fb05aa3f27a86d90e28e). From a newer checkout, use `sh scripts/audit-benchmarks.sh` to check the original sources and records together.
+
 From the project root, check the recorded source hashes, schedule, output digests and timing arithmetic with Python 3.11+ and its standard library. The auditor also tests 15 altered records.
 
 ```sh

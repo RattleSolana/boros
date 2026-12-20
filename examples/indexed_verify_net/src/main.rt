@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Replay an IVR1 claim against a complete indexed IDX1 schedule through EOF.
+//! The accepted bytes determine the full initial model, schedule and claim.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use std::io;
+
+use core::slice::copy_chunk_at;
+
+// Maximum IDX1 size, 64 largest possible encoded layers, and envelope.
+const LIMIT: usize = 72499476;
+
+#[total]
+fn identical(left: &[u8], right: &[u8]) -> bool
+    ensures { (result ≡ true) ↔ (left.now ≡ right.now) }
+{
+    left == right
+}
+
+#[total]
+fn check(packet: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Valid packet.now }
+{
+    if packet.len() < 8 { return false; }
+    let [a, b, c, d, lo, mid, hi, reserved] = copy_chunk_at(packet, 0);
+    if a != b'I' || b != b'V' || c != b'R' || d != b'1' || reserved != 0 {
+        return false;
+    }
+    let len = lo as usize + mid as usize * 256 + hi as usize * 65536;
+    let payload = packet.split_at(8).1;
+    if payload.len() < len { return false; }
+    let (claim, schedule) = payload.split_at(len);
+    let Some(expected) = indexed_packet::train(schedule) else { return false; };
+    identical(expected.as_slice(), claim)
+}
+
+fn receive() -> u8
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.Reading io.log }
+    ensures io { result ≡ 0 → specs.Accepted io.new }
+{
+    let mut packet: Vec<u8> = Vec::new();
+    let mut block = [0; 4096];
+    loop {
+        let Ok(count) = io::read(0, &mut block) else { return 2; };
+        if count == 0 {
+            if check(&packet) { return 0; }
+            return 1;
+        }
+        if packet.len() + count > LIMIT { return 1; }
+        packet.extend_from_slice(block.split_at(count).0);
+    }
+}
+
+fn main() -> u8
+    always io { specs.Own specs.Reading io.log }
+    ensures io { result ≡ 0 → specs.Accepted (specs.all_calls io.log) }
+{
+    receive()
+}

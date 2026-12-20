@@ -18,7 +18,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from boros import Sequential, load
+from boros import Sequential, load, runtime
 from boros.classification import assess, classify
 from boros.__main__ import describe
 from boros.data import csv_training
@@ -74,6 +74,9 @@ def models(tmp):
     head = fourth.save(saved)
     reject(lambda: fourth.save(saved), errors=(FileExistsError,))
     reject(lambda: load(saved, expect="00" * 32), "pinned head")
+    data = tmp / "expanded.csv"
+    data.write_text("1,3\n-1,-1\n")
+    require("4 updates" in cli("verify", saved, data, "--expanded"), "missing expanded CLI replay")
     restored = load(saved, expect=head)
     require(restored.diagnose(X, Y)["match"], "unexpected differences on disk")
     require(restored.replay_required, "diagnosis accepted a loaded training history")
@@ -114,6 +117,32 @@ def chunks(tmp):
     m = Sequential(2, 4, 3, 2, classifier=True, scale=2)
     a = m.fit(x, y, epochs=3, lr=.02, batch_size=7, shuffle_seed=5)
     continuous = a.fit(x, y, epochs=2, lr=.01, batch_size=64, shuffle_seed=None)
+    calls = []
+    invoke = runtime.invoke
+
+    def inspect(binary, request):
+        calls.append((binary.name, request[:4]))
+        return invoke(binary, request)
+
+    with (patch("boros.runtime.invoke", side_effect=inspect),
+          patch("boros.data.Dataset.indexed", side_effect=AssertionError("training packet reused")),
+          patch("boros.runtime.permutation", side_effect=AssertionError("training shuffle reused"))):
+        require(continuous.verify(x, y), "multi-phase indexed replay failed")
+        require(calls == [("indexed_verify_net", b"IVR1")], "unexpected indexed replay calls")
+        calls.clear()
+        require(continuous.verify(x, y, expanded=True), "expanded replay failed")
+        require(calls == [("verify_net", b"SEQ1")], "explicit replay used a different verifier")
+        reject(lambda: continuous.verify(x, y, expanded="False"), "boolean")
+
+    # Independently computed host order must expose a wrong but legal PRM1 shuffle.
+    def reverse(rows, epochs, seed):
+        return struct.pack(f"<{rows}H", *reversed(range(rows))) * epochs
+
+    with patch("boros.runtime.permutation", side_effect=reverse):
+        wrong = m.fit(x, y, epochs=3, lr=.02, batch_size=7, shuffle_seed=5)
+    require(wrong.parameters != a.parameters, "order control has no effect")
+    reject(lambda: wrong.verify(x, y), "indexed_verify_net rejected")
+    reject(lambda: wrong.verify(x, y, expanded=True), "verify_net rejected")
     # Force expanded FIT1 frames through multiple chunks and compare with IDX1.
     with (patch("boros.data.Dataset.prefer_indexed", return_value=False),
           patch("boros.data.CHUNK_UPDATES", 3), patch("boros.data.CHUNK_BYTES", 2100)):
@@ -201,7 +230,7 @@ def invalid(tmp):
 def commands(tmp):
     x, query = ROOT / "examples/csv/train.csv", ROOT / "examples/csv/predict.csv"
     a, b = tmp / "cli.bnet", tmp / "more.bnet"
-    require(cli("doctor").count("matches") == 7, "missing programs")
+    require(cli("doctor").count("matches") == 8, "missing programs")
     head = cli("train", x, "--seed", "0", "--outputs", "1", "--lr", ".25", "--no-shuffle",
                "--batch-size", "2", "--epochs", "4", "--out", a)
     require(head == digest(a.read_bytes()), "wrong CLI head")

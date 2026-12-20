@@ -202,6 +202,7 @@ UCI Optdigits by E. Alpaydin and C. Kaynak (1998), [CC BY 4.0](https://creativec
 | Shuffle each row exactly once per epoch | [Checked shuffle](examples/permutation/README.md) | Exact swaps and permutation proof |
 | Send the data once and train by index | [Indexed trainer](examples/indexed_fit/README.md) · [20-round comparison](benchmark/indexed/README.md) | Checks the exact order of rows and updates |
 | Train a network from bytes on stdin | [FIT1 trainer](examples/sequential_fit/train_net/src/main.rt) | Proof-enabled input, computation and output |
+| Verify an indexed training claim | [Indexed replay](examples/indexed_verify_net/README.md) · [Measured comparison](benchmark/replay/README.md) | 7,200 updates in one checked request |
 | Train and replay dense networks | [Ordered mini-batches](examples/sequential_fit/README.md) | Proof-enabled training and replay |
 | Check scalar and SIMD arithmetic | [Products](examples/products/README.md) | Proof-enabled |
 | Inspect update rules, rejection and checkpoint bytes | [Regression](examples/regression/README.md) | Proof-enabled |
@@ -223,6 +224,7 @@ The following experiments separate framework overhead, threading and the cost of
 | --- | --- |
 | [What if PyTorch runs the loop in C++?](benchmark/compiled/README.md) | For 20 explicit SGD updates at 32 × 16 × 8, Boros took **15.15 µs** against **53.16 µs** for C++ ATen with buffer reuse. C++ ATen won the 64 × 64 product, **9.12 µs** to **15.21 µs**. |
 | [When does a second core help?](benchmark/threads/README.md) | The proof-enabled Boros driver measured **362.47 µs** for 20 updates at 64 × 64 × 64 against **692.51 µs** serial. At 32 × 16 × 8, serial won the short fit. |
+| [Can we replay the same updates with less data?](benchmark/replay/README.md) | Replay input fell from **272.37 MB** to **3.33 MB**. Median verification time fell from **1,128 ms** to **618 ms** in 12 paired runs. |
 | [Which digit trainer is fastest with identical shuffling?](benchmark/permutation/README.md) | Across 24 rounds, explicit PyTorch took **357 ms**, Boros with a checked shuffle and indexed trainer **551 ms** and PyTorch autograd **709 ms**. Boros achieved **1.29×** autograd throughput, below the 1.5× target. |
 | [How long did the original digit trainer take?](benchmark/digits/README.md) | From CSV through 120 epochs to a saved model, explicit PyTorch took **479 ms**, the experimental Boros tape **541 ms**, PyTorch autograd **839 ms** and the proof-enabled Boros trainer **869 ms**. All four predicted the same 1,797 digits. |
 

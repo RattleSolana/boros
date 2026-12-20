@@ -149,20 +149,22 @@ class Sequential:
         return self._with(_State(new, data.count, data.digest, phases,
                                  signing_required=self.signing_required))
 
-    def _replay(self, data):
+    def _replay(self, data, *, expanded=False):
         require(self.schedule, "an untrained model has no updates to replay")
         initial = initialize(self.widths, self.seed)
-        runtime.execute(initial, self.widths, data, self.schedule, claim=self.parameters)
+        runtime.execute(initial, self.widths, data, self.schedule, claim=self.parameters,
+                        expanded=expanded)
 
-    def verify(self, x=None, y=None):
-        """Check initialization or replay all updates, raising ValueError on mismatch."""
+    def verify(self, x=None, y=None, *, expanded=False):
+        """Replay every update. Set expanded=True to force independent dense batch decoding."""
+        require(type(expanded) is bool, "expanded must be a boolean")
         if not self.schedule:
             require(x is None and y is None, "an initial model has no training data to verify")
             require(self.parameters == initialize(self.widths, self.seed),
                     "initial parameters differ from the specified seed")
             return True
         require(x is not None and y is not None, "verification requires the original training data")
-        self._replay(self._dataset(x, y))
+        self._replay(self._dataset(x, y), expanded=expanded)
         # Cache only successful verification of this immutable model. This flag is
         # excluded from equality, the checkpoint bytes and the hash.
         if self._state.replay_required:

@@ -36,7 +36,7 @@ python3 check/predict_net.py "$out/verified/predict_net"
 python3 -B check/classify_net.py "$out/verified/classify_net"
 python3 check/diff_net.py "$out/verified/diff_net"
 python3 -B examples/indexed_fit/check.py --binary "$out/verified/indexed_fit" \
-    --fit1 "$out/verified/train_net" --limit
+    --fit1 "$out/verified/train_net" --verify "$out/verified/indexed_verify_net" --limit
 python3 -B examples/permutation/check.py --binary "$out/verified/permutation"
 echo "=== Python interface and portable runtime ==="
 BOROS_BIN_DIR="$out/verified" python3 -B check/network.py

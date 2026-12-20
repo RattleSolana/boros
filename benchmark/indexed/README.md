@@ -45,6 +45,8 @@ The two Rattle trainer times include starting the executable, reading and decodi
 
 ## Reproduce
 
+For the published results, run the commands below at [the measured CPU alpha source](https://github.com/RattleSolana/boros/tree/a778704d59aecf12e9d5fb05aa3f27a86d90e28e). From a newer checkout, use `sh scripts/audit-benchmarks.sh` to check the original sources and records together.
+
 From the Boros root, audit the published record offline with the Python 3.11+ standard library.
 
 ```sh

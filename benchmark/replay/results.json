@@ -1,0 +1,214 @@
+{
+  "train_sha256": "e1b683cc211604fe8fd8c4417e6a69f31380e0c61d4af22e93cc21e9257ffedd",
+  "model_sha256": "106a4b1d3334ce559b1f8cb2345d3bcae81428569ce0af3e7f8bac6222c690d5",
+  "updates": 7200,
+  "cpu": "Intel(R) Core(TM) i5-14400",
+  "logical_cpu": 0,
+  "python": "3.14.5",
+  "kernel": "7.0.11-arch1-1",
+  "input_trace": {
+    "indexed": [
+      [
+        "indexed_verify_net",
+        3329756,
+        "e8b18a42b5d890297187f9cd336c9ce2ce996b65e89276a0dfb669e7d1b90ffd"
+      ]
+    ],
+    "expanded": [
+      [
+        "train_net",
+        16795660,
+        "7a0b304d55ff8e1b8095843bbc063fa05296dd302887d077debb333c54d655d2"
+      ],
+      [
+        "train_net",
+        16795660,
+        "2d5dbac813cbd93df686c98917e616be87fa1175860cd9c1664e4fdcf9ddd002"
+      ],
+      [
+        "train_net",
+        16785596,
+        "db38fd9d73fb70e9ccefc38b828e6e02470f301296ba82c076215d8b1cbc2b60"
+      ],
+      [
+        "train_net",
+        16795660,
+        "d5bc7f2be696a6d1f47ab3911c7c1acaa010ad2d7540b4a66208d20c91c98437"
+      ],
+      [
+        "train_net",
+        16785596,
+        "ec0af2bd716259f9aed3424cd0c2bae27c1738c9e56b81597797a606efc319bf"
+      ],
+      [
+        "train_net",
+        16795660,
+        "12bc7b45b5b450e43d3890cd41b76a098ba10f868c760713f9934db5f4ed2893"
+      ],
+      [
+        "train_net",
+        16795660,
+        "94d4e9785afc66e42535deccceb320a61f60ba730d178b4a24a4250f616383a7"
+      ],
+      [
+        "train_net",
+        16785596,
+        "04ed3a4a7e27e21a1d90dc18d7f19791b6ba7584b10188d41b5dc5e8703fb335"
+      ],
+      [
+        "train_net",
+        16795660,
+        "6b42f9c3b2002758731b8fda9595b9973000fccdf331bd02c8556e040ff9aedf"
+      ],
+      [
+        "train_net",
+        16785596,
+        "6971f206875defa0ea78f172560ac0d63b4749ea7882724c5e3c1ad2cb27e6a4"
+      ],
+      [
+        "train_net",
+        16795660,
+        "07230838a51c854e008b7addc57c3a6f6f53d636ab4e53bdd5d756e4b5b21b34"
+      ],
+      [
+        "train_net",
+        16795660,
+        "928c7ebe0d17b0e8ef2487eec628222c6da4fcaf02c513b5a6ed076d461d060b"
+      ],
+      [
+        "train_net",
+        16785596,
+        "84eacbc88eb450308f44550b6be7aa5621fb896e336cb19f0792c106a115305f"
+      ],
+      [
+        "train_net",
+        16795660,
+        "dc1ef7d981a269d1a33a8189579bb53c45391a9f0dc45098b3ed52c4bfbd379b"
+      ],
+      [
+        "train_net",
+        16785596,
+        "6e1c25f3bbdb3339f7a8e64d312f2891f9938664ae8c0af9dd1a75ec6c0d6d77"
+      ],
+      [
+        "train_net",
+        16795660,
+        "a5580650e05f660b6162b4e94ca230a15bf60ab909d4b4af3cb671b11e66182e"
+      ],
+      [
+        "verify_net",
+        3695280,
+        "b8dd126644f9f1372bffc3e374bb7fa57d5756037e8a42200f69338b183387b6"
+      ]
+    ]
+  },
+  "times_ns": [
+    [
+      "indexed",
+      616841371
+    ],
+    [
+      "expanded",
+      1131191160
+    ],
+    [
+      "expanded",
+      1123449450
+    ],
+    [
+      "indexed",
+      618233027
+    ],
+    [
+      "indexed",
+      619053777
+    ],
+    [
+      "expanded",
+      1127891794
+    ],
+    [
+      "expanded",
+      1124312578
+    ],
+    [
+      "indexed",
+      617752031
+    ],
+    [
+      "indexed",
+      617886067
+    ],
+    [
+      "expanded",
+      1127022611
+    ],
+    [
+      "expanded",
+      1125523081
+    ],
+    [
+      "indexed",
+      618600863
+    ],
+    [
+      "indexed",
+      616771513
+    ],
+    [
+      "expanded",
+      1124907913
+    ],
+    [
+      "expanded",
+      1130951566
+    ],
+    [
+      "indexed",
+      619418736
+    ],
+    [
+      "indexed",
+      617858643
+    ],
+    [
+      "expanded",
+      1128924351
+    ],
+    [
+      "expanded",
+      1153335689
+    ],
+    [
+      "indexed",
+      619444516
+    ],
+    [
+      "indexed",
+      620052965
+    ],
+    [
+      "expanded",
+      1165256291
+    ],
+    [
+      "expanded",
+      1162862485
+    ],
+    [
+      "indexed",
+      619061389
+    ]
+  ],
+  "programs": {
+    "indexed_verify_net": "4968dd3ea8c14ecd81c9f13bdc3637e70f2c2b2b00aad95127af4e2ee57deda9",
+    "train_net": "8506824654871c14d93d815b35d0c7ef1a88c5a0c5dcf5e8973e66b560ebd80e",
+    "verify_net": "16360daacb6ecc12e95d84e700829bb7d8963224679c65304454f1710f0332ed"
+  },
+  "sources": {
+    "benchmark/replay/measure.py": "0073af951182d154484afce04d338e1fd8fdf3ca2758bc8cae0c6aa136ea2980",
+    "boros/network.py": "316fe68eb6311a81f6c354b9b8fb3d35aff63bbb19cb2866a2d1c69b72ff1cfa",
+    "boros/data.py": "ee295d49dff3371f0056dc161ceaf6288128fdd27eeea58df7448d6cf707ec9c",
+    "boros/runtime.py": "cd9235d9f41d61d07c464fc0c645b87b25ab04cbb1fccada5a4919896049d05b"
+  }
+}

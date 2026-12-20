@@ -17,6 +17,7 @@ PROGRAMS = {
     "train_net": TARGET / "train_net", "verify_net": TARGET / "verify_net",
     "predict_net": TARGET / "predict_net", "diff_net": TARGET / "diff_net",
     "permutation": Path("examples/permutation"), "indexed_fit": Path("examples/indexed_fit"),
+    "indexed_verify_net": Path("examples/indexed_verify_net"),
 }
 
 
@@ -80,13 +81,18 @@ def permutation(rows, epochs, seed):
     return data
 
 
-def execute(initial, widths, dataset, phases, start_epoch=0, *, claim=None, differences=False):
+def execute(initial, widths, dataset, phases, start_epoch=0, *, claim=None, differences=False,
+            expanded=False):
     """Pass exact result bytes between chunks. Only the final replay needs a claim."""
     current = initial
     remaining = sum(p.updates(dataset.count) for p in phases)
     # Encode repeated visits once when the full schedule fits one indexed request.
-    # Verification uses an independently expanded batch sequence.
-    if claim is None and dataset.prefer_indexed(phases, remaining):
+    if not differences and not expanded and dataset.prefer_indexed(phases, remaining):
+        if claim is not None:
+            request = dataset.replay_indexed(initial, len(widths) - 1, phases, start_epoch, claim)
+            result = invoke(executable("indexed_verify_net"), request)
+            require(not result, "unexpected indexed verifier output")
+            return claim
         request = dataset.indexed(initial, len(widths) - 1, phases, start_epoch, permutation)
         return layers(invoke(executable("indexed_fit"), request), widths)
     trainer = None

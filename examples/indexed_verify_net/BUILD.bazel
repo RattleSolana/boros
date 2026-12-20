@@ -1,0 +1,8 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "indexed_verify_net",
+    o3 = True,
+    fallback = False,
+    deps = ["//examples/indexed_fit/indexed_packet", "@rattle//library/std"],
+)

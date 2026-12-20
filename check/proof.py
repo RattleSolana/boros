@@ -25,6 +25,7 @@ PROGRAMS = [
     "examples/momentum_fit",
     "examples/linear_fit",
     "examples/indexed_fit",
+    "examples/indexed_verify_net",
     "examples/permutation",
     "examples/classify_net",
     "examples/sequential_fit",
@@ -37,6 +38,13 @@ PROGRAMS = [
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
+    (
+        "examples/indexed_verify_net/src/main.rt",
+        "identical(expected.as_slice(), claim)",
+        "identical(expected.as_slice(), expected.as_slice())",
+        "goal returns-clause-sound",
+        "accepting an indexed result without checking the claim",
+    ),
     (
         "classification/src/lib.rt",
         "if xs[base + best] < xs[base + i]",
@@ -265,6 +273,9 @@ CONTROLS = [
 
 
 def sample(program):
+    if program == "examples/indexed_verify_net":
+        claim = output("examples/indexed_fit")
+        return struct.pack("<4sI", b"IVR1", len(claim)) + claim + sample("examples/indexed_fit")
     if program == "examples/classify_net":
         # Two classes, three rows. The zero row ties and must choose column zero.
         header = struct.pack("<4s4B", b"CLS1", 1, 3, 1, 3)
@@ -366,7 +377,8 @@ def check(rattle, work, artifacts):
                 raise RuntimeError(f"Unexpected output from {target}")
             hashes[target] = digest(path)
             if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net",
-                          "momentum_fit", "linear_fit", "indexed_fit", "permutation", "classify_net"):
+                          "momentum_fit", "linear_fit", "indexed_fit", "indexed_verify_net",
+                          "permutation", "classify_net"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
                     raise RuntimeError(f"Review the new verdict before updating the {target} pin")

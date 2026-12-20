@@ -15,7 +15,7 @@ b="$run/cpu/bin/boros"
 "$b" doctor
 ```
 
-The build checks the compiler digest, compares nine binaries with their Rattle verdicts and checks the pinned SHA-256 values. `doctor` checks the seven programs used by the network and classification interfaces. The other two programs serve [signed Linear assignments](../boros_run/README.md).
+The build checks the compiler digest, compares ten binaries with their Rattle verdicts and checks the pinned SHA-256 values. `doctor` checks the eight programs used by the network and classification interfaces. The other two programs serve [signed Linear assignments](../boros_run/README.md).
 
 The destination must be new. Omit the destination to use the build directly from the repository with `python3 -B -m boros`. When testing an existing full check, you can assemble a kit without rebuilding.
 
@@ -130,8 +130,8 @@ For an explicit link between the exact parent file and the new checkpoint, [subm
 
 1. Python re-creates the starting parameters, checks the ordered, scaled, binary64 training rows against their digest and expands the epoch schedule. Different CSV spellings of the same numerical values can agree.
 2. Training uses [IDX1](../examples/indexed_fit/README.md) when it fits and saves input bytes. The [PRM1 shuffle](../examples/permutation/README.md) generates the indices for shuffled indexed runs. Otherwise the host streams ordinary FIT1 batches in bounded chunks.
-3. Replay independently expands the data in Python. Each earlier chunk runs through [FIT1](../examples/sequential_fit/train_net/src/main.rt). The [SEQ1 verifier](../examples/sequential_fit/verify_net/src/main.rt) checks the final transition against **all** submitted parameter bytes.
-4. `diagnose` uses the same replay with [DIF1](../examples/sequential_fit/diff_net/README.md) for the last chunk. Rattle computes the difference mask. Python labels bytes with the layer and parameter. The command exits 0 for equality, 1 for a reported difference and 2 for invalid input or a failed operation. `--limit 0` counts changes without listing locations. Diagnosis leaves the model's verification state unchanged.
+3. Replay independently regenerates the ordered row indices in Python. The [IVR1 verifier](../examples/indexed_verify_net/README.md) checks all proposed parameter bytes against a single indexed request when it fits and saves space. Use `model.verify(x, y, expanded=True)` or `boros verify model.bnet train.csv --expanded` to force explicit batches. In this path each earlier chunk runs through [FIT1](../examples/sequential_fit/train_net/src/main.rt). The [SEQ1 verifier](../examples/sequential_fit/verify_net/src/main.rt) checks the final transition against **all** submitted parameter bytes.
+4. `diagnose` uses expanded replay with [DIF1](../examples/sequential_fit/diff_net/README.md) for the last chunk. Rattle computes the difference mask. Python labels bytes with the layer and parameter. The command exits 0 for equality, 1 for a reported difference and 2 for invalid input or a failed operation. `--limit 0` counts changes without listing locations. Diagnosis leaves the model's verification state unchanged.
 
 The [proof contracts](verification.md) cover specified computations and byte streams. Trust in the host, its orchestration, the dataset, the agreed recipe, the keys and the latest digest is separate. A matching result shows the supplied computation reaches those bytes. It does not reveal which machine ran it, who performed it or whether another history reached the same state.
 

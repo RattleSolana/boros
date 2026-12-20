@@ -192,10 +192,10 @@ def check_io(binary, valid):
         require(result.returncode == 2, "write error was not reported")
 
 
-def check_limit(binary):
+def check_limit(binary, extra=0):
     # Supply one byte past the cap, keeping stdin open. A length check that
     # waited for EOF would hang and fail the timeout.
-    limit = 12 + 64 * 33290 + 65535 * 1024 + 8192 * 138
+    limit = 12 + 64 * 33290 + 65535 * 1024 + 8192 * 138 + extra
     with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
         try:
             block = bytes(65536)
@@ -210,11 +210,43 @@ def check_limit(binary):
                 process.kill()
 
 
+def envelope(claim, request):
+    return struct.pack("<4sI", b"IVR1", len(claim)) + claim + request
+
+
+def check_claim(verifier, request, expected, *, first=False):
+    valid = envelope(expected, request)
+    require(not run(verifier, valid), "accepted replay wrote unexpected output")
+    # Include headers and low mantissa bits. Rejection must reach the verifier.
+    for offset in (0, 8, 10, len(expected) // 2, len(expected) - 1):
+        bad = bytearray(valid)
+        bad[8 + offset] ^= 1
+        run(verifier, bad, 1)
+    if first:
+        for end in range(len(valid)):
+            run(verifier, valid[:end], 1)
+        for offset in range(8):
+            bad = bytearray(valid)
+            bad[offset] ^= 1
+            run(verifier, bad, 1)
+        for claim in (b"", expected[:-1], expected + b"x"):
+            run(verifier, envelope(claim, request), 1)
+        for bad in (valid + b"x", valid * 2, request):
+            run(verifier, bad, 1)
+        fd = os.open(HERE, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            result = subprocess.run([verifier], stdin=fd, capture_output=True, timeout=10)
+            require(result.returncode == 2 and not result.stdout, "missing replay read error")
+        finally:
+            os.close(fd)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path,
                         default=ROOT / "bazel-bin/examples/indexed_fit/indexed_fit")
     parser.add_argument("--fit1", type=Path, help="also compare the original train_net executable")
+    parser.add_argument("--verify", type=Path, help="test the IVR1 indexed replay executable")
     parser.add_argument("--limit", action="store_true", help="exercise the 70 MB input cap")
     parser.add_argument("--training", type=Path, help="official Optdigits train.csv")
     parser.add_argument("--candidate", type=Path, help="120-epoch BOROSDG1 model")
@@ -224,6 +256,8 @@ def main():
     pin(args.binary, HERE / "verdict.sha256")
     if args.fit1:
         pin(args.fit1, HERE.parent / "sequential_fit/train_net/verdict.sha256")
+    if args.verify:
+        pin(args.verify, HERE.parent / "indexed_verify_net/verdict.sha256")
     check_encoder()
     cases = 0
     for layers, inputs, targets, updates in workloads():
@@ -232,6 +266,8 @@ def main():
         actual = run(args.binary, request)
         expected = reference(layers, inputs, targets, updates)
         require(expected == actual, f"ordered Python mismatch at case {cases}")
+        if args.verify:
+            check_claim(args.verify, request, actual, first=not cases)
         if not cases:
             check_io(args.binary, request)
         if args.fit1:
@@ -241,9 +277,13 @@ def main():
     failures = 0
     for bad in rejected_packets():
         run(args.binary, bad, 1)
+        if args.verify:
+            run(args.verify, envelope(model(1, 1, [0.5, 0.5]), bad), 1)
         failures += 1
     if args.limit:
         check_limit(args.binary)
+        if args.verify:
+            check_limit(args.verify, 8 + 64 * 33290)
         failures += 1
     print(f"{cases} exact schedules, {failures} rejected packets, both I/O error paths")
     if args.training:
@@ -254,6 +294,8 @@ def main():
         request = packet.optdigits(args.training)
         result = run(args.binary, request)
         require(result == model_bytes[12:], "Optdigits checkpoint mismatch")
+        if args.verify:
+            check_claim(args.verify, request, result)
         print(f"{len(request):,} IDX1 bytes, {digits.UPDATES:,} updates, "
               f"all {len(result):,} checkpoint bytes match")
 

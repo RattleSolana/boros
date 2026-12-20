@@ -75,6 +75,9 @@ def arguments():
             order = cmd.add_mutually_exclusive_group()
             order.add_argument("--shuffle-seed", type=int, help="epoch-specific shuffling seed")
             order.add_argument("--no-shuffle", action="store_true", help="keep CSV row order")
+        if name == "verify":
+            cmd.add_argument("--expanded", action="store_true",
+                             help="replay explicit batches through the SEQ1 verifier")
         if name == "diagnose":
             cmd.add_argument("--limit", type=int, default=16, help="report at most N changed bytes")
         if name == "predict":
@@ -150,7 +153,7 @@ def main(args):
         x, y = csv_training(args.data, model.widths[-1], model.classifier)
 
     if args.command == "verify":
-        model.verify(x, y)
+        model.verify(x, y, expanded=args.expanded)
         print(f"accepted {model.epochs} epochs, {model.updates} updates, "
               f"{len(model.parameters)} parameter bytes")
     elif args.command == "diagnose":
