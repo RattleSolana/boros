@@ -17,6 +17,10 @@ def arguments():
     parser = argparse.ArgumentParser(prog="boros", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="check availability and pinned executable identities")
+    mnist = commands.add_parser("mnist", help="train and replay the wide MNIST classifier")
+    mnist.add_argument("--out", type=Path, required=True, help="new directory to receive the run")
+    mnist.add_argument("--data", type=Path, required=True, help="directory of four IDX gzip files")
+    mnist.add_argument("--download", action="store_true", help="fetch missing pinned files")
     digits = commands.add_parser("digits", help="train, replay and inspect UCI Optdigits",
                                  description="Download and verify UCI Optdigits or use a local ZIP. "
                                              "Train, resume, replay a one-bit edit and export a viewer.")
@@ -123,6 +127,10 @@ def _optimizer(args):
 
 
 def main(args):
+    if args.command == "mnist":
+        from examples.mnist.checked import reproduce
+        reproduce(args.out, args.data, args.download)
+        return
     if args.command == "digits":
         from examples.classify.checked import reproduce
         for name in PROGRAMS:

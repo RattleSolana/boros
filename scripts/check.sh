@@ -26,6 +26,7 @@ fi
 cd "$root"
 echo "=== Python reference models ==="
 python3 check/reference.py
+python3 -B check/mnist.py
 echo "=== Proof-enabled builds, executions and negative controls ==="
 python3 check/proof.py "$rattle" --artifacts "$out/verified"
 python3 check/verify.py "$out/verified/verify"

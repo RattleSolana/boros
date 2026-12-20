@@ -125,6 +125,10 @@ assert assess(final, x, y) == {"rows": 4, "correct": 4, "accuracy": 1.0}
 
 These functions request the winning classes directly from Rattle. `assess` checks the returned counts against those classes and adds the counts on the host. `model.predict` also requests checked labels. `model.evaluate` computes its metrics from checked scores on the host. Use `verify` separately to check training.
 
+## Reproduce MNIST
+
+Run `"$b" mnist --data "$run/mnist-data" --out "$run/mnist" --download` to train, save, resume and replay the [784 → 128 → 10 network](../examples/mnist/README.md). Omit `--download` when the directory already contains the four pinned gzip files. Use `from boros.datasets import mnist` to load the same splits from Python.
+
 ## Reproduce the digit experiment
 
 ```sh

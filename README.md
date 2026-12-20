@@ -13,10 +13,13 @@
   <a href="docs/verification.md">Proofs</a> ·
   <a href="benchmark/README.md">Benchmarks</a> ·
   <a href="#use-your-own-data">CSV example</a> ·
-  <a href="#recognize-handwritten-digits">Digits</a>
+  <a href="examples/mnist/README.md">MNIST</a> ·
+  <a href="#recognize-handwritten-digits">Optdigits</a>
 </p>
 
 Train a neural network, save its parameters and check someone else's result by replaying the updates. Rattle checks proofs about the x86 executables that train, verify and predict.
+
+**[98.00% on MNIST.](examples/mnist/README.md)** A 784 → 128 → 10 network classified 9,800 of 10,000 test images correctly. After a save and restart, every weight, bias and momentum value matched uninterrupted training. Changing one bit of momentum left all 100,000 scores identical. [Replay found the bit](examples/mnist/evidence.json) in the velocity of digit 9’s output bias.
 
 **[Three local workers trained one network.](examples/handoff/README.md)** Each trained for 40 epochs. All 38,500 parameter bytes matched uninterrupted training. Then the last worker signed a checkpoint with [one flipped bit](docs/one-bit.md). Every test prediction stayed the same. Replay rejected the checkpoint and [located the bit](examples/sequential_fit/diff_net/README.md) in the bias for digit 9.
 
@@ -40,11 +43,13 @@ For larger networks, [use dense v2](docs/runtime.md#dense-v2). Choose SGD with m
 
 ```python
 from boros import Sequential, optim
+from boros.datasets import mnist
 
+images, labels = mnist("data", download=True)
 model = Sequential(784, 128, 10, classifier=True, loss="cross_entropy",
                    optimizer=optim.SGD(lr=0.05, momentum=0.9), scale=255)
-# images has shape [rows, 784] and labels is a vector of class indices.
-# trained = model.fit(images, labels, epochs=12, batch_size=128)
+trained = model.fit(images, labels, epochs=12, batch_size=128)
+assert trained.verify(images, labels)
 ```
 
 The [runtime guide](docs/runtime.md) covers saving, resuming, verification and signing. Python handles the data and calls proof-enabled Rattle programs for training, replay and prediction.
