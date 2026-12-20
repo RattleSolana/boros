@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Fit y = 2x + 1, resume once and predict at a new input.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::{Linear, Tensor};
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::cpu(&[1.0, -1.0], 2, 1) else { return 1; };
+    let Some(y) = Tensor::cpu(&[3.0, -1.0], 2, 1) else { return 2; };
+    let Some(model) = Linear::zeros(1, 1) else { return 3; };
+    let Some(trained) = model.fit(&x, &y, 0.125, 4) else { return 4; };
+
+    let checkpoint = trained.to_bytes();
+    let Some(saved) = Linear::from_bytes(&checkpoint) else { return 5; };
+    let Some(next) = saved.fit(&x, &y, 0.125, 1) else { return 6; };
+
+    let Some(query) = Tensor::cpu(&[2.0], 1, 1) else { return 7; };
+    let Some(prediction) = next.forward(&query) else { return 8; };
+    let value = prediction.values()[0];
+    if value != 4.84375 { return 9; }
+    0
+}

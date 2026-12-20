@@ -120,6 +120,15 @@ The output directory must be new. Omit the second argument to `scripts/check.sh`
 
 **Try breaking the proof.** In [the SIMD loop](linalg/src/lanes.rt), replacing `acc = acc + p;` with `acc = acc + acc;` drops the new product. That code type-checks, but it violates the [ordered accumulation proof](linalg/proofs/Lanes.antt). The [negative tests](check/proof.py) do this in disposable copies.
 
+### Start a separate Rattle project
+
+Create a [standalone forecast example](docs/new-project.md) that depends on this checkout. It trains on two points, resumes from a checkpoint and proves a prediction of **4.84375** for a new input. Change that expectation to 5 and the proof fails.
+
+```sh
+sh scripts/new-project.sh "$RATTLE" ../forecast
+(cd ../forecast && sh verify.sh)
+```
+
 ## Use your own data
 
 The experimental CLI accepts headerless numeric CSV. The final column in this example is the target. Each save requires a new filename.
