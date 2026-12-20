@@ -108,6 +108,37 @@ fn pixel(v: u8) -> Option<f64>
     objective::number(objective::maybe(v as f64) / objective::maybe(255.0))
 }
 
+// The lookup table is generated from the same binary64 division as the
+// pointwise specification. It is local to this batch and never serialized.
+fn palette() -> Option<Vec<f64>>
+    ensures sound {
+        (table : List specs.Float) → result ≡ Some table → specs.Palette 256 table
+    }
+{
+    let mut table = Vec::with_capacity(256);
+    let mut j: usize = 0;
+    while j < 256 {
+        let Some(x) = pixel(j as u8) else { return None; };
+        table.push(x);
+        j += 1;
+    }
+    Some(table)
+}
+
+fn unpack_pixels(raw: &[u8], table: &[f64]) -> Vec<f64>
+    requires exact { specs.Palette 256 table.now }
+    requires short { length raw.now ≤ 16777216 }
+    ensures { result ≡ specs.pixels raw.now (length raw.now) }
+{
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        out.push(table[raw[i] as usize]);
+        i += 1;
+    }
+    out
+}
+
 /// An optional compact feature format. The conversion belongs to replay,
 /// including the division by 255 in binary64.
 pub fn pixels(raw: &[u8], m: usize, n: usize) -> Option<Tensor>
@@ -117,12 +148,6 @@ pub fn pixels(raw: &[u8], m: usize, n: usize) -> Option<Tensor>
     }
 {
     if m > 4096 || n > 4096 || raw.len() != m * n { return None; }
-    let mut out = Vec::with_capacity(raw.len());
-    let mut i = 0;
-    while i < raw.len() {
-        let Some(x) = pixel(raw[i]) else { return None; };
-        out.push(x);
-        i += 1;
-    }
-    Tensor::from_vec(out, m, n)
+    let Some(table) = palette() else { return None; };
+    Tensor::from_vec(unpack_pixels(raw, &table), m, n)
 }

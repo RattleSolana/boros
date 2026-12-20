@@ -1,0 +1,226 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Compaction of a single left-hand row. Kept indices are visited in
+-- increasing order. Each skipped zero is an exact IEEE identity.
+from RattleGenerated.Prelude use ThisTarget
+mod Sparse ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.linalg.crate.proofs.Lanes use
+    advance, drop-safe, finish, limit, products-safe, restore, row-step, take-safe, zeros, zeros-small
+from Rattle.linalg.crate.proofs.Zero use initial, regular-dot, skip-product
+from Rattle.linalg.crate.proofs.Bounds use moderate-at
+from Rattle.linalg.crate.proofs.Steps use drop-skip, lookup-skip
+from RattleSep.Proofs.Ieee.Compare use finite_abs_le
+from RattleSep.Proofs.Ieee.Class use is_finite
+from RattleTriples.Tests use T
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Compare use eq
+from RattleIeee.Float use Float, binary64
+from native.List use drop, drop-drop, get_elem?, get_elem?-eq-get_or, length, length-append,
+    length-drop, length-take, replicate, take, take-suc
+from native.Nat use add_comm, suc-mul
+from std.Bool use false, true
+from std.List use List, [], zip_with, ◌∷◌, ◌++◌
+from std.Option use none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+use Rattle.linalg.specs
+from Rattle.linalg.specs use Entry, Packed, apply_entry, compacted, fold_entries
+from Rattle.linalg.crate.needs use
+    sparse-collect-loop-t-init-goal,
+    sparse-collect-loop-t-preserved-goal,
+    sparse-collect-loop-t-preserved-2-goal,
+    sparse-group-loop-i-init-goal,
+    sparse-group-loop-i-preserved-goal,
+    sparse-group-returns-goal,
+    sparse-group-returns-clause-magnitude-goal
+
+fold-snoc : (col : ℕ) (b acc : List Float) (xs : List Entry) (item : Entry)
+    → fold_entries col b acc (xs ++ [ item ]) ≡ apply_entry col b (fold_entries col b acc xs) item
+fold-snoc _ _ _ [] _ = refl
+fold-snoc col b acc (x ∷ xs) item = fold-snoc col b (apply_entry col b acc x) xs item
+
+take-step : (xs : List Entry) (i : ℕ) (x : Entry) → i < length xs
+    → get_elem? xs i ≡ some x → take (suc i) xs ≡ take i xs ++ [ x ]
+take-step xs i x bound found =
+    take-suc xs i x bound ∙ ap (λ z. take i xs ++ [ z ])
+        (some-injective _ x (sym (get_elem?-eq-get_or xs x bound) ∙ found))
+
+take-whole : (xs : List Entry) → take (length xs) xs ≡ xs
+take-whole [] = refl
+take-whole (x ∷ xs) = ap (λ rest. x ∷ rest) (take-whole xs)
+
+-- A fresh entry refers to the next row of the right-hand matrix.
+abbrev Good : ℕ → ℕ → Entry → Type 0
+Good n t item = (item.0 + n ≤ t * n) × specs.moderate item.1
+
+abbrev Valid : ℕ → ℕ → List Entry → Type 0
+Valid n t xs = (i : ℕ) (item : Entry) → get_elem? xs i ≡ some item → Good n t item
+
+longer : (n t : ℕ) (xs : List Entry) → Valid n t xs → Valid n (suc t) xs
+longer n t xs ok i y h =
+    let (room, safe) = ok i y h in
+    (omega only (room, suc-mul t n), safe)
+
+append-entry : (n t : ℕ) (xs : List Entry) (x : Entry)
+    → Valid n t xs → Good n t x → Valid n t (xs ++ [ x ])
+append-entry n t [] x _ good zero y found =
+    subst (Good n t) (some-injective x y found) good
+append-entry _ _ [] _ _ _ (suc _) y found = absurd (none-ne-some y found)
+append-entry n t (z ∷ xs) _ ok _ zero y found = ok 0 y found
+append-entry n t (z ∷ xs) x ok good (suc i) y found =
+    append-entry n t xs x (λ j. ok (suc j)) good i y found
+
+-- The existing dense row theorem gives the next prefix as a SIMD sum.
+-- Its products are finite, so the same magnitude bound also grows here.
+next-row : (n t col : ℕ) (a b : List Float) (x : Float)
+    → t < 4096 → col + 16 ≤ n → suc t * n ≤ length b → specs.all_moderate b
+    → get_elem? a t ≡ some x → specs.moderate x
+    → specs.bounded (limit t) (specs.one_row t n 16 a (specs.skip col b))
+    → (specs.one_row (suc t) n 16 a (specs.skip col b)
+        ≡ apply_entry col b (specs.one_row t n 16 a (specs.skip col b)) (t * n, x))
+        × specs.bounded (limit (suc t)) (specs.one_row (suc t) n 16 a (specs.skip col b))
+next-row n t col a b x short wide room ok found safe small =
+    let j = t * n + col in
+    let prior = specs.one_row t n 16 a (specs.skip col b) in
+    let enough : t * n + 16 ≤ length (specs.skip col b) =
+        rw (← drop-skip col b, length-drop) (omega only (wide, room, suc-mul t n)) in
+    let offset : drop (t * n) (specs.skip col b) ≡ drop j b =
+        rw (← drop-skip col b, drop-drop, add_comm col (t * n)) in
+    let step = rw offset at (row-step n t 16 a (specs.skip col b) x found enough) in
+    let values = take 16 (drop j b) in
+    let bounds = products-safe 16 x values safe
+        (take-safe specs.bound 16 (drop j b) (drop-safe specs.bound j b ok)) in
+    (step, subst (specs.bounded (limit (suc t))) (sym step) (advance t prior (zip_with (mul binary64) (replicate 16 x) values) short small bounds))
+
+zero-step : (n t width : ℕ) (a b ys : List Float) (x : Float)
+    → eq x specs.zero_f ≡ true → length ys ≡ width → specs.all_moderate ys
+    → specs.bounded (limit t) (specs.one_row t n width a b)
+    → zip_with (add binary64) (specs.one_row t n width a b)
+        (zip_with (mul binary64) (replicate width x) ys) ≡ specs.one_row t n width a b
+unfolding zip_with replicate is_finite
+zero-step _ _ zero _ _ _ _ _ _ _ _ = refl
+zero-step _ _ (suc _) _ _ [] _ _ count _ _ = absurd (omega only count)
+zero-step n t (suc width) a b (y ∷ ys) x same count safe bound =
+    let acc = specs.dot_pair n t a b in
+    let exact = skip-product acc x y (regular-dot n t specs.zero_f a b initial)
+        (finite_abs_le acc (limit t) tt (subst T (sym bound.0) tt)) same
+        (finite_abs_le y specs.bound tt (subst T (sym safe.0) tt)) in
+    let rest = zero-step n t width a (specs.skip specs.one b) ys x same
+        (omega only count) safe.1 bound.1 in
+    λ i. exact i ∷ rest i
+
+empty : (n : ℕ) (a : List Float) → Packed n 0 a []
+empty n a = (omega only, λ _ item found. absurd (none-ne-some item found),
+    λ col b _ _ _. let eqn = zeros n 16 a (specs.skip col b) in
+        (eqn, subst (specs.bounded (limit 0)) eqn (zeros-small 16)))
+
+omit : (n t : ℕ) (a : List Float) (xs : List Entry) (x : Float)
+    → t < 4096 → Packed n t a xs → get_elem? a t ≡ some x
+    → specs.moderate x → eq x specs.zero_f ≡ true → Packed n (suc t) a xs
+omit n t a xs x short before found safe same =
+    (omega only before.0, longer n t xs before.1, λ col b wide room ok.
+        let (exact, small) = before.2 col b wide (omega only (room, suc-mul t n)) ok in
+        let (step, larger) = next-row n t col a b x short wide room ok found safe small in
+        let j = t * n + col in
+        let count : length (take 16 (drop j b)) ≡ 16 =
+            rw (length-take, length-drop) (omega only (wide, room, suc-mul t n)) in
+        let clean = zero-step n t 16 a (specs.skip col b) (take 16 (drop j b)) x same count
+            (take-safe specs.bound 16 (drop j b) (drop-safe specs.bound j b ok)) small in
+        (exact ∙ sym clean ∙ sym step, larger))
+
+retain : (n t : ℕ) (a : List Float) (xs : List Entry) (x : Float)
+    → t < 4096 → Packed n t a xs → get_elem? a t ≡ some x
+    → specs.moderate x → Packed n (suc t) a (xs ++ [ (t * n, x) ])
+retain n t a xs x short before found safe =
+    (rw length-append (omega only before.0),
+     append-entry n (suc t) xs (t * n, x) (longer n t xs before.1)
+        (omega only (suc-mul t n), safe),
+     λ col b wide room ok.
+        let (exact, small) = before.2 col b wide (omega only (room, suc-mul t n)) ok in
+        let (step, larger) = next-row n t col a b x short wide room ok found safe small in
+        (fold-snoc col b (replicate 16 specs.zero_f) xs (t * n, x)
+            ∙ ap (λ acc. apply_entry col b acc (t * n, x)) exact ∙ sym step, larger))
+
+pub sparse-collect-loop-t-init {𝓁} : sparse-collect-loop-t-init-goal {𝓁}
+sparse-collect-loop-t-init known =
+    (omega only, rw known.with_capacity-entries.ensures.value
+        (empty known.args.n (specs.skip known.args.base known.args.a.now)))
+
+pub sparse-collect-loop-t-preserved {𝓁} : sparse-collect-loop-t-preserved-goal {𝓁}
+sparse-collect-loop-t-preserved known =
+    let t = known.loop-t.t in
+    let base = known.args.base in
+    let a = known.args.a.now in
+    let next : known.t.result ≡ suc t = omega only known.t.is in
+    let x = known.element-a.value in
+    let at = known.element-a.is in
+    (omega only (known.t.is, known.loop-t-test.is),
+     rw next (omit known.args.n t (specs.skip base a) known.loop-t.entries x
+        (omega only (known.loop-t-test.is, known.requires.bounds))
+        known.loop-t.invariant.1 (lookup-skip base t a ∙ at)
+        (moderate-at a (base + t) x known.requires.finite at) known.if-val-eq0.is))
+
+pub sparse-collect-loop-t-preserved-2 {𝓁} : sparse-collect-loop-t-preserved-2-goal {𝓁}
+sparse-collect-loop-t-preserved-2 known =
+    let t = known.loop-t.t in
+    let base = known.args.base in
+    let a = known.args.a.now in
+    let next : known.t.result ≡ suc t = omega only known.t.is in
+    let x = known.element-a.value in
+    let at = known.element-a.is in
+    (omega only (known.t.is, known.loop-t-test.is),
+     rw (next, known.push.ensures.value) (retain known.args.n t (specs.skip base a) known.loop-t.entries x
+        (omega only (known.loop-t-test.is, known.requires.bounds))
+        known.loop-t.invariant.1 (lookup-skip base t a ∙ at)
+        (moderate-at a (base + t) x known.requires.finite at)))
+
+pub sparse-group-loop-i-init {𝓁} : sparse-group-loop-i-init-goal {𝓁}
+sparse-group-loop-i-init known =
+    (omega only, known.splat-acc.ensures.value, rw known.splat-acc.ensures.value (zeros-small 16))
+
+pub sparse-group-loop-i-preserved {𝓁} : sparse-group-loop-i-preserved-goal {𝓁}
+sparse-group-loop-i-preserved known =
+    let info = known.requires.chosen known.if-not-packed.is in
+    let xs = known.args.entries.now in
+    let b = known.args.b.now in
+    let col = known.args.col in
+    let i = known.loop-i.i in
+    let prior = known.loop-i.acc in
+    let item = known.element-entries.value in
+    let found = known.element-entries.is in
+    let safe = (info.1 i item found).1 in
+    let j = known.j.result in
+    let products = zip_with (mul binary64) (replicate 16 item.1) (take 16 (drop j b)) in
+    let size = products-safe 16 item.1 (take 16 (drop j b)) safe
+        (take-safe specs.bound 16 (drop j b) (drop-safe specs.bound j b known.requires.finite.1)) in
+    let exact = restore (limit 1) known.mul-term.result products
+        (rw (known.splat-x.ensures.value, known.from_array-y.ensures.value, known.copy_chunk_at.ensures.value)
+          at known.mul-term.ensures.value) size in
+    let active : i < length xs = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    let short : i < 4096 = omega only (active, info.0, known.requires.bounds) in
+    let sums = zip_with (add binary64) prior products in
+    let small = advance i prior products short known.loop-i.invariant.2 size in
+    let calculated = restore (limit (suc i)) known.add-acc.result sums
+        (rw exact at known.add-acc.ensures.value) small in
+    let step = fold-snoc col b (replicate 16 specs.zero_f) (take i xs) item in
+    let next : known.i.result ≡ suc i = omega only known.i.is in
+    (omega only (next, active),
+     rw (next, take-step xs i item active found, calculated, known.j.is, known.loop-i.invariant.1)
+         (sym step),
+     rw (next, calculated) small)
+
+pub sparse-group-returns {𝓁} : sparse-group-returns-goal {𝓁}
+sparse-group-returns known =
+    let info = known.requires.chosen known.if-not-packed.is in
+    let xs = known.args.entries.now in
+    let done : known.loop-i.i ≡ length xs =
+        omega only (known.loop-i.invariant.0, known.loop-i-test.is, known.len.ensures.value) in
+    let agrees = info.2 known.args.col known.args.b.now known.requires.bounds.2
+        (omega only known.requires.shape) known.requires.finite.1 in
+    rw (known.to_array.ensures.value, known.loop-i.invariant.1, done, take-whole xs) agrees.0
+
+pub sparse-group-returns-clause-magnitude {𝓁} : sparse-group-returns-clause-magnitude-goal {𝓁}
+sparse-group-returns-clause-magnitude known =
+    let info = known.requires.chosen known.if-not-packed.is in
+    rw known.to_array.ensures.value (finish known.loop-i.i known.loop-i.acc
+        (omega only (known.loop-i.invariant.0, info.0, known.requires.bounds)) known.loop-i.invariant.2)

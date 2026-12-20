@@ -5,9 +5,8 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from native.List use length-append
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use refl, subst, sym
-from Rattle.wide_packet.crate.needs use network-loop-left-preserved-goal,
-    dataset-loop-left-preserved-goal
-from Rattle.wide_packet.specs use Bytes, Frames, Frame, RowFrame
+from Rattle.wide_packet.crate.needs use network-loop-left-preserved-goal
+from Rattle.wide_packet.specs use Bytes, Frames, Frame
 
 from Rattle.wide_packet.crate.needs use schedule-loop-left-preserved-goal,
     train-returns-clause-sound-goal, predict-returns-clause-sound-goal,
@@ -37,16 +36,6 @@ network-loop-left-preserved known =
         (extend (Frame known.args.slots) old.layers _ known.args.raw.now old.tail.now _
             old.invariant.1 frame.1))
 
-pub dataset-loop-left-preserved {𝓁} : dataset-loop-left-preserved-goal {𝓁}
-dataset-loop-left-preserved known =
-    let old = known.loop-left in
-    let frame = known.row-x.ensures.sound _ _ _ known.in-Some.is in
-    (rw (known.push.ensures.value, length-append)
-        (omega only (old.invariant.0, known.loop-left-test.is, known.left.is)),
-     rw (known.push.ensures.value, known.split_at-tail.ensures.rest)
-        (extend (RowFrame known.args.k known.args.n known.args.packed) old.samples _ known.args.raw.now old.tail.now _
-            old.invariant.1 frame.1))
-
 -- A single update extends the trajectory of both weights and optimizer slots.
 advance : (ce : Bool) (ls : List Layer) (bs : List Batch) (b : Batch)
     → stepped (trained ce ls bs) b.0 b.1 b.2 ce ≡ trained ce ls (bs ++ [ b ])
@@ -66,7 +55,7 @@ schedule-loop-left-preserved known =
     (bs ++ [ b ],
      rw length-append (omega only (old.invariant.1, known.loop-left-test.is, known.left.is)),
      rw known.split_at-tail.ensures.rest
-        (extend (BatchFrame args.samples.now args.k args.n args.slots) bs b args.raw.now old.tail.now _
+        (extend (BatchFrame args.samples.now args.rows args.packed args.k args.n args.slots) bs b args.raw.now old.tail.now _
             old.invariant.2 frame.1),
      grind_qf only (applied, more, old.invariant.3, known.deref.ensures.value))
 

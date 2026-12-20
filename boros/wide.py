@@ -129,7 +129,9 @@ def _chunks(model, data, phases, epoch, completed, replay, expanded):
     indexed = not expanded and data.count <= capacity
     coeffs = optim.coefficients(model.optimizer, completed)
     table = bytearray()
-    if indexed:
+    if indexed and data.table is not None:
+        table = data.table
+    elif indexed:
         for x, y in zip(data.x, data.y, strict=True):
             table.extend(x)
             table.extend(y)

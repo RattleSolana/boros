@@ -8,7 +8,7 @@ For a 32-row Linear fit with explicit gradients, the optimized Boros call finish
 
 ## More comparisons
 
-- [MNIST on one CPU](mnist/README.md) compares the proof-enabled trainer with PyTorch and Candle across 469 updates on 60,000 images. The first wide Boros release ran at 0.449× PyTorch autograd throughput.
+- [MNIST on one CPU](mnist/README.md) compares the proof-enabled trainer with PyTorch and Candle across 469 updates on 60,000 images. On prepared data Boros delivered 1.12× PyTorch autograd and 2.48× Candle throughput. With fresh data it delivered 0.978× PyTorch autograd.
 - [Indexed verification](replay/README.md) checks 7,200 updates in one Rattle invocation. Its median replay time fell by 45.2% against expanded batches.
 - [C++ PyTorch, Candle and Boros](compiled/README.md) measures how much of the difference remains after removing Python and preallocating buffers. The larger fit delivered 3.51× the throughput of the fastest measured alternative. Both square products missed the 1.5× throughput target.
 - [One or two CPU cores](threads/README.md) compares serial and parallel Boros on a **proof-enabled** binary. Starting a thread costs more than it saves on short, narrow jobs. The 64 × 64 × 64 fit benefited from two cores in all twelve 20-step rounds.

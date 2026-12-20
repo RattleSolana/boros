@@ -92,6 +92,8 @@ print(end.predict_proba(x))
 
 `predict_proba` and `log_softmax` apply stable normalization to the last dimension. For cross-entropy, `evaluate` adds the mean negative log probability of the true class. SSE and MSE compare the raw outputs to the targets. The host aggregates metrics. `parameters` contains just the value bytes for a v2 model. `state_bytes` also includes all optimizer slots.
 
+To reuse a dataset, call `data = model.prepare(x, y)` once. The result works with `model.fit(data)`, `trained.verify(data)`, `trained.diagnose(data)` and `trained.evaluate(data)`. It snapshots mutable inputs, validates rows and caches the digest. For eligible dense v2 requests it also caches the packed table, up to 96 MiB. Reuse requires matching input/output widths, task, scale and data encoding. The optimizer and hidden widths can change between experiments. A checkpoint still requires the original ordered rows to resume. Expanded replay builds fresh batches from the snapshot.
+
 With `scale=255`, a contiguous two-dimensional unsigned-byte buffer such as a NumPy uint8 image array stays packed until Rattle divides its entries by 255. Other arrays follow the ordinary binary64 path. For replay supply the same ordered rows and encoding. A packed image matrix and an equivalent list of already converted values have different data identities.
 
 ## Train from CSV

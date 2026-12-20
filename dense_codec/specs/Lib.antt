@@ -16,7 +16,8 @@ from RattleIeee.Float use binary64, canonicalize, fin
 from RattleIeee.Arithmetic use div
 from RattleIeee.Round use round
 from RattleIntegers.Integer use pos
-from native.List use get_or
+from native.List use get_or, get_elem?
+from std.Option use some
 
 abbrev pub Bytes : Type 0
 Bytes = List ℕ
@@ -68,3 +69,7 @@ mod _ (raw : Bytes) where
   abbrev pub pixels : ℕ → List Float
   pixels zero = []
   pixels (suc i) = pixels i ++ [ pixel (get_or raw i 0) ]
+
+abbrev pub Palette : ℕ → List Float → Type 0
+Palette j table = (length table ≡ j)
+    × ((i : ℕ) (x : Float) → get_elem? table i ≡ some x → x ≡ pixel i)

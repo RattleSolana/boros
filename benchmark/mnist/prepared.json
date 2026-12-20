@@ -1,0 +1,134 @@
+{
+  "rows": 60000,
+  "widths": [
+    784,
+    128,
+    10
+  ],
+  "batch_size": 128,
+  "steps": 469,
+  "lr": "0.1",
+  "dtype": "binary64",
+  "seed": 12345,
+  "shuffle_seed": 1709,
+  "loss": "cross_entropy",
+  "cpu": "Intel(R) Core(TM) i5-14400",
+  "logical_cpu": 0,
+  "python": "3.14.5",
+  "numpy": "2.5.0",
+  "torch": "2.16.0+cpu",
+  "torch_mkl": true,
+  "candle": "0.11.1",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "candle_sha256": "747f82f42234ada149af9ccdcba2bf887d66707dc984e94b83276180a45aed31",
+  "packet_sha256": "3a194d394f4d9e964732b16bc632fe0a72e73cd265350c937d7f4f44ded4ac46",
+  "programs": {
+    "dense_net": "6fd919be4838f3d346419e64a844bf4e82b610aa9a53211db2de97958691c1e3",
+    "permutation": "b8ce41b38a1730808713b2043663d2cc88cb66697cf0c2cdd5154a949e945e6a"
+  },
+  "files": {
+    "images.u8": "741c988805d008ac6e4c904b69001ba184c24b2c540a4ef403f4c71b676cf757",
+    "labels.u8": "1feba77c54802fa5339a11837ea4b2866434b83314ec45192930f1df69120c13",
+    "order.u16": "8506103a1b337fc1bf87b60e5476b2a401a1e04e2e7085fa1a6547e9f29d62e9",
+    "initial.f64": "dce16c23f34c5ec458e894c2b626992608512c941aee6610f3450dcb42ea5fa4"
+  },
+  "sources": {
+    "benchmark/mnist/measure.py": "516539b424fb6994b2304e13ceeef85be8007a81b2a330d48eab181c435d771c",
+    "benchmark/mnist/candle/Cargo.toml": "d5ce44caed56ae71574f184d240deb71cef94c19ec67710fe8e5f535580024b1",
+    "benchmark/mnist/candle/Cargo.lock": "fff81e8113e4fac03dd958f981aa43da3e2c2eebd6d1f9dc6de414be40555b2f",
+    "benchmark/mnist/candle/src/main.rs": "c06592706fefaac71ad99079270e89e7e9f3430a019279551404c26ad2953361",
+    "boros/data.py": "2759a98da7e9edb713f490d2bb87e40b1f6067c6d94c0b6ca7825c3a753776d9",
+    "boros/datasets.py": "d46562db2d111dc2d42890c85bad17d0e0df26cd17c7502a2f09d20566e3dc37",
+    "boros/network.py": "590cc3a01c5ee7eba4a0753ce5be10b7296e803c9f2f81d330dde25f7b0f4abb",
+    "boros/optim.py": "be6963aae87843c11267e517223632461808772d970bec9f5469566ba54bac2d",
+    "boros/runtime.py": "9d9b6639a5b0885d24b910fc330ebae2750a01a87ffe6bca8217e8791cb3337b",
+    "boros/wide.py": "85cab430a2d493bf40d4f8b581f0b1a1aa5750c3f2f8bb649bcf8fbf13d374bc"
+  },
+  "output_sha256": {
+    "boros": "d732d839d43ce9010740cc1384b9b8f518cbdf6e08527b0154f05755f825ffc0",
+    "torch": "d6781e1752d69138cd2a7bf47035a76e14c8c324a433b843bcbd0ea46d55fd7f",
+    "candle": "ac84a7b84142f964f830f0b15c58a0af262d22ca8b2b610868f6c32e6e12ba48",
+    "boros_packet": "d732d839d43ce9010740cc1384b9b8f518cbdf6e08527b0154f05755f825ffc0",
+    "torch_explicit": "dc92fc93bec87dbae4a08fb6ceb64c21045e7a7fbba430b4db3c9ef232ba2d86"
+  },
+  "max_absolute_error": {
+    "boros": 0.0,
+    "torch": 5.551115123125783e-16,
+    "candle": 4.996003610813204e-16,
+    "boros_packet": 0.0,
+    "torch_explicit": 5.551115123125783e-16
+  },
+  "rounds": [
+    {
+      "boros": 515395997,
+      "torch": 578957250,
+      "torch_explicit": 517858881,
+      "candle": 1276686770,
+      "boros_packet": 499367459
+    },
+    {
+      "torch": 578229365,
+      "candle": 1274734896,
+      "boros": 515898377,
+      "boros_packet": 501801940,
+      "torch_explicit": 520188748
+    },
+    {
+      "candle": 1278745787,
+      "boros_packet": 500054561,
+      "torch": 579968555,
+      "torch_explicit": 517514799,
+      "boros": 514856586
+    },
+    {
+      "boros_packet": 499328930,
+      "torch_explicit": 519151605,
+      "candle": 1274742487,
+      "boros": 516930886,
+      "torch": 577895764
+    },
+    {
+      "torch_explicit": 517930286,
+      "boros": 515416192,
+      "boros_packet": 500456426,
+      "torch": 578142073,
+      "candle": 1278656863
+    },
+    {
+      "boros_packet": 500820617,
+      "candle": 1274016744,
+      "torch_explicit": 519185878,
+      "torch": 577595239,
+      "boros": 514849034
+    },
+    {
+      "torch_explicit": 519173988,
+      "boros_packet": 500250922,
+      "boros": 516442231,
+      "candle": 1279710945,
+      "torch": 577298799
+    },
+    {
+      "boros": 516284391,
+      "torch_explicit": 518338483,
+      "torch": 577814535,
+      "boros_packet": 499813691,
+      "candle": 1280254607
+    },
+    {
+      "torch": 577127997,
+      "boros": 515578578,
+      "candle": 1279422005,
+      "torch_explicit": 519531129,
+      "boros_packet": 501407023
+    },
+    {
+      "candle": 1276967940,
+      "torch": 578884512,
+      "boros_packet": 500512534,
+      "boros": 519702425,
+      "torch_explicit": 518783866
+    }
+  ],
+  "prepared_dataset": true
+}

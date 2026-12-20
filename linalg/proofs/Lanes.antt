@@ -25,7 +25,7 @@ from Rattle.linalg.crate.needs use lanes-group-loop-t-init-goal, lanes-group-loo
     lanes-pair-loop-t-init-goal, lanes-pair-loop-t-preserved-goal,
     lanes-pair-returns-clause-magnitude-goal, lanes-within_group-returns-goal
 
-abbrev limit : ℕ → Float
+abbrev pub limit : ℕ → Float
 limit t = fin false t (pos 1000)
 
 -- SIMD operations specify their results up to the bits of a NaN.
@@ -35,7 +35,7 @@ restore-one _ (fin _ _ _) _ eq _ = eq
 restore-one _ (inf _) _ eq _ = eq
 restore-one _ (nan _ _ _) _ eq ok = grind_qf only (eq, ok)
 
-restore : (bound : Float) (xs ys : List Float)
+pub restore : (bound : Float) (xs ys : List Float)
     → floats xs ≡ ys → specs.bounded bound ys → xs ≡ ys
 restore _ [] [] _ _ = refl
 restore bound (x ∷ xs) (y ∷ ys) eq ok =
@@ -46,7 +46,7 @@ restore _ [] (_ ∷ _) eq _ = grind_qf only eq
 restore _ (_ ∷ _) [] eq _ = grind_qf only eq
 
 -- Apply the same rounding argument independently to all lanes.
-advance : (t : ℕ) (xs ys : List Float) → t < 4096
+pub advance : (t : ℕ) (xs ys : List Float) → t < 4096
     → specs.bounded (limit t) xs → specs.bounded (limit 1) ys
     → specs.bounded (limit (suc t)) (zip_with (add binary64) xs ys)
 unfolding zip_with
@@ -55,18 +55,18 @@ advance _ (_ ∷ _) [] _ _ _ = tt
 advance t (x ∷ xs) (y ∷ ys) room a b =
     (accumulate t x y room a.0 b.0, advance t xs ys room a.1 b.1)
 
-finish : (t : ℕ) (xs : List Float) → t ≤ 4096
+pub finish : (t : ℕ) (xs : List Float) → t ≤ 4096
     → specs.bounded (limit t) xs → specs.all_summed xs
 finish _ [] _ _ = tt
 finish t (x ∷ xs) short ok = (accumulated t x short ok.0, finish t xs short ok.1)
 
 -- A group starts with one positive zero per column, including for k = 0.
-zeros : (n width : ℕ) (a b : List Float) → replicate width specs.zero_f ≡ specs.one_row 0 n width a b
+pub zeros : (n width : ℕ) (a b : List Float) → replicate width specs.zero_f ≡ specs.one_row 0 n width a b
 unfolding replicate
 zeros _ zero _ _ = refl
 zeros n (suc width) a b = ap (λ xs. specs.zero_f ∷ xs) (zeros n width a (specs.skip specs.one b))
 
-zeros-small : (width : ℕ) → specs.bounded (limit 0) (replicate width specs.zero_f)
+pub zeros-small : (width : ℕ) → specs.bounded (limit 0) (replicate width specs.zero_f)
 unfolding replicate
 zeros-small zero = tt
 zeros-small (suc width) = (refl, zeros-small width)
@@ -106,7 +106,7 @@ lanes-within_group-returns known =
         known.splat.ensures.value, known.from_array-row.ensures.value, ← chunk.ensures.value)
        (rw chunk.range-length at exact)
 
-products-safe : (width : ℕ) (x : Float) (ys : List Float) → specs.moderate x → specs.all_moderate ys
+pub products-safe : (width : ℕ) (x : Float) (ys : List Float) → specs.moderate x → specs.all_moderate ys
     → specs.bounded (limit 1) (zip_with (mul binary64) (replicate width x) ys)
 unfolding zip_with replicate
 products-safe zero _ _ _ _ = tt
@@ -115,7 +115,7 @@ products-safe (suc width) x (y ∷ ys) ok safe =
     (product-size x y ok safe.0, products-safe width x ys ok safe.1)
 
 -- Recursing over columns leaves the summation order inside each dot unchanged.
-row-step : (n t width : ℕ) (a b : List Float) (x : Float)
+pub row-step : (n t width : ℕ) (a b : List Float) (x : Float)
     → get_elem? a t ≡ some x → t * n + width ≤ length b
     → specs.one_row (suc t) n width a b ≡ zip_with (add binary64)
         (specs.one_row t n width a b)

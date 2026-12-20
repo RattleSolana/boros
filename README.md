@@ -48,8 +48,9 @@ from boros.datasets import mnist
 images, labels = mnist("data", download=True)
 model = Sequential(784, 128, 10, classifier=True, loss="cross_entropy",
                    optimizer=optim.SGD(lr=0.05, momentum=0.9), scale=255)
-trained = model.fit(images, labels, epochs=12, batch_size=128)
-assert trained.verify(images, labels)
+data = model.prepare(images, labels)
+trained = model.fit(data, epochs=12, batch_size=128)
+assert trained.verify(data)
 ```
 
 The [runtime guide](docs/runtime.md) covers saving, resuming, verification and signing. Python handles the data and calls proof-enabled Rattle programs for training, replay and prediction.
@@ -238,7 +239,7 @@ The following experiments separate framework overhead, threading and the cost of
 
 | Question | Result on the same CPU |
 | --- | --- |
-| [How fast is one full MNIST epoch?](benchmark/mnist/README.md) | The first wide trainer took **1,284 ms** through Python, Candle **1,274 ms**, PyTorch autograd **577 ms** and explicit PyTorch **517 ms**. All 101,770 parameters agreed within 5.56 × 10⁻¹⁶. |
+| [How fast is one full MNIST epoch?](benchmark/mnist/README.md) | With data prepared, Boros took **516 ms**, explicit PyTorch **519 ms**, PyTorch autograd **578 ms** and Candle **1,278 ms**. Including Boros data preparation took **593 ms**. All 101,770 parameters agreed within 5.56 × 10⁻¹⁶. |
 | [What if PyTorch runs the loop in C++?](benchmark/compiled/README.md) | For 20 explicit SGD updates at 32 × 16 × 8, Boros took **15.15 µs** against **53.16 µs** for C++ ATen with buffer reuse. C++ ATen won the 64 × 64 product, **9.12 µs** to **15.21 µs**. |
 | [When does a second core help?](benchmark/threads/README.md) | The proof-enabled Boros driver measured **362.47 µs** for 20 updates at 64 × 64 × 64 against **692.51 µs** serial. At 32 × 16 × 8, serial won the short fit. |
 | [Can we replay the same updates with less data?](benchmark/replay/README.md) | Replay input fell from **272.37 MB** to **3.33 MB**. Median verification time fell from **1,128 ms** to **618 ms** in 12 paired runs. |

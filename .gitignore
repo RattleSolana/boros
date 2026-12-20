@@ -5,6 +5,9 @@ __pycache__/
 *.pyc
 .DS_Store
 /benchmark/candle/target/
+/benchmark/mnist/candle/target/
+/target/
+/data/mnist/
 *.build.json
 .ruff_cache/
 /.venv/

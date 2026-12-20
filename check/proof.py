@@ -72,6 +72,13 @@ CONTROLS = [
         "serializing the first moment twice",
     ),
     (
+        "dense_codec/src/lib.rt",
+        "pixel(j as u8)",
+        "pixel(0)",
+        "rw before.0 value",
+        "fill every entry of the pixel table with the first value",
+    ),
+    (
         "classification/src/lib.rt",
         "if label == target { return Some(1); }",
         "if label != target { return Some(1); }",
@@ -217,6 +224,20 @@ CONTROLS = [
         "xs[i] * ys[0]",
         "lists.get_elem? known.args.ys.now known.loop-i.i",
         "wrong dot index",
+    ),
+    (
+        "linalg/src/sparse.rt",
+        "entries.push((t * n, val));",
+        "entries.push((t * n, 0.0));",
+        "retain known.args.n t (specs.skip base a)",
+        "zero a retained coefficient",
+    ),
+    (
+        "linalg/src/sparse.rt",
+        "acc = acc + term;",
+        "acc = acc + acc;",
+        "rw exact at known.add-acc.ensures.value",
+        "ignore a retained product",
     ),
     (
         "linalg/src/lanes.rt",

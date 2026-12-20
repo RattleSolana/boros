@@ -61,6 +61,21 @@ def cases():
         [1.0] * 8 + [1.0 - 2.0**-27] * 8
     )
     yield 5, 0, 4, [], []
+    # Compacted left rows meet the 16-lane kernel, including negative zero,
+    # a product that rounds to negative zero and an exact subnormal difference.
+    tiny = 2.0**-1074
+    patterns = [
+        [-0.0, 0.0] * 8,
+        [h, 0.0, -h, -0.0, 1.0] + [0.0]*11,
+        [-tiny, 0.0, tiny] + [0.0]*13,
+        [1.0, 0.0]*8,                     # exactly half occupied
+        [0.0, 1.0]*7 + [-1.0, 1.0],      # dense fallback after the scan
+        [1.0]*12 + [0.0]*4,              # early dense fallback
+    ]
+    right = [[1.0, 0.5, -0.0, -1.0, 2.0, -0.5, 0.0, -tiny]*8 for _ in range(16)]
+    right[2][0] = 2.0
+    right[2][1] = 1.0
+    yield len(patterns), 16, 64, sum(patterns, []), sum(right, [])
     rng = random.Random(919)
     for m, k, n in [
         (2, 3, 4),

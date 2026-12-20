@@ -42,6 +42,8 @@ The specifications live in [boros/specs](../boros/specs/Lib.antt), [linalg/specs
 
 [The SIMD proof](../linalg/proofs/Lanes.antt) treats adjacent columns as independent dot products. For each group of 16, 8, 4 or 2 output entries, it proves the same ordered result and bound as the scalar loop. For widths of 4 or 8, two consecutive rows share a right-hand load and have separate accumulators. One trailing column uses the scalar loop. The numerical guards check groups of four values, then check up to three remaining values individually. Linear training uses this path for predictions and for both gradient products.
 
+[Sparse products](../linalg/proofs/Sparse.antt) reuse an ordered list of nonzero coefficients across 16-column groups. The contract requires exact equality with the same scalar left fold for every permitted right-hand matrix. [The zero-product lemma](../linalg/proofs/Zero.antt) handles both signs of zero. Starting at positive zero, an addition cannot produce negative zero because nonzero differences of representable binary64 values are at least one subnormal unit apart. An individual product can still round to negative zero. Only coefficients that compare equal to zero are omitted.
+
 | Quantity | Maximum absolute magnitude |
 | --- | --- |
 | General tensor operand | 2^500 |

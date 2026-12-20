@@ -46,10 +46,10 @@
   "parameter_sha256": "262d412707e388e990442537eceb2050e72ade56346a4342f21315c9fce989d1",
   "parameters": 101770,
   "programs": {
-    "dense_diff": "1c7561e0bd362a2c726278efa21d76ba80edc51a9fc17b8ce63500ec455d4684",
-    "dense_net": "8e3d08ddc758c553ec599506738c73be06dc5c2eca22ed77d6f9291007995b5b",
-    "dense_predict": "18ff9156a5a26dc93e19fbacba77ca308c533da09e2929cb6bb9ddf09930760d",
-    "dense_verify": "5946ac8bdb7154942ab3c9f5e692ab6928277f4ecfff133949087553ef3a9bb9",
+    "dense_diff": "7b99b763160685b9bac2a5862cead2799262eb141c5abff9377ebd015c341803",
+    "dense_net": "6fd919be4838f3d346419e64a844bf4e82b610aa9a53211db2de97958691c1e3",
+    "dense_predict": "c5af8a2e41188995cf29313df90ba359ac8c9d23cf967b24d0e5cfc4bdc4ab4e",
+    "dense_verify": "c73aa81d943e056102a53c29e1f93f2499501087543ad8c8856e7e25a4c4c5c8",
     "permutation": "b8ce41b38a1730808713b2043663d2cc88cb66697cf0c2cdd5154a949e945e6a"
   },
   "replay_matches": true,

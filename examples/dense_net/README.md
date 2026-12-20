@@ -49,6 +49,8 @@ All fields are little-endian. Format strings use Python's `struct` notation. A p
 | Dataset | one record per row | All features, then one binary64 target per output. Packed features are unsigned bytes divided by 255 in Rattle. Other features are binary64 |
 | Updates | one record per update | `<H8d` for batch size, rate, gradient multiplier, β₁, β₂, ε, weight decay and two bias-correction divisors, then one u16 row index per observation |
 
+The runtime indexes the original byte table and expands only the selected minibatch. It checks floating-point inputs and targets even in unselected rows. For packed images, a checked 256-entry table gives the same result as binary64 division by 255 for each byte. The [selection contract](wide_packet/specs/Lib.antt) binds every selected slice and its order to the original bytes.
+
 Both counts are between 1 and 65,535. Each update can reuse or repeat rows. The full dataset and all update records must be consumed. DVR2 and DIF2 prefix the entire DTR2 request with `<4sI` containing the magic and length of the claim, followed by the claim itself.
 
 ### Inference

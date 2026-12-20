@@ -9,6 +9,7 @@ mod layout;
 mod lanes;
 mod linear;
 mod pointwise;
+mod sparse;
 pub use layout::{broadcast_rows, full, transpose};
 pub use linear::{checked_fit, checked_forward, fit, forward, step};
 pub use pointwise::{add, mul, relu, sgd, sub, sum};
@@ -155,10 +156,11 @@ fn product(a: &[f64], b: &[f64], m: usize, k: usize, n: usize, lanes: bool) -> V
             row += 2;
             continue;
         }
+        let (entries, packed) = sparse::collect(a, row * k, k, n, lanes);
         let mut col = 0;
         while col < n {
             if lanes && col + 16 <= n {
-                let values = lanes::group::<16>(a, b, row * k, col, k, n);
+                let values = sparse::group(a, b, row * k, col, k, n, &entries, packed);
                 out.extend_from_slice(&values);
                 col += 16;
                 continue;

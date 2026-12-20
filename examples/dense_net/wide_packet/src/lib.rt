@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Read complete training and inference requests, including optimizer slots.
-//! The dataset is decoded once. Each update gathers its own ordered batch.
+//! Keep the dataset in its wire representation and decode one ordered batch at a time.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -38,45 +38,54 @@ fn features(raw: &[u8], m: usize, n: usize, packed: bool) -> Option<Tensor>
     dense_codec::matrix(raw, m, n)
 }
 
-fn row(raw: &[u8], k: usize, n: usize, packed: bool) -> Option<(Tensor, Tensor, usize)>
-    ensures sound {
-        (x y : specs.Matrix) (size : ℕ) → result ≡ Some (x, y, size) →
-            (size ≤ length raw.now) × specs.RowFrame k n packed (x, y) raw.now (specs.drop size raw.now)
-    }
+// Validate every floating-point word once, including rows omitted by a
+// schedule. Packed pixels are unsigned bytes and always decode in [0, 1].
+fn valid(samples: &[u8], rows: usize, k: usize, n: usize, packed: bool) -> bool
 {
-    if k > 4096 || n > 4096 { return None; }
-    let len = if packed { k } else { k * 8 };
-    let size = len + n * 8;
-    if raw.len() < size { return None; }
-    let (values, rest) = raw.split_at(len);
-    let Some(x) = features(values, 1, k, packed) else { return None; };
-    let Some(y) = dense_codec::matrix(rest.split_at(n * 8).0, 1, n) else { return None; };
-    Some((x, y, size))
+    if rows > 65535 || k > 4096 || n > 4096 { return false; }
+    let w = if packed { k } else { k * 8 };
+    let stride = w + 8 * n;
+    if samples.len() != rows * stride { return false; }
+    let mut i = 0;
+    while i < rows {
+        let row = samples.split_at(i * stride).1;
+        let (v, rest) = row.split_at(w);
+        if !packed {
+            let Some(_) = dense_codec::matrix(v, 1, k) else { return false; };
+        }
+        let Some(_) = dense_codec::matrix(rest.split_at(8 * n).0, 1, n) else { return false; };
+        i += 1;
+    }
+    true
 }
 
 fn gather(
-    samples: &[(Tensor, Tensor)], order: &[u8], m: usize, k: usize, n: usize,
+    samples: &[u8], order: &[u8], m: usize, k: usize, n: usize, rows: usize, packed: bool,
 ) -> Option<(Tensor, Tensor)>
     ensures sound {
         (x y : specs.Matrix) → result ≡ Some (x, y) →
-            specs.Selected samples.now order.now m k n x y
+            specs.Selected samples.now order.now m k n rows packed x y
     }
 {
-    if m > 4096 || k > 4096 || n > 4096 || order.len() != m * 2 { return None; }
-    let mut xs = Vec::with_capacity(m * k);
-    let mut ys = Vec::with_capacity(m * n);
+    if rows > 65535 || m > 4096 || k > 4096 || n > 4096 || order.len() != m * 2 { return None; }
+    let w = if packed { k } else { k * 8 };
+    let stride = w + 8 * n;
+    if samples.len() != rows * stride { return None; }
+    let mut xs = Vec::with_capacity(m * w);
+    let mut ys = Vec::with_capacity(m * n * 8);
     let mut i = 0;
     while i < m {
         let [lo, hi] = copy_chunk_at(order, i * 2);
         let index = lo as usize + hi as usize * 256;
-        if index >= samples.len() { return None; }
-        let sample = &samples[index];
-        xs.extend_from_slice(sample.0.values());
-        ys.extend_from_slice(sample.1.values());
+        if index >= rows { return None; }
+        let sample = samples.split_at(index * stride).1;
+        let (v, rest) = sample.split_at(w);
+        xs.extend_from_slice(v);
+        ys.extend_from_slice(rest.split_at(8 * n).0);
         i += 1;
     }
-    let Some(x) = Tensor::from_vec(xs, m, k) else { return None; };
-    let Some(y) = Tensor::from_vec(ys, m, n) else { return None; };
+    let Some(x) = features(&xs, m, k, packed) else { return None; };
+    let Some(y) = dense_codec::matrix(&ys, m, n) else { return None; };
     Some((x, y))
 }
 
@@ -98,13 +107,13 @@ fn rule(raw: &[u8], slots: usize) -> Option<Rule>
 }
 
 fn batch(
-    samples: &[(Tensor, Tensor)], raw: &[u8], k: usize, n: usize, slots: usize,
+    samples: &[u8], rows: usize, packed: bool, raw: &[u8], k: usize, n: usize, slots: usize,
 ) -> Option<(Tensor, Tensor, Rule, usize)>
     ensures sound {
         (x y : specs.Matrix) (s : specs.Rule) (size : ℕ) →
             result ≡ Some (x, y, s, size) →
                 (size ≤ length raw.now)
-                × specs.BatchFrame samples.now k n slots (x, y, s) raw.now (specs.drop size raw.now)
+                × specs.BatchFrame samples.now rows packed k n slots (x, y, s) raw.now (specs.drop size raw.now)
     }
 {
     if raw.len() < 66 { return None; }
@@ -115,24 +124,24 @@ fn batch(
     if raw.len() < size { return None; }
     let Some(s) = rule(raw, slots) else { return None; };
     let order = raw.split_at(66).1.split_at(m * 2).0;
-    let Some((x, y)) = gather(samples, order, m, k, n) else { return None; };
+    let Some((x, y)) = gather(samples, order, m, k, n, rows, packed) else { return None; };
     Some((x, y, s, size))
 }
 
 fn schedule(
-    layers: Vec<(Parameter, Parameter)>, samples: &[(Tensor, Tensor)], raw: &[u8],
+    layers: Vec<(Parameter, Parameter)>, samples: &[u8], rows: usize, packed: bool, raw: &[u8],
     count: usize, k: usize, n: usize, slots: usize, categorical: bool,
 ) -> Option<Vec<u8>>
     ensures sound {
         (out : specs.Bytes) → result ≡ Some out →
-            specs.Transition layers samples.now raw.now count k n slots categorical out
+            specs.Transition layers samples.now rows packed raw.now count k n slots categorical out
     }
 {
     let mut current = layers;
     let mut tail = raw;
     let mut left = count;
     while left > 0 {
-        let Some((x, y, s, size)) = batch(samples, tail, k, n, slots) else { return None; };
+        let Some((x, y, s, size)) = batch(samples, rows, packed, tail, k, n, slots) else { return None; };
         let Some(next) = dense::step(&current, &x, &y, &s, categorical) else { return None; };
         current = next;
         tail = tail.split_at(size).1;
@@ -151,16 +160,13 @@ fn dataset(
             specs.Dataset layers raw.now rows count k n slots categorical packed out
     }
 {
-    let mut tail = raw;
-    let mut samples = Vec::new();
-    let mut left = rows;
-    while left > 0 {
-        let Some((x, y, size)) = row(tail, k, n, packed) else { return None; };
-        samples.push((x, y));
-        tail = tail.split_at(size).1;
-        left -= 1;
-    }
-    schedule(layers, &samples, tail, count, k, n, slots, categorical)
+    if rows > 65535 || k > 4096 || n > 4096 { return None; }
+    let w = if packed { k } else { k * 8 };
+    let size = rows * (w + 8 * n);
+    if size > raw.len() { return None; }
+    let (samples, tail) = raw.split_at(size);
+    if !valid(samples, rows, k, n, packed) { return None; }
+    schedule(layers, samples, rows, packed, tail, count, k, n, slots, categorical)
 }
 
 /// Decode the dataset and every row index, then serialize all updated state.

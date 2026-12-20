@@ -2,8 +2,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌-◌
-from Rattle.wide_packet.crate.given use network-given, dataset-given, schedule-given, gather-given
-from Rattle.wide_packet.specs use Batch, Frames, Frame, RowFrame, BatchFrame, Gather
+from Rattle.wide_packet.crate.given use network-given, valid-given, schedule-given, gather-given
+from Rattle.wide_packet.specs use Batch, Frames, Frame, BatchFrame, Gather
 from Rattle.wide_packet.specs use trained
 from native.List use length
 from std.List use List
@@ -16,23 +16,22 @@ network = record {
   loop-left-measure = λ now. now.left;
 }
 
-abbrev pub dataset {𝓁} : dataset-given {𝓁, _}
-dataset = record {
-  loop-left = λ now. (length now.samples + now.left ≡ now.rows)
-      × Frames (RowFrame now.k now.n now.packed) now.samples now.raw.now now.tail.now;
-  loop-left-measure = λ now. now.left;
+abbrev pub valid {𝓁} : valid-given {𝓁, _}
+valid = record {
+  loop-i = λ now. now.i ≤ now.rows;
+  loop-i-measure = λ now. now.rows - now.i;
 }
 
 abbrev pub gather {𝓁} : gather-given {𝓁, _}
 gather = record {
-  loop-i = λ now. (now.i ≤ now.m) × Gather now.samples.now now.order.now now.i now.xs now.ys;
+  loop-i = λ now. (now.i ≤ now.m) × Gather now.samples.now now.order.now now.k now.n now.rows now.packed now.i now.xs now.ys;
   loop-i-measure = λ now. now.m - now.i;
 }
 
 abbrev pub schedule {𝓁} : schedule-given {𝓁, _}
 schedule = record {
   loop-left = λ now. (batches : List Batch) × (length batches + now.left ≡ now.count)
-      × Frames (BatchFrame now.samples.now now.k now.n now.slots) batches now.raw.now now.tail.now
+      × Frames (BatchFrame now.samples.now now.rows now.packed now.k now.n now.slots) batches now.raw.now now.tail.now
       × (now.current ≡ trained now.categorical now.args.layers batches);
   loop-left-measure = λ now. now.left;
 }

@@ -6,7 +6,7 @@ from Rattle.dense_codec.crate.given use encode-given
 from Rattle.dense_codec.specs use payload
 from native.List use length, take
 from std.Path use ◌≡◌
-from Rattle.dense_codec.crate.given use pixels-given
+from Rattle.dense_codec.crate.given use unpack_pixels-given, palette-given
 use Rattle.dense_codec.specs
 
 abbrev pub encode {𝓁} : encode-given {𝓁, _}
@@ -16,9 +16,15 @@ encode = record {
   loop-i-measure = λ now. length now.layers - now.i;
 }
 
-abbrev pub pixels {𝓁} : pixels-given {𝓁, _}
-pixels = record {
+abbrev pub unpack_pixels {𝓁} : unpack_pixels-given {𝓁, _}
+unpack_pixels = record {
   loop-i = λ now. (now.i ≤ length now.raw.now)
       × (now.out ≡ specs.pixels now.raw.now now.i);
   loop-i-measure = λ now. length now.raw - now.i;
+}
+
+abbrev pub palette {𝓁} : palette-given {𝓁, _}
+palette = record {
+  loop-j = λ now. (now.j ≤ 256) × specs.Palette now.j now.table;
+  loop-j-measure = λ now. 256 - now.j;
 }

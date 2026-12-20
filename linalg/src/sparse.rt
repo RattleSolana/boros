@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Compact a sparse left-hand row once, then reuse its ordered entries.
+//! A dense row falls back to the ordinary kernel without changing the fold.
+
+use core::simd::Simd;
+use core::slice::copy_chunk_at;
+use crate::lanes;
+
+#[total]
+#[inline(always)]
+pub(super) fn collect(
+    a: &[f64], base: usize, k: usize, n: usize, lanes: bool,
+) -> (Vec<(usize, f64)>, bool)
+    requires bounds { k ≤ 4096 × n ≤ 4096 × base + k ≤ length a.now }
+    requires finite { specs.all_moderate a.now }
+    ensures { result.1 ≡ true → specs.Packed n k (specs.skip base a.now) result.0 }
+{
+    if !lanes || n < 64 || k < 16 { return (Vec::new(), false); }
+    let mut entries = Vec::with_capacity(k);
+    let mut t = 0;
+    while t < k {
+        let val = a[base + t];
+        if val == 0.0 {
+            t += 1;
+            continue;
+        }
+        entries.push((t * n, val));
+        t += 1;
+        if t <= 16 && entries.len() >= 12 { return (entries, false); }
+    }
+    if entries.len() > k / 2 { return (entries, false); }
+    (entries, true)
+}
+
+#[total]
+#[inline(always)]
+pub(super) fn group(
+    a: &[f64], b: &[f64], base: usize, col: usize, k: usize, n: usize,
+    entries: &[(usize, f64)], packed: bool,
+) -> [f64; 16]
+    requires bounds { k ≤ 4096 × n ≤ 4096 × col + 16 ≤ n }
+    requires shape { base + k ≤ length a.now × length b.now ≡ k * n }
+    requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
+    requires chosen { packed ≡ true → specs.Packed n k (specs.skip base a.now) entries.now }
+    ensures { result ≡ specs.one_row k n 16 (specs.skip base a.now) (specs.skip col b.now) }
+    ensures magnitude { specs.all_summed result }
+{
+    if !packed { return lanes::group::<16>(a, b, base, col, k, n); }
+    let mut acc = Simd::<f64, 16>::splat(0.0);
+    let mut i = 0;
+    while i < entries.len() {
+        let (offset, val) = entries[i];
+        let x = Simd::<f64, 16>::splat(val);
+        let j = offset + col;
+        let y = Simd::<f64, 16>::from_array(copy_chunk_at(b, j));
+        let term = x * y;
+        acc = acc + term;
+        i += 1;
+    }
+    acc.to_array()
+}

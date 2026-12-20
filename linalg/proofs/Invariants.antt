@@ -7,6 +7,7 @@ from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from native.List use length, take
 from std.List use ◌++◌
 from std.Path use ◌≡◌
+from Rattle.linalg.crate.given use sparse-collect-given, sparse-group-given
 from Rattle.linalg.crate.given use bounded-given, checked_matrix-given, dot-given, product-given, lanes-group-given, lanes-pair-given
 from RattleIeee.Float use fin
 from RattleIntegers.Integer use pos
@@ -173,4 +174,19 @@ pointwise-sgd = record {
       × (now.out ≡ specs.sgd now.lr (take now.i now.values.now) (take now.i now.grads.now))
       × (length now.out ≡ now.i) × specs.bounded specs.update_bound now.out;
   loop-i-measure = λ now. length now.values - now.i;
+}
+
+abbrev pub sparse-collect {𝓁} : sparse-collect-given {𝓁, _}
+sparse-collect = record {
+  loop-t = λ now. (now.t ≤ now.k)
+      × specs.Packed now.n now.t (specs.skip now.base now.a.now) now.entries;
+  loop-t-measure = λ now. now.k - now.t;
+}
+
+abbrev pub sparse-group {𝓁} : sparse-group-given {𝓁, _}
+sparse-group = record {
+  loop-i = λ now. (now.i ≤ length now.entries.now)
+      × (now.acc ≡ specs.compacted now.col now.b.now (take now.i now.entries.now))
+      × specs.bounded (fin false now.i (pos 1000)) now.acc;
+  loop-i-measure = λ now. length now.entries - now.i;
 }

@@ -149,8 +149,9 @@ def candle_run(binary, fixture):
     require(process.returncode == 0, "Candle process failed")
 
 
-def boros_runs(net, x, y):
-    data = Dataset(x, y, net)
+def boros_runs(net, x, y, *, reuse=False):
+    data = net.prepare(x, y) if reuse else Dataset(x, y, net)
+    inputs = (data,) if reuse else (x, y)
     phase = Phase(1, LR, BS, SEED)
     [(table, steps, count, rows)] = wide._chunks(net, data, [phase], 0, 0, False, False)
     packet = wide.HEADER.pack(b"DTR2", 2, 0, 1, 1, K, C, count, rows)
@@ -159,7 +160,7 @@ def boros_runs(net, x, y):
 
     def api():
         tic = time.perf_counter_ns()
-        final = net.fit(x, y, batch_size=BS, shuffle_seed=SEED)
+        final = net.fit(*inputs, batch_size=BS, shuffle_seed=SEED)
         elapsed = time.perf_counter_ns() - tic
         return elapsed, final.state_bytes
 
@@ -186,7 +187,7 @@ def run(args, fixture):
     files = {"images.u8": x, "labels.u8": y, "order.u16": packed, "initial.f64": initial.state_bytes}
     for name, raw in files.items():
         (fixture/name).write_bytes(raw)
-    train, prepared, packet = boros_runs(initial, x, y)
+    train, prepared, packet = boros_runs(initial, x, y, reuse=args.reuse)
     autograd, explicit = torch_runs(x, y, ids, initial.state_bytes)
     result = {
         "rows": N, "widths": [K, HIDDEN, C], "batch_size": BS, "steps": 469, "lr": "0.1",
@@ -202,6 +203,8 @@ def run(args, fixture):
         "sources": {k: sha((ROOT/k).read_bytes()) for k in source_files()},
         "output_sha256": {}, "max_absolute_error": {}, "rounds": [],
     }
+    if args.reuse:
+        result["prepared_dataset"] = True
     with candle_run(args.candle, fixture) as candle:
         methods = dict(boros=train, torch=autograd, candle=candle, boros_packet=prepared,
                        torch_explicit=explicit)
@@ -237,6 +240,8 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--cpu", type=int, default=0)
     parser.add_argument("--rounds", type=int, default=10, choices=range(1, 11))
+    parser.add_argument("--reuse", action="store_true",
+                        help="prepare Boros rows before timing, as with the other frameworks")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="boros-mnist-") as temp:
         run(args, Path(temp))

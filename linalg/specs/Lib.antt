@@ -10,9 +10,10 @@ from RattleIeee.Compare use le, lt
 pub from RattleIeee.Float use Float
 from RattleIeee.Float use binary64, fin, with_sign
 from RattleIntegers.Integer use pos
-from native.List use get_or, length
+from native.List use get_or, length, get_elem?, take, drop, replicate
+from std.Option use some
 from std.Bool use cond, false, true
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌, zip_with
 from std.Path use ◌≡◌
 
 abbrev pub zero_f : Float
@@ -258,3 +259,30 @@ fit_inputs m k n x w b y lr =
     layer_shape m k n (length x) (length w) (length b) × (length y ≡ m * n)
     × trainable x × trainable w × trainable b × trainable y
     × (le zero_f lr ≡ true) × within training_bound lr
+
+-- An entry stores the row offset in the right-hand matrix and the left
+-- coefficient. Packing must preserve the ordinary one_row specification
+-- for every right-hand matrix, not just the one we are about to multiply.
+abbrev pub Entry : Type 0
+Entry = ℕ × Float
+
+abbrev pub apply_entry : ℕ → List Float → List Float → Entry → List Float
+apply_entry col b acc item =
+    zip_with (add binary64) acc
+        (zip_with (mul binary64) (replicate 16 item.1) (take 16 (drop (item.0 + col) b)))
+
+abbrev pub fold_entries : ℕ → List Float → List Float → List Entry → List Float
+fold_entries _ _ acc [] = acc
+fold_entries col b acc (item ∷ rest) = fold_entries col b (apply_entry col b acc item) rest
+
+abbrev pub compacted : ℕ → List Float → List Entry → List Float
+compacted col b = fold_entries col b (replicate 16 zero_f)
+
+abbrev pub Packed : ℕ → ℕ → List Float → List Entry → Type 0
+Packed n t a entries =
+    (length entries ≤ t)
+    × ((i : ℕ) (item : Entry) → get_elem? entries i ≡ some item →
+        (item.0 + n ≤ t * n) × moderate item.1)
+    × ((col : ℕ) (b : List Float) → col + 16 ≤ n → t * n ≤ length b → all_moderate b →
+        (compacted col b entries ≡ one_row t n 16 a (skip col b))
+        × bounded (fin false t (pos 1000)) (one_row t n 16 a (skip col b)))

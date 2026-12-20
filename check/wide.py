@@ -67,6 +67,18 @@ def check(root):
         mask = bytes(offset) + b"\1" + bytes(len(claim)-offset-1)
         assert run("dense_diff", b"DIF2" + suffix) == mask
     assert run("dense_verify", b"DVR2" + pack("I", len(state)) + state + packet) == b""
+    # Unselected rows are still part of the table and must be well-formed.
+    two = start[:14] + pack("H", 2) + layer
+    assert run("dense_net", two + row*2 + update) == state
+    run("dense_net", two + row + pack("B2d", 0, math.nan, 0) + update, True)
+    plain = two[:7] + b"\0" + two[8:]
+    raw = pack("3d", 1, 1, 0)
+    assert run("dense_net", plain + raw*2 + update) == state
+    run("dense_net", plain + raw + pack("3d", math.inf, 1, 0) + update, True)
+    # Multiple references to one sample gather the same payload in order.
+    twice = pack("H", 2) + update[2:] + pack("H", 0)
+    first_only = run("dense_net", start + layer + row + twice)
+    assert run("dense_net", two + row + pack("B2d", 7, 0, 1) + twice) == first_only
     # Momentum updates include the incoming slot on the next step.
     first = sample("examples/dense_net")
     second = first[:20] + run("dense_net", first) + first[52:]

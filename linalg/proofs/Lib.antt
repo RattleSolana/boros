@@ -10,7 +10,17 @@ mod Steps
 mod Accumulation
 from Rattle.linalg.crate.proofs.Accumulation use accumulate, accumulated
 mod Bounds
+mod Zero
 pub mod Lanes
+pub mod Sparse
+pub from Rattle.linalg.crate.proofs.Sparse use
+    sparse-collect-loop-t-init,
+    sparse-collect-loop-t-preserved,
+    sparse-collect-loop-t-preserved-2,
+    sparse-group-loop-i-init,
+    sparse-group-loop-i-preserved,
+    sparse-group-returns,
+    sparse-group-returns-clause-magnitude
 pub from Rattle.linalg.crate.proofs.Lanes use lanes-group-loop-t-init, lanes-group-loop-t-preserved,
     lanes-group-returns-clause-magnitude,
     lanes-pair-loop-t-init, lanes-pair-loop-t-preserved, lanes-pair-returns-clause-magnitude, lanes-within_group-returns

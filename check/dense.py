@@ -67,6 +67,45 @@ def chunking():
     print("Wide batches, partial batches, independently rebuilt orders and packed bytes passed")
 
 
+def prepared(tmp):
+    for m in (Sequential(2, 4, 2, classifier=True),
+              Sequential(2, 80, 2, classifier=True, optimizer=optim.AdamW())):
+        x = [row[:] for row in X]
+        y = list(Y)
+        data = m.prepare(x, y)
+        assert len(data) == 4 and "rows=4" in repr(data)
+        reject(lambda: setattr(data, "digest", "0"*64), errors=(AttributeError,))
+        x[0][0] = y[0] = 1
+        start = m.fit(data, epochs=3, batch_size=3)
+        assert start == m.fit(X, Y, epochs=3, batch_size=3)
+        assert start.evaluate(data) == start.evaluate(X, Y)
+        assert start.verify(data, expanded=True) and start.diagnose(data)["match"]
+        reject(lambda: start.fit(m.prepare(x, y)), "ordered training data")
+        reject(lambda: start.verify(data, Y), "already includes")
+        reject(lambda: start.fit(X), "features and targets")
+        reject(lambda: Sequential(2, 2).fit(data), "formats differ")
+        name = tmp / f"prepared-{m.widths[1]}"
+        start.save(name)
+        assert load(name).fit(data) == start.fit(X, Y)
+    src = bytearray([0, 0, 0, 255, 255, 0, 255, 255])
+    buf = memoryview(src).cast("B", (4, 2)).toreadonly()
+    model = Sequential(2, 65, 2, classifier=True, scale=255, optimizer=optim.SGD(.1))
+    data = model.prepare(buf, Y)
+    baseline = model.fit(buf, Y, epochs=2)
+    src[:] = bytes(8)
+    assert data.packed and data.table and data.table[2] == 0
+    assert model.fit(data, epochs=2) == baseline and baseline.verify(data)
+    assert Sequential(2, 8, 2, classifier=True, scale=255, optimizer=optim.Adam()).fit(data).verify(data)
+    reject(lambda: m.fit(data), "formats differ")
+    reject(lambda: baseline.verify(buf, Y), "ordered training data")
+    reject(lambda: model.prepare(buf, [1, True, 0, 0]), "class label")
+    with patch("boros.wide.MAX_TABLE", 72):
+        assert model.fit(data, epochs=2) == baseline
+    with patch("boros.wide.MAX_TABLE", 54):
+        assert model.fit(data, epochs=2, batch_size=3).verify(data, expanded=True)
+    print("Prepared rows, mutation isolation, reuse, compatibility and expanded replay passed")
+
+
 def parse(raw):
     magic, length = struct.unpack_from("<9sI", raw)
     assert magic == b"BOROSNET2"
@@ -194,6 +233,7 @@ if __name__ == "__main__":
         tmp = Path(directory)
         roundtrip(tmp)
         chunking()
+        prepared(tmp)
         tampering(tmp)
         if find_spec("cryptography"):
             signed(tmp)

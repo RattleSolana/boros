@@ -80,6 +80,9 @@ def classes(labels, width):
     result = []
     for i, label in enumerate(labels, 1):
         require(i <= MAX_ROWS, "too many labels")
+        if type(label) is int and label in options:
+            result.append(options[label])
+            continue
         label = number("class label", label, 0, width-1)
         require(label.is_integer(), f"expected an integer label at row {i}")
         label = int(label)
@@ -158,27 +161,74 @@ def feature_rows(values, model):
             count, columns = buf.shape
             integer("row count", count, 1, MAX_ROWS)
             require(columns == width, f"expected {width} feature columns")
-            flat = memoryview(buf.tobytes())
+            # A read-only view alone can still have a mutable backing object.
+            flat = buf.cast("B") if type(buf.obj) is bytes else memoryview(buf.tobytes())
             return tuple(flat[i:i+width] for i in range(0, len(flat), width)), True
     return rows(values, width, model.scale), False
 
 
+@dataclass(frozen=True, slots=True, init=False, repr=False, eq=False)
 class Dataset:
-    def __init__(self, features, targets, model):
-        self.k, self.n = model.widths[0], model.widths[-1]
-        self.x, self.packed = feature_rows(features, model)
-        self.y = (classes(targets, self.n) if model.classifier else rows(targets, self.n))
-        self.count = len(self.x)
-        require(len(self.y) == self.count, "expected one target per feature row")
+    """Immutable feature and target rows. Create one with model.prepare(x, y)."""
+
+    k: int
+    n: int
+    x: tuple
+    y: tuple
+    packed: bool
+    count: int
+    digest: str
+    table: bytes | None
+    _format: tuple
+
+    @staticmethod
+    def _layout(model):
+        return (model.widths[0], model.widths[-1], model.scale, model.classifier, model._wide)
+
+    def __init__(self, features, targets, model, *, cache=False):
+        from itertools import chain
+        k, n = model.widths[0], model.widths[-1]
+        x, packed = feature_rows(features, model)
+        y = classes(targets, n) if model.classifier else rows(targets, n)
+        count = len(x)
+        require(len(y) == count, "expected one target per feature row")
+        table = None
         if model._wide:
-            header = struct.pack("<IHHB", self.count, self.k, self.n, self.packed)
+            header = struct.pack("<IHHB", count, k, n, packed)
             h = hashlib.sha256(b"Boros/DenseData/v2\0" + header)
+            # Cache only reusable indexed requests. Expanded replay still
+            # builds batches from the original rows and regenerated order.
+            if cache and count <= 65535 and count * (len(x[0])+len(y[0])) <= (96 << 20):
+                table = b"".join(chain.from_iterable(zip(x, y, strict=True)))
         else:
-            h = hashlib.sha256(b"Boros/DenseData/v1\0" + struct.pack("<IBB", self.count, self.k, self.n))
-        for x, y in zip(self.x, self.y, strict=True):
-            h.update(x)
-            h.update(y)
-        self.digest = h.hexdigest()
+            h = hashlib.sha256(b"Boros/DenseData/v1\0" + struct.pack("<IBB", count, k, n))
+        if table is None:
+            for features, target in zip(x, y, strict=True):
+                h.update(features)
+                h.update(target)
+        else:
+            h.update(table)
+        for name, value in (
+            ("k", k), ("n", n), ("x", x), ("y", y), ("packed", packed),
+            ("count", count), ("digest", h.hexdigest()), ("table", table),
+            ("_format", self._layout(model)),
+        ):
+            object.__setattr__(self, name, value)
+
+    def __len__(self):
+        return self.count
+
+    def __repr__(self):
+        return f"Dataset(rows={self.count}, inputs={self.k}, outputs={self.n}, packed={self.packed})"
+
+    @classmethod
+    def resolve(cls, x, y, model):
+        if type(x) is cls:
+            require(y is None, "a prepared dataset already includes its targets")
+            require(x._format == cls._layout(model), "dataset and model formats differ")
+            return x
+        require(x is not None and y is not None, "expected features and targets")
+        return cls(x, y, model)
 
     def prefer_indexed(self, phases, updates):
         if self.count > 65535 or updates > 8192:

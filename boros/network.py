@@ -151,8 +151,16 @@ class Sequential:
         return (f"Sequential({architecture}, classifier={self.classifier}, "
                 f"{extra}epochs={self.epochs}, updates={self.updates})")
 
+    def prepare(self, x, y):
+        """Snapshot validated rows for repeated training, replay and evaluation.
+
+        Prepared data can be shared between models with compatible feature
+        scaling, input/output widths, task and data encoding.
+        """
+        return Dataset(x, y, self, cache=True)
+
     def _dataset(self, x, y):
-        data = Dataset(x, y, self)
+        data = Dataset.resolve(x, y, self)
         if self._state.dataset is not None:
             require(self._state.dataset == data.digest and self._state.count == data.count,
                     "the ordered training data differs from this checkpoint")
@@ -180,7 +188,7 @@ class Sequential:
         return runtime.execute(state, self.widths, data, phases, epoch, claim=claim,
                                differences=differences, expanded=expanded)
 
-    def fit(self, x, y, *, epochs=1, lr=None, batch_size=None, shuffle_seed=_INHERIT):
+    def fit(self, x, y=None, *, epochs=1, lr=None, batch_size=None, shuffle_seed=_INHERIT):
         """Return a new model after additional complete passes over the same dataset.
 
         Continue the last rate, batch size and shuffle seed unless overridden.
@@ -211,7 +219,8 @@ class Sequential:
             require(self.state_bytes == self._initial(),
                     "initial parameters differ from the specified seed")
             return True
-        require(x is not None and y is not None, "verification requires the original training data")
+        require(x is not None and (y is not None or type(x) is Dataset),
+                "verification requires the original training data")
         self._replay(self._dataset(x, y), expanded=expanded)
         # Cache only successful verification of this immutable model. This flag is
         # excluded from equality, the checkpoint bytes and the hash.
@@ -219,7 +228,7 @@ class Sequential:
             object.__setattr__(self, "_state", replace(self._state, replay_required=False))
         return True
 
-    def diagnose(self, x, y, *, limit=16):
+    def diagnose(self, x, y=None, *, limit=16):
         """Return a difference report against replay, without accepting a checkpoint."""
         integer("limit", limit, 0, 4096)
         require(self.schedule, "an untrained model has no updates to diagnose")
@@ -264,9 +273,9 @@ class Sequential:
             return classify(self, x)
         return self.scores(x)
 
-    def evaluate(self, x, y):
+    def evaluate(self, x, y=None):
         """Evaluate held-out data. The host calculates metrics from Rattle scores."""
-        data = Dataset(x, y, self)
+        data = Dataset.resolve(x, y, self)
         prepared = (data.x, data.packed)
         scores = (wide.predict(self, prepared, 0, prepared=True) if self._wide
                   else runtime.predict(self, data.x))
