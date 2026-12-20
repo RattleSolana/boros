@@ -1,0 +1,82 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Every successful read appends its exact prefix to the input specified by
+-- the Linux model. A zero status also requires a final successful EOF read.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.Lemmas.Io use
+    all_and_one_more, append_nothing, count_is, is_a_read, read_adds_input
+from Rattle.std.specs.System.Io use
+    Exchange, Reads, StartsWith, bytes_in, decode, is_transfer
+from Rattle.std.types use io-Errno
+from Rattle.verify.crate.needs use main-returns-goal, receive-read-count-always-goal,
+    receive-returns-then-check-goal, receive-loop-block-preserved-goal
+from Rattle.verify.specs use Reading, Valid
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Options use all
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use length, length-append, length-take, take
+from std.List use List, [], ◌++◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+reading : {old new : List Exchange} {size : ℕ}
+    → Reading old → Reads 0 size old new → Reading new
+reading {old} earlier event =
+    ap (all (is_transfer "read" 0)) (sym event.is_next)
+    ∙ all_and_one_more (is_transfer "read" 0) old event.call (is_a_read event)
+    ∙ earlier
+
+abbrev as_error : ℕ → Result ℕ io-Errno
+as_error n = Err (record { field-0 = n })
+
+count_of_ok : (answer : ℤ) (count : ℕ) → decode Ok as_error answer ≡ Ok count → answer ≡ pos count
+count_of_ok (pos n) count ok = let same : n ≡ count = cc only ok in ap pos same
+count_of_ok (negsuc n) _ ok = absurd (cc only ok)
+
+input : {old new : List Exchange} {size : ℕ} (buffer : List ℕ) (count : ℕ)
+    → (event : Reads 0 size old new) → StartsWith buffer event.call → event.call.result ≡ pos count
+    → bytes_in 0 new ≡ bytes_in 0 old ++ take count buffer
+input {old} buffer count event starts answered =
+    read_adds_input event ∙ ap (bytes_in 0 old ++◌)
+        (sym starts ∙ ap (λ i. take i buffer) (count_is event.call count answered))
+
+pub receive-read-count-always {𝓁} : receive-read-count-always-goal {𝓁}
+receive-read-count-always known = own_steps λ _. reading known.loop-block.invariant.0
+
+pub receive-returns-then-check {𝓁} : receive-returns-then-check-goal {𝓁}
+receive-returns-then-check known =
+    let old = known.loop-block in
+    let event = known.read-count.ensures.io.0 in
+    let answered = count_of_ok event.call.result 0
+          (sym known.read-count.ensures.io.2 ∙ known.in-Ok.is ∙ ap Ok known.if-count-eq0.is) in
+    let same = input known.borrow-read.new 0 event known.read-count.ensures.io.1 answered
+        ∙ append_nothing (bytes_in 0 old.io) ∙ sym old.invariant.1 in
+    let valid = known.check.ensures.sound known.if-check.is in
+    record { plain = tt; io = λ _.
+        (subst Valid (known.deref.ensures.value ∙ sym same) valid,
+         (old.io, event.call, event.is_next, is_a_read event, answered)) }
+
+pub receive-loop-block-preserved {𝓁} : receive-loop-block-preserved-goal {𝓁}
+receive-loop-block-preserved known =
+    let old = known.loop-block in
+    let n = known.in-Ok.field-0 in
+    let event = known.read-count.ensures.io.0 in
+    let answered = count_of_ok event.call.result n
+          (sym known.read-count.ensures.io.2 ∙ known.in-Ok.is) in
+    let grew = equal_appends known.extend_from_slice.ensures.value in
+    let prefix = known.split_at.ensures.front in
+    let same = input known.borrow-read.new n event known.read-count.ensures.io.1 answered in
+    let full = known.read-count.ensures.plain.same_length ∙ old.invariant.3 in
+    (reading old.invariant.0 event,
+     rw (grew, prefix, same, old.invariant.1),
+     rw (grew, prefix, length-append)
+         (omega only (known.len.ensures.value, known.if-len-gt132132.is,
+                      length-take n known.borrow-read.new)),
+     full)
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known _ ends = rw (only_own ends) known.receive.ensures

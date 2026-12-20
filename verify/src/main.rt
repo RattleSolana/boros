@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Replay a single SGD claim read from standard input. An exit status of
+//! zero certifies the transition for exactly the input bytes read up to EOF.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use boros::{Linear, Tensor};
+use core::slice::copy_chunk_at;
+use std::io;
+
+// One request can carry two maximum-size layers and two 64 by 64 matrices.
+const LIMIT: usize = 132132;
+
+#[total]
+fn replay(
+    body: &[u8], rows: usize, inputs: usize, outputs: usize, steps: usize, rate: f64,
+) -> bool
+    requires dims { rows ≤ 64 × inputs ≤ 64 × outputs ≤ 64 }
+    ensures sound { result ≡ true → specs.Transition body.now rows inputs outputs steps rate }
+{
+    let size = 10 + 8 * (inputs * outputs + outputs);
+    let x_bytes = rows * inputs * 8;
+    let y_bytes = rows * outputs * 8;
+    if body.len() != size + x_bytes + y_bytes + size { return false; }
+
+    let (initial, rest) = body.split_at(size);
+    let (features, rest) = rest.split_at(x_bytes);
+    let (targets, final_bytes) = rest.split_at(y_bytes);
+    let Some(start) = Linear::from_bytes(initial) else { return false; };
+    let Some(xs) = checkpoint::decode_values(features, rows * inputs) else { return false; };
+    let Some(ys) = checkpoint::decode_values(targets, rows * outputs) else { return false; };
+    let Some(x) = Tensor::cpu(&xs, rows, inputs) else { return false; };
+    let Some(y) = Tensor::cpu(&ys, rows, outputs) else { return false; };
+    start.check_transition(&x, &y, rate, steps, final_bytes)
+}
+
+#[total]
+fn check(packet: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Valid packet.now }
+{
+    if packet.len() < 16 { return false; }
+    let [a, b, c, d, m, k, n, t] = copy_chunk_at(packet, 0);
+    if a != b'S' || b != b'G' || c != b'D' || d != b'1' { return false; }
+    if m > 64 || k > 64 || n > 64 || n == 0 { return false; }
+    let word: [u8; 8] = copy_chunk_at(packet, 8);
+    let rate = f64::from_le_bytes(word);
+    replay(packet.split_at(16).1, m as usize, k as usize, n as usize, t as usize, rate)
+}
+
+fn receive() -> u8
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.Reading io.log }
+    ensures io { result ≡ 0 → specs.Accepted io.new }
+{
+    let mut packet: Vec<u8> = Vec::new();
+    let mut block = [0; 4096];
+    loop {
+        let Ok(count) = io::read(0, &mut block) else { return 2; };
+        if count == 0 {
+            if check(&packet) { return 0; }
+            return 1;
+        }
+        if packet.len() + count > LIMIT { return 1; }
+        packet.extend_from_slice(block.split_at(count).0);
+    }
+}
+
+fn main() -> u8
+    always io { specs.Own specs.Reading io.log }
+    ensures io { result ≡ 0 → specs.Accepted (specs.all_calls io.log) }
+{
+    receive()
+}

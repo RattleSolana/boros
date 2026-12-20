@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
@@ -18,6 +19,7 @@ PROGRAMS = [
     "examples/workflow",
     "examples/replay",
     "examples/pullback",
+    "verify",
 ]
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
@@ -99,7 +101,27 @@ CONTROLS = [
         "result ≡ specs.select value grad",
         "wrong ReLU slope at zero",
     ),
+    (
+        "verify/src/main.rt",
+        "copy_chunk_at(packet, 8);",
+        "copy_chunk_at(packet, 0);",
+        "goal returns-clause-sound",
+        "reading the learning rate from the packet header",
+    ),
 ]
+
+
+def sample(program):
+    if program == "verify":
+        # A literal request independent of the user-facing packet writer.
+        layer = b"BOROSLN1\x01\x01"
+        return (
+            struct.pack("<4sBBBBd", b"SGD1", 2, 1, 1, 4, 0.125)
+            + layer + bytes(16)
+            + struct.pack("<4d", 1, -1, 3, -1)
+            + layer + struct.pack("<dd", 1.875, 0.9375)
+        )
+    return b""
 
 
 def digest(path):
@@ -139,7 +161,7 @@ def check(rattle, work, artifacts):
                 raise RuntimeError(f"{target} does not match the verdict executable")
             if path.with_suffix(".verdict.axioms").exists():
                 raise RuntimeError(f"Unexpected axiom list for {target}")
-            subprocess.run([str(path)], cwd=work, check=True, timeout=30)
+            subprocess.run([str(path)], cwd=work, input=sample(program), check=True, timeout=30)
             hashes[target] = digest(path)
             print(f"Verdict executable {target} returned 0, SHA-256 {hashes[target]}", flush=True)
         return hashes

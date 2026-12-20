@@ -1,0 +1,39 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌≤◌
+from Rattle.boros.specs use Layer, Matrix, can_fit, readable, trained, bytes
+from Rattle.checkpoint.specs use Float, read_word, unpack
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, bytes_in, is_transfer
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use all
+from native.List use length, take, drop
+from std.List use List, ◌++◌, ◌∷◌, []
+from std.Path use ◌≡◌
+from std.Bool use true
+
+-- Exactly two checkpoints surrounding a complete ordered training batch.
+abbrev pub Transition : List ℕ → ℕ → ℕ → ℕ → ℕ → Float → Type 0
+Transition body m k n steps rate =
+    let size = 10 + 8 * (k * n + n) in
+    let rest = drop size body in
+    let tail = drop (m * k * 8) rest in
+    let x : Matrix = (m, k, unpack (m * k) (take (m * k * 8) rest)) in
+    let y : Matrix = (m, n, unpack (m * n) (take (m * n * 8) tail)) in
+    (length body ≡ size + m * k * 8 + m * n * 8 + size)
+    × ((start : Layer) × readable start (take size body)
+        × can_fit start x y rate steps
+        × (drop (m * n * 8) tail ≡ bytes (trained start x y rate steps)))
+
+abbrev pub Valid : List ℕ → Type 0
+Valid packet =
+    (m : ℕ) × (k : ℕ) × (n : ℕ) × (t : ℕ)
+    × (take 8 packet ≡ [ 83, 71, 68, 49, m, k, n, t ])
+    × Transition (drop 16 packet) m k n t (read_word (drop 8 packet))
+
+abbrev pub Reading : List Exchange → Type 0
+Reading calls = all (is_transfer "read" 0) calls ≡ true
+
+abbrev pub Accepted : List Exchange → Type 0
+Accepted calls = Valid (bytes_in 0 calls)
+    × ((earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls)
+        × (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0))
