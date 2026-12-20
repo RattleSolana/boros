@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Optimizer state is part of a parameter. Updating never mutates the old state.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::Tensor;
+use core::marker::Model;
+use objective::{maybe, number};
+
+#[derive(Drop)]
+pub struct Rule {
+    momentum: bool,
+    adaptive: bool,
+    rate: f64,
+    scale: f64,
+    beta: f64,
+    beta2: f64,
+    epsilon: f64,
+    decay: f64,
+    correction: f64,
+    correction2: f64,
+}
+
+impl Model for Rule {
+    ghost Value = { specs.Rule };
+    ghost Rule = {
+        λ momentum adaptive rate scale beta beta2 epsilon decay correction correction2.
+            (momentum, adaptive, rate, scale, beta, beta2, epsilon, decay, correction, correction2)
+    };
+}
+
+impl Rule {
+    /// For SGD, the rate already includes the reduction. Momentum and Adam
+    /// scale each summed gradient before updating their moving averages.
+    pub fn new(
+        momentum: bool, adaptive: bool, rate: f64, scale: f64, beta: f64,
+        beta2: f64, epsilon: f64, decay: f64, correction: f64, correction2: f64,
+    ) -> Option<Self>
+        ensures sound {
+            (s : specs.Rule) → result ≡ Some s →
+                s ≡ (momentum, adaptive, rate, scale, beta, beta2, epsilon, decay, correction, correction2)
+        }
+    {
+        if adaptive && !momentum { return None; }
+        if !(rate >= 0.0 && rate <= 1.6069380442589903e60 && scale > 0.0 && scale <= 1.0) {
+            return None;
+        }
+        if !(beta >= 0.0 && beta < 1.0 && beta2 >= 0.0 && beta2 < 1.0) { return None; }
+        if !(epsilon > 0.0 && epsilon <= 1.6069380442589903e60) { return None; }
+        if !(decay >= 0.0 && decay <= 1.6069380442589903e60) { return None; }
+        if !(correction > 0.0 && correction <= 1.0 && correction2 > 0.0 && correction2 <= 1.0) {
+            return None;
+        }
+        Some(Self { momentum, adaptive, rate, scale, beta, beta2, epsilon, decay, correction, correction2 })
+    }
+}
+
+/// Empty 0 by 0 tensors represent unused optimizer slots.
+#[derive(Drop)]
+pub struct Parameter {
+    value: Tensor,
+    first: Tensor,
+    second: Tensor,
+}
+
+impl Model for Parameter {
+    ghost Value = { specs.Parameter };
+    ghost Parameter = { λ value first second. (value, first, second) };
+}
+
+impl Parameter {
+    pub fn new(value: Tensor, first: Tensor, second: Tensor) -> Self
+        ensures { result ≡ (value, first, second) }
+    {
+        Self { value, first, second }
+    }
+
+    pub fn value(&self) -> &Tensor
+        ensures { result.now ≡ self.now.0 }
+    {
+        &self.value
+    }
+
+    pub fn first(&self) -> &Tensor
+        ensures { result.now ≡ self.now.1 }
+    {
+        &self.first
+    }
+
+    pub fn second(&self) -> &Tensor
+        ensures { result.now ≡ self.now.2 }
+    {
+        &self.second
+    }
+
+    pub fn step(&self, g: &Tensor, rule: &Rule) -> Option<Self>
+        ensures sound {
+            (p : specs.Parameter) → result ≡ Some p →
+                specs.matches self.now.0 g.now × (p ≡ specs.step self.now g.now rule.now)
+        }
+    {
+        let m = self.value.rows();
+        let n = self.value.cols();
+        if g.rows() != m || g.cols() != n { return None; }
+        if !rule.momentum {
+            if self.first.rows() != 0 || self.second.rows() != 0 { return None; }
+            let Some(x) = self.value.sgd(g, rule.rate) else { return None; };
+            let Some(empty) = Tensor::full(0, 0, 0.0) else { return None; };
+            let Some(other) = Tensor::full(0, 0, 0.0) else { return None; };
+            return Some(Self::new(x, empty, other));
+        }
+        if self.first.rows() != m || self.first.cols() != n { return None; }
+        if !rule.adaptive {
+            if self.second.rows() != 0 { return None; }
+            let Some(velocity) = advance(&self.first, g, rule) else { return None; };
+            let Some(x) = self.value.sgd(&velocity, rule.rate) else { return None; };
+            let Some(empty) = Tensor::full(0, 0, 0.0) else { return None; };
+            return Some(Self::new(x, velocity, empty));
+        }
+        if self.second.rows() != m || self.second.cols() != n { return None; }
+        let Some((x, u, v)) = adaptive(self.value.values(), self.first.values(), self.second.values(),
+                                       g.values(), rule) else { return None; };
+        let Some(value) = Tensor::from_vec(x, m, n) else { return None; };
+        let Some(first) = Tensor::from_vec(u, m, n) else { return None; };
+        let Some(second) = Tensor::from_vec(v, m, n) else { return None; };
+        Some(Self::new(value, first, second))
+    }
+}
+
+fn advance(old: &Tensor, g: &Tensor, rule: &Rule) -> Option<Tensor>
+    ensures sound {
+        (v : specs.Matrix) → result ≡ Some v → v ≡ specs.velocity old.now g.now rule.now
+    }
+{
+    let Some(scale) = Tensor::full(g.rows(), g.cols(), rule.scale) else { return None; };
+    let Some(gradient) = scale.mul(g) else { return None; };
+    let Some(beta) = Tensor::full(old.rows(), old.cols(), rule.beta) else { return None; };
+    let Some(carried) = beta.mul(old) else { return None; };
+    carried.add(&gradient)
+}
+
+// AdamW uses decoupled weight decay. Setting it to zero gives Adam.
+#[inline(always)]
+fn single(x: f64, u: f64, v: f64, g: f64, rule: &Rule) -> Option<(f64, f64, f64)>
+    ensures sound {
+        (a b c : specs.Float) → result ≡ Some (a, b, c) →
+            (a, b, c) ≡ specs.single x u v g rule.now
+    }
+{
+    if !(0.0 <= v) { return None; }
+    let one = maybe(1.0);
+    let grad = maybe(rule.scale) * maybe(g);
+    let b1 = maybe(rule.beta);
+    let b2 = maybe(rule.beta2);
+    let rate = maybe(rule.rate);
+    let first = b1 * maybe(u) + (one - b1) * grad;
+    let second = b2 * maybe(v) + (one - b2) * (grad * grad);
+    let mean = first / maybe(rule.correction);
+    let rms = (second / maybe(rule.correction2)).sqrt();
+    let decayed = maybe(x) * (one - rate * maybe(rule.decay));
+    let update = decayed - rate * (mean / (rms + maybe(rule.epsilon)));
+    let Some(a) = number(update) else { return None; };
+    let Some(b) = number(first) else { return None; };
+    let Some(c) = number(second) else { return None; };
+    Some((a, b, c))
+}
+
+fn adaptive(xs: &[f64], us: &[f64], vs: &[f64], gs: &[f64], rule: &Rule)
+    -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)>
+    ensures sound {
+        (x u v : List specs.Float) → result ≡ Some (x, u, v) →
+            (x, u, v) ≡ specs.adaptive xs.now us.now vs.now gs.now rule.now (length xs.now)
+    }
+{
+    let count = xs.len();
+    if count > 16777216 || us.len() != count || vs.len() != count || gs.len() != count {
+        return None;
+    }
+    let mut x = Vec::with_capacity(count);
+    let mut u = Vec::with_capacity(count);
+    let mut v = Vec::with_capacity(count);
+    let mut i = 0;
+    while i < count {
+        let Some((a, b, c)) = single(xs[i], us[i], vs[i], gs[i], rule) else { return None; };
+        x.push(a);
+        u.push(b);
+        v.push(c);
+        i += 1;
+    }
+    Some((x, u, v))
+}

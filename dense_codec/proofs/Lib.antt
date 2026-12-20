@@ -1,0 +1,51 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.dense_codec.crate.needs use encode-loop-i-preserved-goal,
+    encode-returns-clause-sound-goal
+from Rattle.dense_codec.specs use append, serialize, Layer, Bytes
+from native.List use take, get_elem?, take_of_length-le
+from std.List use List, [], ◌∷◌
+from std.Option use none-ne-some, some, some-injective
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from Rattle.dense_codec.crate.needs use pixels-loop-i-preserved-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use get_elem?-eq-get_or, get_or
+
+extend : (i : ℕ) (ls : List Layer) (l : Layer)
+    → get_elem? ls i ≡ some l → (out : Bytes)
+    → serialize out (take (suc i) ls) ≡ append (append (serialize out (take i ls)) l.0) l.1
+extend _ [] l found _ = absurd (none-ne-some l found)
+extend zero (a ∷ _) l found out =
+    ap (λ x. append (append out x.0) x.1) (some-injective a l found)
+extend (suc i) (a ∷ rest) l found out =
+    extend i rest l found (append (append out a.0) a.1)
+
+pub encode-loop-i-preserved {𝓁} : encode-loop-i-preserved-goal {𝓁}
+encode-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let step = extend old.i known.args.layers.now _ known.element-layers.is [] in
+    let w = known.append-weights.ensures.sound _ known.in-Some.is in
+    let b = known.append-next.ensures.sound _ known.in-Some-append.is in
+    (omega only (known.i.is, known.len.ensures.value, known.loop-i-test.is),
+     rw (next, step, b, w, old.invariant.1))
+
+pub encode-returns-clause-sound {𝓁} : encode-returns-clause-sound-goal {𝓁}
+encode-returns-clause-sound known bytes ok =
+    let done = take_of_length-le known.args.layers.now {i = known.loop-i.i}
+        (omega only (known.len.ensures.value, known.loop-i-test.is)) in
+    sym (some-injective _ _ ok) ∙ (rw done at known.loop-i.invariant.1)
+
+pub pixels-loop-i-preserved {𝓁} : pixels-loop-i-preserved-goal {𝓁}
+pixels-loop-i-preserved known =
+    let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+    let element = known.element-raw.is in
+    let at = some-injective _ _
+        (sym (get_elem?-eq-get_or known.args.raw.now 0 (at_bound known.args.raw.now known.loop-i.i element))
+         ∙ element) in
+    let value = known.pixel-x.ensures.sound _ known.in-Some.is in
+    (omega only (known.i.is, known.len-3.ensures.value, known.loop-i-test.is),
+     rw (next, at, known.push.ensures.value, value, known.loop-i.invariant.1))

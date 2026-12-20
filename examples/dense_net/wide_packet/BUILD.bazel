@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "wide_packet",
+    visibility = ["//visibility:public"],
+    deps = ["//boros", "//checkpoint", "//classification", "//dense", "//dense_codec", "//objective", "//optim", "@rattle//library/std"],
+)

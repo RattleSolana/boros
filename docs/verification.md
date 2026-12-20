@@ -8,6 +8,11 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | --- | --- |
 | [`//boros`](../boros/src/lib.rt) | Tensor shapes and bounds, owned reshape, typed arithmetic, Linear training and in-memory serialization with no raw dimensions at the call site |
 | [`//linalg`](../linalg/src/lib.rt) | Shape and numerical predicates, checked buffer copies, scalar dot, scalar and grouped SIMD row-major matmul, layouts, pointwise arithmetic, reductions, SGD, Linear forward and repeated training |
+| [`//objective`](../objective/src/lib.rt) | Row-wise softmax, log-softmax, cross-entropy and the logit gradient in ordered binary64 arithmetic |
+| [`//optim`](../optim/src/lib.rt) | One update of an immutable parameter, velocity, or first and second moments with supplied correction divisors |
+| [`//dense`](../dense/src/lib.rt) | Predictions and simultaneous updates of a stack using the original forward weights |
+| [`//dense_codec`](../dense_codec/src/lib.rt) | Framed binary64 values and slots, byte-to-feature conversion and exact emitted state |
+| [`//examples/dense_net` and companion programs](../examples/dense_net/README.md) | On success, the training request fixes the complete returned state. Verification checks every proposed byte and diagnosis reports the exact XOR mask. Inference supports normalized predictions and checked u16 class decisions |
 | [`//checkpoint`](../checkpoint/src/lib.rt) | Exact BOROSLN1 encoding, acceptance and rejection by the decoder, and binary64 round trip including signed zero |
 | [`//examples/workflow`](../examples/workflow/src/main.rt) | Whole x86 program using the public types, a four-output SIMD fit, rejected inputs, and the loss and parameters after saving and resuming. Exit code 0 |
 | [`//examples/replay`](../examples/replay/src/main.rt) | Replay accepts two different schedules that reach the same checkpoint, rejects an inconsistent claim, an invalid rate and a truncated file, and checks continuation. Exit code 0 |

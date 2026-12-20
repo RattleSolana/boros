@@ -1,0 +1,30 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Rattle.wide_packet.specs use Predicted, Bytes
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, WritesOn, bytes_in, bytes_out, is_transfer
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use all
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+from std.Bool use true
+
+abbrev pub Reading : List Exchange → Type 0
+Reading calls = (all (is_transfer "read" 0) calls ≡ true) × (bytes_out 1 calls ≡ [])
+
+-- Output starts only after a successful, zero-length read.
+abbrev pub Ended : List Exchange → Type 0
+Ended calls = Reading calls
+    × ((earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls)
+        × (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0))
+
+abbrev pub Processing : List Exchange → Type 0
+Processing calls = Reading calls ⊎ (
+    (before : List Exchange) × (out : Bytes) × (left : Bytes)
+    × Ended before × Predicted (bytes_in 0 before) out
+    × WritesOn 1 out before calls left)
+
+-- Exit 0 certifies the exact byte streams at file descriptors 0 and 1.
+abbrev pub Completed : List Exchange → Type 0
+Completed calls = Predicted (bytes_in 0 calls) (bytes_out 1 calls)
+    × ((before : List Exchange) × Ended before × WritesOn 1 (bytes_out 1 calls) before calls [])

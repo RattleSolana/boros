@@ -2,8 +2,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌≤◌, ◌+◌, ◌-◌, ◌<◌
-from Rattle.classification.crate.given use winner-given, labels-given, correct-given
-from Rattle.classification.specs use first, choices, InRange, hits
+from Rattle.classification.crate.given use winner-given, labels-given, correct-given, ranked-given
+from Rattle.classification.specs use first, choices, InRange, hits, decisions, matches
 from native.List use length
 from std.Path use ◌≡◌
 
@@ -27,4 +27,12 @@ correct = record {
       × (now.score ≡ hits now.predicted.now now.expected.now now.i)
       × InRange now.expected.now now.n now.i;
   loop-i-measure = λ now. length now.expected - now.i;
+}
+
+abbrev pub ranked {𝓁} : ranked-given {𝓁, _}
+ranked = record {
+  loop-i = λ now. (now.i ≤ now.m) × (now.count ≤ now.i)
+      × (now.out ≡ decisions now.xs.now now.n now.i)
+      × (now.count ≡ matches now.xs.now now.n now.reference.now now.i);
+  loop-i-measure = λ now. now.m - now.i;
 }

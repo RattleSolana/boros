@@ -1,0 +1,34 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, suc
+from Rattle.optim.crate.needs use adaptive-loop-i-preserved-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.linalg.specs use Float, zero_f
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some, some-injective
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+found : (xs : List Float) (i : ℕ) (v : Float)
+    → get_elem? xs i ≡ some v → get_or xs i zero_f ≡ v
+found xs i v at = some-injective _ _
+    (sym (get_elem?-eq-get_or xs zero_f (at_bound xs i at)) ∙ at)
+
+pub adaptive-loop-i-preserved {𝓁} : adaptive-loop-i-preserved-goal {𝓁}
+adaptive-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let x = found known.args.xs.now old.i known.element-xs.value known.element-xs.is in
+    let u = found known.args.us.now old.i known.element-us.value known.element-us.is in
+    let v = found known.args.vs.now old.i known.element-vs.value known.element-vs.is in
+    let g = found known.args.gs.now old.i known.element-gs.value known.element-gs.is in
+    let entry = known.in-Some.field-0 in
+    let value = known.single-a.ensures.sound entry.0 entry.1 entry.2 known.in-Some.is in
+    (omega only (known.i.is, known.loop-i-test.is),
+     rw (next, x, u, v, g, known.push.ensures.value, known.push-2.ensures.value,
+         known.push-3.ensures.value)
+       (λ j. ((old.invariant.1 j).0 ++ [ (value j).0 ],
+              (old.invariant.1 j).1 ++ [ (value j).1 ],
+              (old.invariant.1 j).2 ++ [ (value j).2 ])))

@@ -14,9 +14,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARIES = ["linalg", "checkpoint", "boros", "backward", "parallel", "sequential", "momentum",
              "examples/sequential_fit/net_packet", "examples/indexed_fit/indexed_packet",
-             "examples/permutation/epoch_order", "classification"]
+             "examples/permutation/epoch_order", "classification", "objective", "optim",
+             "dense", "dense_codec", "examples/dense_net/wide_packet"]
 PROGRAMS = [
     "examples/products",
+    "examples/dense_net",
+    "examples/dense_verify",
+    "examples/dense_predict",
+    "examples/dense_diff",
     "examples/regression",
     "examples/workflow",
     "examples/replay",
@@ -38,6 +43,76 @@ PROGRAMS = [
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
+    (
+        "objective/src/lib.rt",
+        "probabilities.sub(target)",
+        "probabilities.add(target)",
+        "goal returns-clause-sound",
+        "adding instead of subtracting a categorical target",
+    ),
+    (
+        "optim/src/lib.rt",
+        "second / maybe(rule.correction2)",
+        "second / maybe(rule.correction)",
+        "goal returns-clause-sound",
+        "using the first moment correction for the second",
+    ),
+    (
+        "dense/src/lib.rt",
+        "x.transpose().matmul(&grad)",
+        "x.transpose().matmul(x)",
+        "goal returns-clause-sound",
+        "using activations in place of the upstream gradient",
+    ),
+    (
+        "dense_codec/src/lib.rt",
+        "checkpoint::append_values(u, p.second().values())",
+        "checkpoint::append_values(u, p.first().values())",
+        "goal returns-clause-sound",
+        "serializing the first moment twice",
+    ),
+    (
+        "classification/src/lib.rt",
+        "if label == target { return Some(1); }",
+        "if label != target { return Some(1); }",
+        "goal returns-then-label-target-clause-sound",
+        "scoring a wrong prediction as correct in a wide batch",
+    ),
+    (
+        "examples/dense_net/wide_packet/src/lib.rt",
+        "let index = lo as usize + hi as usize * 256;",
+        "let index = lo as usize + hi as usize * 255;",
+        "goal loop-i-preserved",
+        "changing an index in wide-network training",
+    ),
+    (
+        "examples/dense_net/src/main.rt",
+        "io::write_all(1, &out)",
+        "io::write_all(2, &out)",
+        "expected type `WritesOn 1",
+        "sending optimizer state to the wrong stream",
+    ),
+    (
+        "examples/dense_verify/src/main.rt",
+        "identical(expected.as_slice(), claim)",
+        "identical(expected.as_slice(), expected.as_slice())",
+        "goal returns-clause-sound",
+        "accepting unchecked optimizer state",
+    ),
+    (
+        "examples/dense_diff/src/main.rt",
+        "Some(changes(&expected, claim))",
+        "Some(changes(claim, claim))",
+        "goal returns-clause-sound",
+        "omitting optimizer differences",
+    ),
+    (
+        "examples/dense_predict/src/main.rt",
+        "io::write_all(1, &out)",
+        "io::write_all(2, &out)",
+        "expected type `WritesOn 1",
+        "sending a wide prediction to the wrong stream",
+    ),
     (
         "examples/indexed_verify_net/src/main.rt",
         "identical(expected.as_slice(), claim)",
@@ -273,6 +348,22 @@ CONTROLS = [
 
 
 def sample(program):
+    if program == "examples/dense_diff":
+        claim = bytearray(output("examples/dense_net"))
+        claim[8] ^= 1
+        return struct.pack("<4sI", b"DIF2", len(claim)) + claim + sample("examples/dense_net")
+    if program == "examples/dense_verify":
+        claim = output("examples/dense_net")
+        return struct.pack("<4sI", b"DVR2", len(claim)) + claim + sample("examples/dense_net")
+    if program == "examples/dense_net":
+        start = struct.pack("<4s4B4H", b"DTR2", 1, 1, 0, 1, 1, 1, 1, 1)
+        # One white pixel, target 3, weight 1, zero bias and zero velocity.
+        layer = struct.pack("<HH4dBd", 1, 1, 1.0, 0.0, 0.0, 0.0, 255, 3.0)
+        return start + layer + struct.pack("<H8dH", 1, 0.125, 1, 0.9, 0, 1e-8, 0, 1, 1, 0)
+    if program == "examples/dense_predict":
+        start = struct.pack("<4s4B2H", b"DPR2", 1, 0, 1, 0, 1, 1)
+        # A large pair of equal logits still normalizes to exactly one half.
+        return start + struct.pack("<HH5d", 1, 2, 0, 0, 1000, 1000, 1)
     if program == "examples/indexed_verify_net":
         claim = output("examples/indexed_fit")
         return struct.pack("<4sI", b"IVR1", len(claim)) + claim + sample("examples/indexed_fit")
@@ -318,6 +409,12 @@ def sample(program):
 
 
 def output(program):
+    if program == "examples/dense_diff":
+        return bytes(8) + b"\x01" + bytes(23)
+    if program == "examples/dense_net":
+        return struct.pack("<4d", 1.5, -4, 0.5, -4)
+    if program == "examples/dense_predict":
+        return struct.pack("<2d", 0.5, 0.5)
     if program == "examples/classify_net":
         return bytes([0, 1, 0, 2])
     if program == "examples/permutation":
@@ -378,7 +475,8 @@ def check(rattle, work, artifacts):
             hashes[target] = digest(path)
             if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net",
                           "momentum_fit", "linear_fit", "indexed_fit", "indexed_verify_net",
-                          "permutation", "classify_net"):
+                          "permutation", "classify_net", "dense_net", "dense_verify",
+                          "dense_diff", "dense_predict"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
                     raise RuntimeError(f"Review the new verdict before updating the {target} pin")

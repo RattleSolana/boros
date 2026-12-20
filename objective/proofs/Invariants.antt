@@ -1,0 +1,34 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.objective.crate.given use peak-given, weights-given, row-given, normalize-given
+use Rattle.objective.specs
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub peak {𝓁} : peak-given {𝓁, _}
+peak = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now) × (now.high ≡ specs.peak now.xs.now now.i);
+  loop-i-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub weights {𝓁} : weights-given {𝓁, _}
+weights = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now)
+      × (now.out ≡ specs.weights now.xs.now now.high now.i) × (length now.out ≡ now.i);
+  loop-i-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub row {𝓁} : row-given {𝓁, _}
+row = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now)
+      × (now.out ≡ specs.outputs now.xs.now now.high now.ws now.norm now.log now.i);
+  loop-i-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub normalize {𝓁} : normalize-given {𝓁, _}
+normalize = record {
+  loop-i = λ now. (now.i ≤ now.m) × (now.out ≡ specs.rows now.xs.now now.n now.log now.i);
+  loop-i-measure = λ now. now.m - now.i;
+}

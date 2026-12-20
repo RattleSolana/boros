@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Stable row-wise binary64 normalization and categorical cross-entropy.
+//! A successful evaluation fixes the order of every reduction.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::Tensor;
+use core::num::MaybeNan;
+
+/// Keep arithmetic deterministic even if an intermediate fails its domain check.
+#[inline(always)]
+pub fn maybe(x: f64) -> MaybeNan<f64>
+    ensures { result ≡ specs.canon x }
+{
+    MaybeNan::<f64>::new(x)
+}
+
+#[inline(always)]
+fn checked(value: f64) -> Option<f64>
+    ensures sound { (x : specs.Float) → result ≡ Some x → x ≡ specs.canon value }
+{
+    if value.is_nan() { return None; }
+    Some(value)
+}
+
+#[inline(always)]
+pub fn number(value: MaybeNan<f64>) -> Option<f64>
+    ensures sound { (x : specs.Float) → result ≡ Some x → x ≡ value }
+{
+    checked(f64::from_bits(value.to_bits()))
+}
+
+fn larger(a: f64, b: f64) -> f64
+    ensures { result ≡ specs.larger a b }
+{
+    if a < b { b } else { a }
+}
+
+fn peak(xs: &[f64]) -> f64
+    ensures { result ≡ specs.peak xs.now (length xs.now) }
+{
+    let mut high = -3.273390607896142e150;
+    let mut i = 0;
+    while i < xs.len() {
+        high = larger(high, xs[i]);
+        i += 1;
+    }
+    high
+}
+
+fn weight(x: f64, high: f64) -> Option<f64>
+    ensures sound { (v : specs.Float) → result ≡ Some v → v ≡ specs.weight x high }
+{
+    let Some(shift) = number(maybe(x) - maybe(high)) else { return None; };
+    checked(shift.exp())
+}
+
+fn weights(xs: &[f64], high: f64) -> Option<Vec<f64>>
+    requires size { length xs.now ≤ 4096 }
+    ensures sound {
+        (out : List specs.Float) → result ≡ Some out →
+            (out ≡ specs.weights xs.now high (length xs.now)) × (length out ≡ length xs.now)
+    }
+{
+    let mut out = Vec::with_capacity(xs.len());
+    let mut i = 0;
+    while i < xs.len() {
+        let Some(v) = weight(xs[i], high) else { return None; };
+        out.push(v);
+        i += 1;
+    }
+    Some(out)
+}
+
+// The logarithmic path never takes the logarithm of a tiny probability.
+fn denominator(total: f64, log: bool) -> Option<f64>
+    ensures sound { (v : specs.Float) → result ≡ Some v → v ≡ specs.normalizer total log }
+{
+    if !(0.0 < total) { return None; }
+    if log { return checked(total.ln()); }
+    Some(total)
+}
+
+fn scaled(x: f64, high: f64, w: f64, norm: f64, log: bool) -> Option<f64>
+    ensures sound { (v : specs.Float) → result ≡ Some v → v ≡ specs.scaled x high w norm log }
+{
+    if log {
+        let Some(shift) = number(maybe(x) - maybe(high)) else { return None; };
+        return number(maybe(shift) - maybe(norm));
+    }
+    number(maybe(w) / maybe(norm))
+}
+
+fn row(xs: &[f64], log: bool) -> Option<Vec<f64>>
+    requires size { length xs.now ≤ 4096 }
+    ensures sound {
+        (out : List specs.Float) → result ≡ Some out → out ≡ specs.row xs.now log
+    }
+{
+    let high = peak(xs);
+    let Some(ws) = weights(xs, high) else { return None; };
+    if !linalg::all_moderate(&ws) { return None; }
+    let Some(norm) = denominator(linalg::sum(&ws), log) else { return None; };
+    let mut out = Vec::with_capacity(xs.len());
+    let mut i = 0;
+    while i < xs.len() {
+        let Some(v) = scaled(xs[i], high, ws[i], norm, log) else { return None; };
+        out.push(v);
+        i += 1;
+    }
+    Some(out)
+}
+
+fn normalize(xs: &[f64], m: usize, n: usize, log: bool) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+            (out ≡ (m, n, specs.rows xs.now n log m)) × (length xs.now ≡ m * n) × (1 ≤ n)
+    }
+{
+    if m > 4096 || n == 0 || n > 4096 || xs.len() != m * n { return None; }
+    let mut out = Vec::with_capacity(xs.len());
+    let mut i = 0;
+    while i < m {
+        let input = xs.split_at(i * n).1.split_at(n).0;
+        let Some(values) = row(input, log) else { return None; };
+        out.extend_from_slice(&values);
+        i += 1;
+    }
+    Tensor::from_vec(out, m, n)
+}
+
+/// Normalize each row across its last dimension.
+pub fn softmax(scores: &Tensor) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.normalized scores.now false
+    }
+{
+    normalize(scores.values(), scores.rows(), scores.cols(), false)
+}
+
+pub fn log_softmax(scores: &Tensor) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.normalized scores.now true
+    }
+{
+    normalize(scores.values(), scores.rows(), scores.cols(), true)
+}
+
+/// Sum over all rows and classes. The caller supplies a probability row per target.
+pub fn cross_entropy(scores: &Tensor, target: &Tensor) -> Option<f64>
+    ensures sound {
+        (out : specs.Float) → result ≡ Some out →
+            specs.matches scores.now target.now × (out ≡ specs.loss scores.now target.now)
+    }
+{
+    let Some(logs) = log_softmax(scores) else { return None; };
+    let Some(weighted) = logs.mul(target) else { return None; };
+    Some(-weighted.sum())
+}
+
+/// For a target distribution with unit mass, the logit gradient is p - y.
+/// Apply the batch reduction to the learning rate in the trainer.
+pub fn cross_entropy_grad(scores: &Tensor, target: &Tensor) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+            specs.matches scores.now target.now × (out ≡ specs.gradient scores.now target.now)
+    }
+{
+    let Some(probabilities) = softmax(scores) else { return None; };
+    probabilities.sub(target)
+}

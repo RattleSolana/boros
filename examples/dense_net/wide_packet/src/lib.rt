@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Read complete training and inference requests, including optimizer slots.
+//! The dataset is decoded once. Each update gathers its own ordered batch.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::Tensor;
+use core::slice::copy_chunk_at;
+use optim::{Parameter, Rule};
+
+fn network(raw: &[u8], depth: usize, slots: usize)
+    -> Option<(Vec<(Parameter, Parameter)>, &[u8])>
+    ensures sound {
+        (ls : List specs.Layer) (tail : specs.Rest) → result ≡ Some (ls, tail) →
+            (length ls ≡ depth) × specs.Frames (specs.Frame slots) ls raw.now tail.now
+    }
+{
+    let mut tail = raw;
+    let mut layers = Vec::new();
+    let mut left = depth;
+    while left > 0 {
+        let Some((l, size)) = dense_codec::layer(tail, slots) else { return None; };
+        layers.push(l);
+        tail = tail.split_at(size).1;
+        left -= 1;
+    }
+    Some((layers, tail))
+}
+
+fn features(raw: &[u8], m: usize, n: usize, packed: bool) -> Option<Tensor>
+    ensures sound {
+        (x : specs.Matrix) → result ≡ Some x →
+            (length raw.now ≡ specs.width (m * n) packed) × (x ≡ specs.input raw.now m n packed)
+    }
+{
+    if packed { return dense_codec::pixels(raw, m, n); }
+    dense_codec::matrix(raw, m, n)
+}
+
+fn row(raw: &[u8], k: usize, n: usize, packed: bool) -> Option<(Tensor, Tensor, usize)>
+    ensures sound {
+        (x y : specs.Matrix) (size : ℕ) → result ≡ Some (x, y, size) →
+            (size ≤ length raw.now) × specs.RowFrame k n packed (x, y) raw.now (specs.drop size raw.now)
+    }
+{
+    if k > 4096 || n > 4096 { return None; }
+    let len = if packed { k } else { k * 8 };
+    let size = len + n * 8;
+    if raw.len() < size { return None; }
+    let (values, rest) = raw.split_at(len);
+    let Some(x) = features(values, 1, k, packed) else { return None; };
+    let Some(y) = dense_codec::matrix(rest.split_at(n * 8).0, 1, n) else { return None; };
+    Some((x, y, size))
+}
+
+fn gather(
+    samples: &[(Tensor, Tensor)], order: &[u8], m: usize, k: usize, n: usize,
+) -> Option<(Tensor, Tensor)>
+    ensures sound {
+        (x y : specs.Matrix) → result ≡ Some (x, y) →
+            specs.Selected samples.now order.now m k n x y
+    }
+{
+    if m > 4096 || k > 4096 || n > 4096 || order.len() != m * 2 { return None; }
+    let mut xs = Vec::with_capacity(m * k);
+    let mut ys = Vec::with_capacity(m * n);
+    let mut i = 0;
+    while i < m {
+        let [lo, hi] = copy_chunk_at(order, i * 2);
+        let index = lo as usize + hi as usize * 256;
+        if index >= samples.len() { return None; }
+        let sample = &samples[index];
+        xs.extend_from_slice(sample.0.values());
+        ys.extend_from_slice(sample.1.values());
+        i += 1;
+    }
+    let Some(x) = Tensor::from_vec(xs, m, k) else { return None; };
+    let Some(y) = Tensor::from_vec(ys, m, n) else { return None; };
+    Some((x, y))
+}
+
+fn rule(raw: &[u8], slots: usize) -> Option<Rule>
+    ensures sound {
+        (s : specs.Rule) → result ≡ Some s → s ≡ specs.rule raw.now slots
+    }
+{
+    if raw.len() < 66 { return None; }
+    Rule::new(slots > 0, slots > 1,
+        f64::from_le_bytes(copy_chunk_at(raw, 2)),
+        f64::from_le_bytes(copy_chunk_at(raw, 10)),
+        f64::from_le_bytes(copy_chunk_at(raw, 18)),
+        f64::from_le_bytes(copy_chunk_at(raw, 26)),
+        f64::from_le_bytes(copy_chunk_at(raw, 34)),
+        f64::from_le_bytes(copy_chunk_at(raw, 42)),
+        f64::from_le_bytes(copy_chunk_at(raw, 50)),
+        f64::from_le_bytes(copy_chunk_at(raw, 58)))
+}
+
+fn batch(
+    samples: &[(Tensor, Tensor)], raw: &[u8], k: usize, n: usize, slots: usize,
+) -> Option<(Tensor, Tensor, Rule, usize)>
+    ensures sound {
+        (x y : specs.Matrix) (s : specs.Rule) (size : ℕ) →
+            result ≡ Some (x, y, s, size) →
+                (size ≤ length raw.now)
+                × specs.BatchFrame samples.now k n slots (x, y, s) raw.now (specs.drop size raw.now)
+    }
+{
+    if raw.len() < 66 { return None; }
+    let [a, b] = copy_chunk_at(raw, 0);
+    let m = a as usize + b as usize * 256;
+    if m == 0 || m > 4096 { return None; }
+    let size = 66 + m * 2;
+    if raw.len() < size { return None; }
+    let Some(s) = rule(raw, slots) else { return None; };
+    let order = raw.split_at(66).1.split_at(m * 2).0;
+    let Some((x, y)) = gather(samples, order, m, k, n) else { return None; };
+    Some((x, y, s, size))
+}
+
+fn schedule(
+    layers: Vec<(Parameter, Parameter)>, samples: &[(Tensor, Tensor)], raw: &[u8],
+    count: usize, k: usize, n: usize, slots: usize, categorical: bool,
+) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out →
+            specs.Transition layers samples.now raw.now count k n slots categorical out
+    }
+{
+    let mut current = layers;
+    let mut tail = raw;
+    let mut left = count;
+    while left > 0 {
+        let Some((x, y, s, size)) = batch(samples, tail, k, n, slots) else { return None; };
+        let Some(next) = dense::step(&current, &x, &y, &s, categorical) else { return None; };
+        current = next;
+        tail = tail.split_at(size).1;
+        left -= 1;
+    }
+    if tail.len() != 0 { return None; }
+    dense_codec::encode(&current)
+}
+
+fn dataset(
+    layers: Vec<(Parameter, Parameter)>, raw: &[u8], rows: usize, count: usize,
+    k: usize, n: usize, slots: usize, categorical: bool, packed: bool,
+) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out →
+            specs.Dataset layers raw.now rows count k n slots categorical packed out
+    }
+{
+    let mut tail = raw;
+    let mut samples = Vec::new();
+    let mut left = rows;
+    while left > 0 {
+        let Some((x, y, size)) = row(tail, k, n, packed) else { return None; };
+        samples.push((x, y));
+        tail = tail.split_at(size).1;
+        left -= 1;
+    }
+    schedule(layers, &samples, tail, count, k, n, slots, categorical)
+}
+
+/// Decode the dataset and every row index, then serialize all updated state.
+pub fn train(packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Trained packet.now out
+    }
+{
+    if packet.len() < 16 { return None; }
+    let [a, b, c, d, depth, slots, ce, packed, x, xx, y, yy, lo, hi, r, rr] = copy_chunk_at(packet, 0);
+    if a != b'D' || b != b'T' || c != b'R' || d != b'2' { return None; }
+    if depth == 0 || depth > 64 || slots > 2 || ce > 1 || packed > 1 { return None; }
+    let k = x as usize + xx as usize * 256;
+    let n = y as usize + yy as usize * 256;
+    let count = lo as usize + hi as usize * 256;
+    let rows = r as usize + rr as usize * 256;
+    if k == 0 || k > 4096 || n == 0 || n > 4096 || count == 0 || rows == 0 { return None; }
+    let Some((layers, tail)) = network(packet.split_at(16).1, depth as usize, slots as usize)
+        else { return None; };
+    dataset(layers, tail, rows, count, k, n, slots as usize, ce > 0, packed > 0)
+}
+
+fn transform(scores: Tensor, method: usize) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.transform scores method
+    }
+{
+    if method == 0 { return Some(scores); }
+    if method == 1 { return objective::softmax(&scores); }
+    objective::log_softmax(&scores)
+}
+
+fn response(scores: Tensor, method: usize, refs: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → out ≡ specs.response scores method refs.now
+    }
+{
+    if method > 2 {
+        return classification::ranked(scores.values(), scores.rows(), scores.cols(), refs);
+    }
+    let Some(result) = transform(scores, method) else { return None; };
+    checkpoint::append_values(Vec::new(), result.values())
+}
+
+/// Inference can return scores, probabilities, log probabilities or class decisions.
+pub fn predict(packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Predicted packet.now out
+    }
+{
+    if packet.len() < 12 { return None; }
+    let [a, b, c, d, depth, slots, method, packed, lo, hi, r, rr] = copy_chunk_at(packet, 0);
+    if a != b'D' || b != b'P' || c != b'R' || d != b'2' { return None; }
+    if depth == 0 || depth > 64 || slots > 2 || method > 4 || packed > 1 { return None; }
+    let k = lo as usize + hi as usize * 256;
+    let m = r as usize + rr as usize * 256;
+    if k == 0 || k > 4096 || m == 0 || m > 4096 { return None; }
+    let len = if method > 3 { m * 2 } else { 0 };
+    if packet.len() < 12 + len { return None; }
+    let (refs, payload) = packet.split_at(12).1.split_at(len);
+    let Some((layers, tail)) = network(payload, depth as usize, slots as usize) else { return None; };
+    let Some(input) = features(tail, m, k, packed > 0) else { return None; };
+    let Some(scores) = dense::forward(&layers, &input) else { return None; };
+    response(scores, method as usize, refs)
+}

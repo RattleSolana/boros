@@ -1,0 +1,70 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌+◌, ◌*◌
+pub from Rattle.boros.specs use Matrix
+pub from Rattle.optim.specs use Parameter
+pub from Rattle.dense.specs use Layer
+from Rattle.checkpoint.specs use pack, unpack
+from native.Bool use ltb
+pub from native.List use drop
+from native.List use length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Bool use Bool, false, true
+from std.Path use ◌≡◌
+from Prim.Native.Nat use zero, suc
+pub from Rattle.boros.specs use Float
+from RattleIeee.Float use binary64, canonicalize, fin
+from RattleIeee.Arithmetic use div
+from RattleIeee.Round use round
+from RattleIntegers.Integer use pos
+from native.List use get_or
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub matrix : Bytes → ℕ → ℕ → Matrix
+matrix raw m n = (m, n, unpack (m * n) raw)
+
+abbrev pub slot : Bytes → ℕ → ℕ → Bool → Matrix
+slot _ _ _ false = (0, 0, [])
+slot raw m n true = matrix (take (m * n * 8) raw) m n
+
+abbrev pub parameter : Bytes → ℕ → ℕ → Bool → Bool → Parameter
+parameter raw m n momentum adaptive =
+    let size = m * n * 8 in
+    let rest = drop size raw in
+    (matrix (take size raw) m n, slot rest m n momentum, slot (drop size rest) m n adaptive)
+
+abbrev pub Frame : ℕ → Layer → Bytes → Bytes → Type 0
+Frame slots l raw tail =
+    (a : ℕ) × (b : ℕ) × (c : ℕ) × (d : ℕ)
+    × (take 4 raw ≡ [ a, b, c, d ])
+    × (let k = a + b * 256 in
+       let n = c + d * 256 in
+       let weights = k * n * 8 * (1 + slots) in
+       let biases = n * 8 * (1 + slots) in
+       let bytes = drop 4 raw in
+       let m = ltb 0 slots in
+       let s = ltb 1 slots in
+       (slots ≤ 2) × (1 ≤ k) × (k ≤ 4096) × (1 ≤ n) × (n ≤ 4096)
+       × (4 + weights + biases ≤ length raw)
+       × (l.0 ≡ parameter (take weights bytes) k n m s)
+       × (l.1 ≡ parameter (take biases (drop weights bytes)) 1 n m s)
+       × (tail ≡ drop (4 + weights + biases) raw))
+
+abbrev pub append : Bytes → Parameter → Bytes
+append out p = ((out ++ pack p.0.2) ++ pack p.1.2) ++ pack p.2.2
+
+abbrev pub serialize : Bytes → List Layer → Bytes
+serialize out [] = out
+serialize out (l ∷ rest) = serialize (append (append out l.0) l.1) rest
+
+abbrev pub payload : List Layer → Bytes
+payload = serialize []
+
+abbrev pub pixel : ℕ → Float
+pixel v = div binary64 (canonicalize (round binary64 false v 1)) (canonicalize (fin false 255 (pos 0)))
+
+mod _ (raw : Bytes) where
+  abbrev pub pixels : ℕ → List Float
+  pixels zero = []
+  pixels (suc i) = pixels i ++ [ pixel (get_or raw i 0) ]

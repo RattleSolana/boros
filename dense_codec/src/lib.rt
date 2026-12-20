@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Read framed parameters. Write their exact binary64 values and all
+//! optimizer slots in forward order. The shape is fixed by the request.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::Tensor;
+use core::slice::copy_chunk_at;
+use optim::Parameter;
+
+pub fn matrix(raw: &[u8], m: usize, n: usize) -> Option<Tensor>
+    ensures sound {
+        (x : specs.Matrix) → result ≡ Some x →
+            (length raw.now ≡ m * n * 8) × (x ≡ specs.matrix raw.now m n)
+    }
+{
+    if m > 4096 || n > 4096 { return None; }
+    let Some(xs) = checkpoint::decode_array(raw, m * n) else { return None; };
+    Tensor::from_vec(xs, m, n)
+}
+
+fn slot(raw: &[u8], m: usize, n: usize, present: bool) -> Option<Tensor>
+    ensures sound {
+        (x : specs.Matrix) → result ≡ Some x → x ≡ specs.slot raw.now m n present
+    }
+{
+    if !present { return Tensor::full(0, 0, 0.0); }
+    if m > 4096 || n > 4096 || raw.len() < m * n * 8 { return None; }
+    matrix(raw.split_at(m * n * 8).0, m, n)
+}
+
+fn parameter(raw: &[u8], m: usize, n: usize, momentum: bool, adaptive: bool) -> Option<Parameter>
+    ensures sound {
+        (p : specs.Parameter) → result ≡ Some p →
+            p ≡ specs.parameter raw.now m n momentum adaptive
+    }
+{
+    if m > 4096 || n > 4096 { return None; }
+    let bytes = m * n * 8;
+    if raw.len() < bytes { return None; }
+    let (values, rest) = raw.split_at(bytes);
+    let Some(x) = matrix(values, m, n) else { return None; };
+    let Some(u) = slot(rest, m, n, momentum) else { return None; };
+    if adaptive {
+        if rest.len() < bytes { return None; }
+        let Some(v) = slot(rest.split_at(bytes).1, m, n, true) else { return None; };
+        return Some(Parameter::new(x, u, v));
+    }
+    let Some(v) = Tensor::full(0, 0, 0.0) else { return None; };
+    Some(Parameter::new(x, u, v))
+}
+
+/// Two little-endian u16 dimensions, weight and its slots, bias and its slots.
+pub fn layer(raw: &[u8], slots: usize) -> Option<((Parameter, Parameter), usize)>
+    ensures sound {
+        (l : specs.Layer) (size : ℕ) → result ≡ Some (l, size) →
+            (size ≤ length raw.now) × specs.Frame slots l raw.now (specs.drop size raw.now)
+    }
+{
+    if slots > 2 || raw.len() < 4 { return None; }
+    let [a, b, c, d] = copy_chunk_at(raw, 0);
+    let k = a as usize + b as usize * 256;
+    let n = c as usize + d as usize * 256;
+    if k == 0 || k > 4096 || n == 0 || n > 4096 { return None; }
+    let weights = k * n * 8 * (1 + slots);
+    let biases = n * 8 * (1 + slots);
+    let size = 4 + weights + biases;
+    if raw.len() < size { return None; }
+    let (w, tail) = raw.split_at(4).1.split_at(weights);
+    let Some(weight) = parameter(w, k, n, slots > 0, slots > 1) else { return None; };
+    let Some(bias) = parameter(tail.split_at(biases).0, 1, n, slots > 0, slots > 1)
+        else { return None; };
+    Some(((weight, bias), size))
+}
+
+fn append(out: Vec<u8>, p: &Parameter) -> Option<Vec<u8>>
+    ensures sound {
+        (bytes : specs.Bytes) → result ≡ Some bytes → bytes ≡ specs.append out p.now
+    }
+{
+    let Some(x) = checkpoint::append_values(out, p.value().values()) else { return None; };
+    let Some(u) = checkpoint::append_values(x, p.first().values()) else { return None; };
+    checkpoint::append_values(u, p.second().values())
+}
+
+pub fn encode(layers: &[(Parameter, Parameter)]) -> Option<Vec<u8>>
+    ensures sound {
+        (bytes : specs.Bytes) → result ≡ Some bytes → bytes ≡ specs.payload layers.now
+    }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < layers.len() {
+        let p = &layers[i];
+        let Some(weights) = append(out, &p.0) else { return None; };
+        let Some(next) = append(weights, &p.1) else { return None; };
+        out = next;
+        i += 1;
+    }
+    Some(out)
+}
+
+#[inline(always)]
+fn pixel(v: u8) -> Option<f64>
+    ensures sound { (x : specs.Float) → result ≡ Some x → x ≡ specs.pixel v }
+{
+    objective::number(objective::maybe(v as f64) / objective::maybe(255.0))
+}
+
+/// An optional compact feature format. The conversion belongs to replay,
+/// including the division by 255 in binary64.
+pub fn pixels(raw: &[u8], m: usize, n: usize) -> Option<Tensor>
+    ensures sound {
+        (x : specs.Matrix) → result ≡ Some x →
+            (length raw.now ≡ m * n) × (x ≡ (m, n, specs.pixels raw.now (length raw.now)))
+    }
+{
+    if m > 4096 || n > 4096 || raw.len() != m * n { return None; }
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        let Some(x) = pixel(raw[i]) else { return None; };
+        out.push(x);
+        i += 1;
+    }
+    Tensor::from_vec(out, m, n)
+}

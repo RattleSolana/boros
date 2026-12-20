@@ -1,0 +1,16 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.dense.specs use Layer, Matrix, Rule
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.Bool use Bool
+from std.List use List
+
+abbrev pub predict-size : RefValue Layer → RefValue (List Layer) → RefValue Matrix → ℕ
+predict-size _ rest _ = length rest.now
+
+abbrev pub propagate-size :
+    RefValue Layer → RefValue (List Layer) → RefValue Matrix → RefValue Matrix → RefValue Rule → Bool → ℕ
+propagate-size _ rest _ _ _ _ = length rest.now

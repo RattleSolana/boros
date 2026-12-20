@@ -4,8 +4,10 @@
 #![targets("x86_64-linux")]
 #![total]
 
-fn winner(xs: &[f64], base: usize, n: usize) -> u8
-    requires bounds { (2 ≤ n) × (n ≤ 64) × (base + n ≤ length xs.now) }
+use core::slice::copy_chunk_at;
+
+fn winner(xs: &[f64], base: usize, n: usize) -> usize
+    requires bounds { (2 ≤ n) × (n ≤ 4096) × (base + n ≤ length xs.now) }
     ensures { (result ≡ specs.first xs.now base n) × (result < n) }
 {
     let mut best = 0;
@@ -14,7 +16,7 @@ fn winner(xs: &[f64], base: usize, n: usize) -> u8
         if xs[base + best] < xs[base + i] { best = i; }
         i += 1;
     }
-    best as u8
+    best
 }
 
 /// Pick a zero-based label for each row of a row-major score matrix.
@@ -28,7 +30,7 @@ pub fn labels(xs: &[f64], m: usize, n: usize) -> Vec<u8>
     let mut out = Vec::with_capacity(m);
     let mut i = 0;
     while i < m {
-        out.push(winner(xs, i * n, n));
+        out.push(winner(xs, i * n, n) as u8);
         i += 1;
     }
     out
@@ -56,4 +58,43 @@ pub fn correct(predicted: &[u8], expected: &[u8], n: usize) -> Option<u8>
         i += 1;
     }
     Some(score)
+}
+
+fn hit(reference: &[u8], i: usize, label: usize, n: usize) -> Option<u16>
+    ensures sound {
+        (v : specs.Count) → result ≡ Some v →
+            (v ≤ 1) × (v ≡ specs.hit reference.now i label)
+    }
+{
+    if reference.len() == 0 { return Some(0); }
+    if i >= 4096 || reference.len() < i * 2 + 2 { return None; }
+    let target = u16::from_le_bytes(copy_chunk_at(reference, i * 2)) as usize;
+    if target >= n { return None; }
+    if label == target { return Some(1); }
+    Some(0)
+}
+
+/// One u16 class per row, followed by a u16 count of exact matches.
+/// With no references the count is zero. Ties always use the first column.
+pub fn ranked(xs: &[f64], m: usize, n: usize, reference: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : List ℕ) → result ≡ Some out →
+            (length xs.now ≡ m * n) × (2 ≤ n) × (n ≤ 4096) × (m ≤ 4096)
+            × (out ≡ specs.ranked xs.now m n reference.now)
+    }
+{
+    if m > 4096 || n < 2 || n > 4096 || xs.len() != m * n { return None; }
+    if reference.len() != 0 && reference.len() != m * 2 { return None; }
+    let mut out = Vec::with_capacity(m * 2 + 2);
+    let mut count: u16 = 0;
+    let mut i = 0;
+    while i < m {
+        let label = winner(xs, i * n, n);
+        let Some(point) = hit(reference, i, label, n) else { return None; };
+        out.extend_from_slice(&(label as u16).to_le_bytes());
+        count += point;
+        i += 1;
+    }
+    out.extend_from_slice(&count.to_le_bytes());
+    Some(out)
 }

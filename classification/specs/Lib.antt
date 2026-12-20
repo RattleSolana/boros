@@ -3,7 +3,8 @@ from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌<◌
 from Rattle.linalg.specs use Float, zero_f
 from RattleIeee.Compare use lt
 from native.Bool use eqb
-from native.List use get_or
+from native.List use get_or, length, take, drop
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
 from std.Bool use cond
 from std.List use List, [], ◌∷◌, ◌++◌
 
@@ -32,3 +33,20 @@ mod _ (predicted expected : List ℕ) where
   abbrev pub hits : ℕ → ℕ
   hits zero = 0
   hits (suc i) = hits i + cond (eqb (get_or predicted i 0) (get_or expected i 0)) 1 0
+
+abbrev pub hit : List ℕ → ℕ → ℕ → ℕ
+hit refs i label = cond (eqb (length refs) 0) 0
+    (cond (eqb label (of_little_endian (take 2 (drop (i * 2) refs)))) 1 0)
+
+mod _ (xs : List Float) (n : ℕ) where
+  abbrev pub decisions : ℕ → List ℕ
+  decisions zero = []
+  decisions (suc i) = decisions i ++ little_endian 2 (first xs (i * n) n)
+
+  mod _ (refs : List ℕ) where
+    abbrev pub matches : ℕ → ℕ
+    matches zero = 0
+    matches (suc i) = matches i + hit refs i (first xs (i * n) n)
+
+abbrev pub ranked : List Float → ℕ → ℕ → List ℕ → List ℕ
+ranked xs m n refs = decisions xs n m ++ little_endian 2 (matches xs n refs m)

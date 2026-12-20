@@ -1,0 +1,52 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Rattle.wide_packet.specs use Trained
+pub from Rattle.wide_packet.specs use Bytes
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌+◌, ◌*◌, bit_xor
+from native.List use take, drop, length
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, WritesOn, bytes_in, bytes_out, is_transfer
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use all
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+from std.Bool use true
+
+-- The replayed checkpoint determines one mask byte for each byte of the
+-- supplied claim. Equal-length inputs keep the positional correspondence.
+abbrev pub delta : Bytes → Bytes → Bytes
+delta [] _ = []
+delta (_ ∷ _) [] = []
+delta (a ∷ xs) (b ∷ ys) = bit_xor a b ∷ delta xs ys
+
+abbrev pub Reported : Bytes → Bytes → Type 0
+Reported packet out =
+    (lo : ℕ) × (mid : ℕ) × (hi : ℕ) × (top : ℕ)
+    × (take 8 packet ≡ [ 68, 73, 70, 50, lo, mid, hi, top ])
+    × (let n = lo + mid * 256 + hi * 65536 + top * 16777216 in
+       let payload = drop 8 packet in
+       let claim = take n payload in
+       (n ≤ length payload) × (expected : Bytes)
+       × Trained (drop n payload) expected
+       × (length expected ≡ length claim)
+       × (out ≡ delta expected claim))
+
+abbrev pub Reading : List Exchange → Type 0
+Reading calls = (all (is_transfer "read" 0) calls ≡ true) × (bytes_out 1 calls ≡ [])
+
+-- Output starts only after a successful, zero-length read.
+abbrev pub Ended : List Exchange → Type 0
+Ended calls = Reading calls
+    × ((earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls)
+        × (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0))
+
+abbrev pub Processing : List Exchange → Type 0
+Processing calls = Reading calls ⊎ (
+    (before : List Exchange) × (out : Bytes) × (left : Bytes)
+    × Ended before × Reported (bytes_in 0 before) out
+    × WritesOn 1 out before calls left)
+
+-- Exit 0 certifies the exact byte streams at file descriptors 0 and 1.
+abbrev pub Completed : List Exchange → Type 0
+Completed calls = Reported (bytes_in 0 calls) (bytes_out 1 calls)
+    × ((before : List Exchange) × Ended before × WritesOn 1 (bytes_out 1 calls) before calls [])

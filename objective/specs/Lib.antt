@@ -1,0 +1,66 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌
+pub from Rattle.boros.specs use Matrix, matches, Float
+from Rattle.linalg.specs use sum, zero_f, zip_mul, zip_sub
+pub from RattleIeee.Float use canonicalize as canon
+from RattleIeee.Float use binary64, fin, neg
+from RattleIeee.Arithmetic use div, sub
+from RattleIeee.Compare use lt
+from RattleIntegers.Integer use pos
+from Rattle.core.specs.Numbers.Elementary.Models.Exp use exp64
+from Rattle.core.specs.Numbers.Elementary.Models.Log use ln64
+from native.List use length, get_or, take, drop
+from std.Bool use Bool, false, true, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub larger : Float → Float → Float
+larger a b = cond (lt a b) b a
+
+abbrev difference : Float → Float → Float
+difference a b = sub binary64 (canon a) (canon b)
+
+abbrev pub weight : Float → Float → Float
+weight x high = exp64 (difference x high)
+
+mod _ (xs : List Float) where
+  abbrev pub peak : ℕ → Float
+  peak zero = fin true 1 (pos 500)
+  peak (suc i) = larger (peak i) (get_or xs i zero_f)
+
+  mod _ (high : Float) where
+    abbrev pub weights : ℕ → List Float
+    weights zero = []
+    weights (suc i) = weights i ++ [ weight (get_or xs i zero_f) high ]
+
+abbrev pub normalizer : Float → Bool → Float
+normalizer t false = t
+normalizer t true = ln64 t
+
+abbrev pub scaled : Float → Float → Float → Float → Bool → Float
+scaled x high w norm false = div binary64 (canon w) (canon norm)
+scaled x high w norm true = difference (difference x high) norm
+
+mod _ (xs : List Float) (high : Float) (ws : List Float) (norm : Float) (log : Bool) where
+  abbrev pub outputs : ℕ → List Float
+  outputs zero = []
+  outputs (suc i) = outputs i ++ [ scaled (get_or xs i zero_f) high (get_or ws i zero_f) norm log ]
+
+abbrev pub row : List Float → Bool → List Float
+row xs log =
+    let high = peak xs (length xs) in
+    let ws = weights xs high (length xs) in
+    outputs xs high ws (normalizer (sum ws) log) log (length xs)
+
+mod _ (xs : List Float) (n : ℕ) (log : Bool) where
+  abbrev pub rows : ℕ → List Float
+  rows zero = []
+  rows (suc i) = rows i ++ row (take n (drop (i * n) xs)) log
+
+abbrev pub normalized : Matrix → Bool → Matrix
+normalized p log = (p.0, p.1, rows p.2 p.1 log p.0)
+
+abbrev pub loss : Matrix → Matrix → Float
+loss p y = neg (sum (zip_mul (normalized p true).2 y.2))
+
+abbrev pub gradient : Matrix → Matrix → Matrix
+gradient p y = (p.0, p.1, zip_sub (normalized p false).2 y.2)

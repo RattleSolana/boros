@@ -1,0 +1,140 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A run binds the header, input encoding, every selected row, optimizer
+-- coefficients, transition order, and final parameter and optimizer bytes.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌*◌, ◌≤◌, ◌<◌
+pub from Rattle.boros.specs use Matrix, Float
+from Rattle.checkpoint.specs use read_word, pack
+pub from Rattle.dense_codec.specs use Frame, Bytes, Layer
+from Rattle.dense_codec.specs use matrix, pixels, payload
+from Rattle.dense.specs use output, stepped
+from Rattle.classification.specs use ranked
+from Rattle.objective.specs use normalized
+pub from Rattle.optim.specs use Rule
+from RattleOwnership.References use RefValue
+from native.Bool use ltb
+pub from native.List use drop
+from native.List use get_elem?, length, take
+from std.Bool use Bool, false, true, cond
+from std.List use List, ◌++◌, ◌∷◌, []
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub Rest : Type 0
+Rest = RefValue Bytes
+
+abbrev pub Row : Type 0
+Row = Matrix × Matrix
+
+abbrev pub Batch : Type 0
+Batch = Matrix × Matrix × Rule
+
+abbrev pub width : ℕ → Bool → ℕ
+width size false = size * 8
+width size true = size
+
+abbrev pub input : Bytes → ℕ → ℕ → Bool → Matrix
+input raw m n false = matrix raw m n
+input raw m n true = (m, n, pixels raw (length raw))
+
+abbrev pub RowFrame : ℕ → ℕ → Bool → Row → Bytes → Bytes → Type 0
+RowFrame k n u r raw tail =
+    let len = width k u in
+    let x = input (take len raw) 1 k u in
+    let y = matrix (take (n * 8) (drop len raw)) 1 n in
+    (len + n * 8 ≤ length raw) × (r ≡ (x, y)) × (tail ≡ drop (len + n * 8) raw)
+
+-- Each 16-bit index identifies a specific row. Appending its two exact
+-- payloads keeps repeats and the caller's order, including the last row.
+mod _ (samples : List Row) (order : Bytes) where
+  abbrev pub Gather : ℕ → List Float → List Float → Type 0
+  Gather zero xs ys = (xs ≡ []) × (ys ≡ [])
+  Gather (suc i) xs ys =
+      (before_x : List Float) × (before_y : List Float) × (lo : ℕ) × (hi : ℕ) × (r : Row)
+      × Gather i before_x before_y
+      × (take 2 (drop (i * 2) order) ≡ [ lo, hi ])
+      × (lo + hi * 256 < length samples)
+      × (get_elem? samples (lo + hi * 256) ≡ some r)
+      × (xs ≡ before_x ++ r.0.2) × (ys ≡ before_y ++ r.1.2)
+
+  abbrev pub Selected : ℕ → ℕ → ℕ → Matrix → Matrix → Type 0
+  Selected m k n x y = (length order ≡ m * 2)
+      × (x.0 ≡ m) × (x.1 ≡ k) × (y.0 ≡ m) × (y.1 ≡ n)
+      × Gather m x.2 y.2
+
+abbrev pub rule : Bytes → ℕ → Rule
+rule raw slots = (ltb 0 slots, ltb 1 slots,
+    read_word (drop 2 raw), read_word (drop 10 raw), read_word (drop 18 raw),
+    read_word (drop 26 raw), read_word (drop 34 raw), read_word (drop 42 raw),
+    read_word (drop 50 raw), read_word (drop 58 raw))
+
+abbrev pub BatchFrame : List Row → ℕ → ℕ → ℕ → Batch → Bytes → Bytes → Type 0
+BatchFrame samples k n slots b raw tail =
+    (lo : ℕ) × (hi : ℕ) × (take 2 raw ≡ [ lo, hi ])
+    × (let m = lo + hi * 256 in
+       (1 ≤ m) × (m ≤ 4096) × (66 + m * 2 ≤ length raw)
+       × (b.2 ≡ rule raw slots)
+       × Selected samples (take (m * 2) (drop 66 raw)) m k n b.0 b.1
+       × (tail ≡ drop (66 + m * 2) raw))
+
+abbrev pub Frames : {A : Type 0} → (A → Bytes → Bytes → Type 0) → List A → Bytes → Bytes → Type 0
+Frames frame [] raw tail = raw ≡ tail
+Frames frame (a ∷ rest) raw tail =
+    (next : Bytes) × frame a raw next × Frames frame rest next tail
+
+abbrev pub trained : Bool → List Layer → List Batch → List Layer
+trained _ layers [] = layers
+trained ce layers (b ∷ rest) = trained ce (stepped layers b.0 b.1 b.2 ce) rest
+
+abbrev pub Transition : List Layer → List Row → Bytes → ℕ → ℕ → ℕ → ℕ → Bool → Bytes → Type 0
+Transition layers samples raw count k n slots ce out =
+    (batches : List Batch) × (tail : Bytes)
+    × (length batches ≡ count)
+    × Frames (BatchFrame samples k n slots) batches raw tail
+    × (length tail ≡ 0) × (out ≡ payload (trained ce layers batches))
+
+abbrev pub Dataset : List Layer → Bytes → ℕ → ℕ → ℕ → ℕ → ℕ → Bool → Bool → Bytes → Type 0
+Dataset layers raw rows count k n slots ce u out =
+    (samples : List Row) × (remaining : Bytes)
+    × (length samples ≡ rows)
+    × Frames (RowFrame k n u) samples raw remaining
+    × Transition layers samples remaining count k n slots ce out
+
+abbrev pub Trained : Bytes → Bytes → Type 0
+Trained packet out =
+    (depth : ℕ) × (slots : ℕ) × (ce : ℕ) × (u : ℕ)
+    × (x : ℕ) × (xx : ℕ) × (y : ℕ) × (yy : ℕ) × (lo : ℕ) × (hi : ℕ) × (r : ℕ) × (rr : ℕ)
+    × (take 16 packet ≡ [ 68, 84, 82, 50, depth, slots, ce, u, x, xx, y, yy, lo, hi, r, rr ])
+    × (1 ≤ depth) × (depth ≤ 64) × (slots ≤ 2) × (ce ≤ 1) × (u ≤ 1)
+    × (let k = x + xx * 256 in
+       let n = y + yy * 256 in
+       let steps = lo + hi * 256 in
+       let rows = r + rr * 256 in
+       (1 ≤ k) × (k ≤ 4096) × (1 ≤ n) × (n ≤ 4096) × (1 ≤ steps) × (1 ≤ rows)
+       × (layers : List Layer) × (tail : Bytes)
+       × (length layers ≡ depth)
+       × Frames (Frame slots) layers (drop 16 packet) tail
+       × Dataset layers tail rows steps k n slots (ltb 0 ce) (ltb 0 u) out)
+
+abbrev pub transform : Matrix → ℕ → Matrix
+transform scores method = cond (ltb 0 method) (normalized scores (ltb 1 method)) scores
+
+abbrev pub response : Matrix → ℕ → Bytes → Bytes
+response scores method refs = cond (ltb 2 method) (ranked scores.2 scores.0 scores.1 refs)
+    (pack (transform scores method).2)
+
+abbrev pub Predicted : Bytes → Bytes → Type 0
+Predicted packet out =
+    (depth : ℕ) × (slots : ℕ) × (method : ℕ) × (u : ℕ)
+    × (lo : ℕ) × (hi : ℕ) × (r : ℕ) × (rr : ℕ)
+    × (take 12 packet ≡ [ 68, 80, 82, 50, depth, slots, method, u, lo, hi, r, rr ])
+    × (1 ≤ depth) × (depth ≤ 64) × (slots ≤ 2) × (method ≤ 4) × (u ≤ 1)
+    × (let k = lo + hi * 256 in
+       let m = r + rr * 256 in
+       let extra = cond (ltb 3 method) (m * 2) 0 in
+       let raw = drop 12 packet in
+       (1 ≤ k) × (k ≤ 4096) × (1 ≤ m) × (m ≤ 4096)
+       × (layers : List Layer) × (tail : Bytes)
+       × (length layers ≡ depth)
+       × Frames (Frame slots) layers (drop extra raw) tail
+       × (length tail ≡ width (m * k) (ltb 0 u))
+       × (out ≡ response (output layers (input tail m k (ltb 0 u))) method (take extra raw)))

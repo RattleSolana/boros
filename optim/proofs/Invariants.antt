@@ -1,0 +1,14 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.optim.crate.given use adaptive-given
+use Rattle.optim.specs
+from std.Path use ◌≡◌
+
+abbrev pub adaptive {𝓁} : adaptive-given {𝓁, _}
+adaptive = record {
+  loop-i = λ now. (now.i ≤ now.count)
+      × ((now.x, now.u, now.v) ≡ specs.adaptive now.xs.now now.us.now now.vs.now now.gs.now now.rule.now now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}

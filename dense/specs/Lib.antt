@@ -1,0 +1,60 @@
+-- SPDX-License-Identifier: Apache-2.0
+pub from Rattle.boros.specs use Matrix
+pub from Rattle.optim.specs use Parameter, Rule
+from Rattle.optim.specs use step
+from Rattle.linalg.specs use linear, transpose, matmul, relu_all
+from Rattle.backward.specs use row_sum, relu_grad, loss_grad
+from Rattle.objective.specs use gradient
+from std.List use List, [], ◌∷◌, ◌++◌, reverse
+from std.Bool use Bool, true, false
+
+abbrev pub Layer : Type 0
+Layer = Parameter × Parameter
+
+abbrev pub Back : Type 0
+Back = Matrix × List Layer
+
+abbrev pub affine : Layer → Matrix → Matrix
+affine l x =
+    let w = l.0.0 in
+    let b = l.1.0 in
+    (x.0, w.1, linear x.0 x.1 w.1 x.2 w.2 b.2)
+
+abbrev hidden : Matrix → Matrix
+hidden z = (z.0, z.1, relu_all z.2)
+
+abbrev pub predicted : Layer → List Layer → Matrix → Matrix
+predicted l [] x = affine l x
+predicted l (next ∷ tail) x = predicted next tail (hidden (affine l x))
+
+abbrev pub output : List Layer → Matrix → Matrix
+output [] x = x
+output (l ∷ rest) x = predicted l rest x
+
+abbrev pub loss : Matrix → Matrix → Bool → Matrix
+loss p y false = loss_grad p y
+loss p y true = gradient p y
+
+abbrev dw : Matrix → Matrix → Matrix
+dw x g = (x.1, g.1, matmul x.1 x.0 g.1 (transpose x.0 x.1 x.2) g.2)
+
+abbrev dx : Matrix → Matrix → Matrix
+dx w g = (g.0, w.0, matmul g.0 g.1 w.0 g.2 (transpose w.0 w.1 w.2))
+
+abbrev pub finished : Layer → Matrix → Matrix → Rule → List Layer → Back
+finished l x g rule suffix =
+    (g, suffix ++ [ (step l.0 (dw x g) rule, step l.1 (row_sum g) rule) ])
+
+-- The entire predecessor gradient depends on the old weights. Only the
+-- returned stack carries the updated optimizer slots.
+abbrev pub backward : Layer → List Layer → Matrix → Matrix → Rule → Bool → Back
+backward l [] x y rule ce = finished l x (loss (affine l x) y ce) rule []
+backward l (next ∷ tail) x y rule ce =
+    let z = affine l x in
+    let rest = backward next tail (hidden z) y rule ce in
+    let g = relu_grad z (dx next.0.0 rest.0) in
+    finished l x g rule rest.1
+
+abbrev pub stepped : List Layer → Matrix → Matrix → Rule → Bool → List Layer
+stepped [] _ _ _ _ = []
+stepped (l ∷ rest) x y rule ce = reverse (backward l rest x y rule ce).1

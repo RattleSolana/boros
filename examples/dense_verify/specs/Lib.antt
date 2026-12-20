@@ -1,0 +1,28 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌+◌, ◌*◌
+from Rattle.wide_packet.specs use Trained, Bytes
+from native.List use take, drop, length
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, bytes_in, is_transfer
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use all
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌
+from std.Bool use true
+
+-- Replaying the complete suffix must produce the exact proposed bytes.
+abbrev pub Valid : Bytes → Type 0
+Valid packet =
+    (lo : ℕ) × (mid : ℕ) × (hi : ℕ) × (top : ℕ)
+    × (take 8 packet ≡ [ 68, 86, 82, 50, lo, mid, hi, top ])
+    × (let n = lo + mid * 256 + hi * 65536 + top * 16777216 in
+       let payload = drop 8 packet in
+       (n ≤ length payload) × Trained (drop n payload) (take n payload))
+
+abbrev pub Reading : List Exchange → Type 0
+Reading calls = all (is_transfer "read" 0) calls ≡ true
+
+abbrev pub Accepted : List Exchange → Type 0
+Accepted calls = Valid (bytes_in 0 calls)
+    × ((earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls)
+        × (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0))

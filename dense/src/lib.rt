@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Wide dense networks with simultaneous parameter and optimizer updates.
+//! A layer is a pair of weight and bias parameters in forward order.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::Tensor;
+use optim::{Parameter, Rule};
+
+fn affine(layer: &(Parameter, Parameter), x: &Tensor) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.affine layer.now x.now
+    }
+{
+    let Some(product) = x.matmul(layer.0.value()) else { return None; };
+    let Some(bias) = layer.1.value().broadcast_rows(x.rows()) else { return None; };
+    product.add(&bias)
+}
+
+fn predict(first: &(Parameter, Parameter), rest: &[(Parameter, Parameter)], x: &Tensor)
+    -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.predicted first.now rest.now x.now
+    }
+{
+    let Some(z) = affine(first, x) else { return None; };
+    let Some((next, tail)) = rest.split_first() else { return Some(z); };
+    predict(next, tail, &z.relu())
+}
+
+pub fn forward(layers: &[(Parameter, Parameter)], x: &Tensor) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.output layers.now x.now
+    }
+{
+    if layers.len() > 64 { return None; }
+    let Some((first, rest)) = layers.split_first() else { return None; };
+    predict(first, rest, x)
+}
+
+pub fn loss_gradient(scores: &Tensor, target: &Tensor, categorical: bool) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.loss scores.now target.now categorical
+    }
+{
+    if categorical { return objective::cross_entropy_grad(scores, target); }
+    backward::squared_error(scores, target)
+}
+
+fn finish(
+    layer: &(Parameter, Parameter), x: &Tensor, grad: Tensor, rule: &Rule,
+    suffix: Vec<(Parameter, Parameter)>,
+) -> Option<(Tensor, Vec<(Parameter, Parameter)>)>
+    ensures sound {
+        (out : specs.Back) → result ≡ Some out →
+            out ≡ specs.finished layer.now x.now grad rule.now suffix
+    }
+{
+    let Some(dw) = x.transpose().matmul(&grad) else { return None; };
+    let Some(db) = backward::broadcast_rows(&grad) else { return None; };
+    let Some(w) = layer.0.step(&dw, rule) else { return None; };
+    let Some(b) = layer.1.step(&db, rule) else { return None; };
+    let mut out = suffix;
+    out.push((w, b));
+    Some((grad, out))
+}
+
+// The caller computes G Wᵀ with its child's original weights. The root
+// has no predecessor, avoiding a full product discarded by ordinary SGD.
+fn propagate(
+    first: &(Parameter, Parameter), rest: &[(Parameter, Parameter)],
+    x: &Tensor, y: &Tensor, rule: &Rule, categorical: bool,
+) -> Option<(Tensor, Vec<(Parameter, Parameter)>)>
+    ensures sound {
+        (out : specs.Back) → result ≡ Some out →
+            out ≡ specs.backward first.now rest.now x.now y.now rule.now categorical
+    }
+{
+    let Some(z) = affine(first, x) else { return None; };
+    let Some((next, tail)) = rest.split_first() else {
+        let Some(grad) = loss_gradient(&z, y, categorical) else { return None; };
+        return finish(first, x, grad, rule, Vec::new());
+    };
+    let Some((after, suffix)) = propagate(next, tail, &z.relu(), y, rule, categorical)
+        else { return None; };
+    let Some(input) = after.matmul(&next.0.value().transpose()) else { return None; };
+    let Some(grad) = backward::relu(&z, &input) else { return None; };
+    finish(first, x, grad, rule, suffix)
+}
+
+/// Apply one batch. Every parameter uses the same forward-pass snapshot.
+pub fn step(
+    layers: &[(Parameter, Parameter)], x: &Tensor, y: &Tensor, rule: &Rule, categorical: bool,
+) -> Option<Vec<(Parameter, Parameter)>>
+    ensures sound {
+        (out : List specs.Layer) → result ≡ Some out →
+            out ≡ specs.stepped layers.now x.now y.now rule.now categorical
+    }
+{
+    if layers.len() > 64 { return None; }
+    let Some((first, rest)) = layers.split_first() else { return None; };
+    let Some((_, mut out)) = propagate(first, rest, x, y, rule, categorical) else { return None; };
+    out.as_mut_slice().reverse();
+    Some(out)
+}
