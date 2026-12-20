@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: Apache-2.0
+//! One whole fit, two serial output blocks, or two concurrent output blocks.
+//! The harness checks every parameter after stopping the clock.
+
+#![targets("x86_64-linux")]
+
+use boros::{Linear, Tensor};
+use core::hint::black_box;
+use std::io::{self, Write};
+use std::time::Instant;
+
+const RATE: f64 = 0.001;
+const WARMUPS: usize = 4;
+const MIN_RUNS: usize = 4;
+const MIN_NS: u128 = 20_000_000;
+
+// Both branches satisfy the same serial recurrence and rejection conditions.
+fn pair(
+    threaded: bool,
+    x: &Tensor, left: &Linear, y_left: &Tensor, right: &Linear, y_right: &Tensor,
+    rate: f64, steps: usize,
+) -> Option<(Linear, Linear)>
+    total_if { 2 < this-call.lock_limit }
+    ensures accepts {
+        specs.can_fit left.now x.now y_left.now rate steps
+        × specs.can_fit right.now x.now y_right.now rate steps →
+            result ≡ Some (specs.trained left.now x.now y_left.now rate steps,
+                           specs.trained right.now x.now y_right.now rate steps)
+    }
+    ensures valid {
+        (a b : specs.Layer) → result ≡ Some (a, b) →
+            specs.can_fit left.now x.now y_left.now rate steps
+            × specs.can_fit right.now x.now y_right.now rate steps
+    }
+{
+    if threaded {
+        return parallel::fit(x, left, y_left, right, y_right, rate, steps);
+    }
+    let Some(a) = left.fit(x, y_left, rate, steps) else { return None; };
+    let Some(b) = right.fit(x, y_right, rate, steps) else { return None; };
+    Some((a, b))
+}
+
+fn targets(m: usize, n: usize, start: usize, width: usize) -> Tensor
+    requires { m ≤ 64 × n ≤ 128 × start ≤ 64 × width ≤ 64 }
+{
+    let mut values = Vec::with_capacity(m * width);
+    for row in 0..m {
+        for col in 0..width {
+            let index = row * n + start + col;
+            values.push(((index % 13) as f64 - 6.0) / 8.0);
+        }
+    }
+    Tensor::cpu(&values, m, width).unwrap()
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut args = std::env::args().skip(1);
+    let Some(mode) = args.next() else { return 2; };
+    let Some(rows) = args.next() else { return 2; };
+    let Some(inputs) = args.next() else { return 2; };
+    let Some(outputs) = args.next() else { return 2; };
+    let Some(updates) = args.next() else { return 2; };
+    let Ok(m) = rows.parse::<usize>() else { return 2; };
+    let Ok(k) = inputs.parse::<usize>() else { return 2; };
+    let Ok(n) = outputs.parse::<usize>() else { return 2; };
+    let Ok(steps) = updates.parse::<usize>() else { return 2; };
+    let whole = mode == "whole";
+    let threaded = mode == "threads";
+    if args.next().is_some() || (!whole && !threaded && mode != "serial") { return 2; }
+    if m > 64 || k > 64 || n < 2 || n > 128 || n % 2 != 0 { return 2; }
+    if (whole && n > 64) || steps == 0 || steps > 256 { return 2; }
+    let mut values = Vec::with_capacity(m * k);
+    for i in 0..m * k {
+        values.push(((i % 19) as f64 - 9.0) / 8.0);
+    }
+    let x = Tensor::cpu(&values, m, k).unwrap();
+    let width = if whole { n } else { n / 2 };
+    let yl = targets(m, n, 0, width);
+    let yr = targets(m, n, n / 2, n / 2);
+    let left = Linear::zeros(k, width).unwrap();
+    let right = Linear::zeros(k, n / 2).unwrap();
+
+    // Reference creation, verification and serialization stay outside timing.
+    let Some(reference) = left.fit(&x, &yl, RATE, steps) else { return 3; };
+    let expected_a = reference.to_bytes();
+    let expected_b = if whole {
+        Vec::new()
+    } else {
+        let Some(second) = right.fit(&x, &yr, RATE, steps) else { return 3; };
+        second.to_bytes()
+    };
+    let mut count = 0usize;
+    let mut ns = 0u128;
+    while count < WARMUPS + MIN_RUNS || ns < MIN_NS {
+        let start = Instant::now();
+        let (a, b) = if whole {
+            let Some(a) = left.fit(&x, &yl, RATE, steps) else { return 3; };
+            (black_box(a), None)
+        } else {
+            let Some(blocks) = pair(threaded, &x, &left, &yl, &right, &yr, RATE, steps)
+                else { return 3; };
+            let (a, b) = black_box(blocks);
+            (a, Some(b))
+        };
+        let elapsed = start.elapsed().as_nanos();
+        if a.to_bytes() != expected_a { return 4; }
+        if let Some(second) = b {
+            if second.to_bytes() != expected_b { return 4; }
+        } else if !whole {
+            return 4;
+        }
+        if count >= WARMUPS {
+            ns = ns.checked_add(elapsed).unwrap();
+        }
+        count = count.checked_add(1).unwrap();
+    }
+    // A single ASCII header followed by complete BOROSLN1 checkpoints.
+    let mut out = io::stdout();
+    writeln!(out, "{} {} {} {} {} {} {}", mode, m, k, n, steps, count - WARMUPS, ns).unwrap();
+    out.write_all(&expected_a).unwrap();
+    out.write_all(&expected_b).unwrap();
+    0
+}

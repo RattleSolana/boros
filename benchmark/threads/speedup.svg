@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675" role="img" aria-labelledby="title desc">
+<title id="title">Boros full-batch Linear training with two output blocks</title>
+<desc id="desc">Speed relative to the fastest serial median. The orange line allows two physical cores. The blue line restricts both threads to one CPU. The adjoining table gives the measurements.</desc>
+<rect width="1200" height="675" fill="#fff9f1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="46.0" y="53.0" fill="#b54524" font-size="24" font-weight="700" text-anchor="start">BOROS</text>
+<text x="163.0" y="52.0" fill="#665957" font-size="16" font-weight="700" text-anchor="start">LINEAR TRAINING   /   CPU</text>
+<text x="45.0" y="113.0" fill="#2d2623" font-size="48" font-weight="700" text-anchor="start">When do two threads pay off?</text>
+<text x="47.0" y="152.0" fill="#2d2623" font-size="22" font-weight="400" text-anchor="start">Speedup = fastest serial median ÷ threaded median. Above 1× is faster.</text>
+<text x="47.0" y="196.0" fill="#665957" font-size="18" font-weight="400" text-anchor="start">Rows × inputs × outputs</text>
+<path d="M648.0 189.0 L679.0 189.0" stroke="#b54524" stroke-width="4"/>
+<circle cx="663.0" cy="189.0" r="4.5" fill="#b54524"/>
+<text x="692.0" y="196.0" fill="#b54524" font-size="18" font-weight="700" text-anchor="start">Two physical cores</text>
+<path d="M935.0 189.0 L966.0 189.0" stroke="#386579" stroke-width="4"/>
+<rect x="946.0" y="185.0" width="8" height="8" fill="#386579"/>
+<text x="979.0" y="196.0" fill="#386579" font-size="18" font-weight="700" text-anchor="start">One CPU control</text>
+<path d="M45.0 217.0 L1155.0 217.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="89.0" y="257.0" fill="#2d2623" font-size="24" font-weight="700" text-anchor="start">32 × 16 × 8</text>
+<text x="89.0" y="288.0" fill="#b54524" font-size="20" font-weight="700" text-anchor="start">1.30× at 128 steps</text>
+<path d="M89.0 513.0 L388.0 513.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="79.0" y="518.0" fill="#665957" font-size="14" font-weight="400" text-anchor="end">0×</text>
+<path d="M89.0 467.0 L388.0 467.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="79.0" y="472.0" fill="#665957" font-size="14" font-weight="400" text-anchor="end">0.5×</text>
+<path d="M89.0 421.0 L388.0 421.0" stroke="#665957" stroke-width="1.5"/>
+<text x="79.0" y="426.0" fill="#665957" font-size="14" font-weight="700" text-anchor="end">1×</text>
+<path d="M89.0 375.0 L388.0 375.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="79.0" y="380.0" fill="#665957" font-size="14" font-weight="400" text-anchor="end">1.5×</text>
+<path d="M89.0 329.0 L388.0 329.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="79.0" y="334.0" fill="#665957" font-size="14" font-weight="400" text-anchor="end">2×</text>
+<text x="89.0" y="540.0" fill="#665957" font-size="15" font-weight="400" text-anchor="middle">1</text>
+<text x="250.5" y="540.0" fill="#665957" font-size="15" font-weight="400" text-anchor="middle">20</text>
+<text x="313.2" y="540.0" fill="#665957" font-size="15" font-weight="400" text-anchor="middle">64</text>
+<text x="388.0" y="540.0" fill="#665957" font-size="15" font-weight="400" text-anchor="middle">256</text>
+<polyline points="89.0,502.5 250.5,463.0 275.9,457.0 297.7,452.8 313.2,451.0 335.1,448.4 350.6,447.2 388.0,444.8" fill="none" stroke="#386579" stroke-width="3.5" stroke-linejoin="round"/>
+<rect x="85.0" y="498.5" width="8" height="8" fill="#386579"/>
+<rect x="246.5" y="459.0" width="8" height="8" fill="#386579"/>
+<rect x="271.9" y="453.0" width="8" height="8" fill="#386579"/>
+<rect x="293.7" y="448.8" width="8" height="8" fill="#386579"/>
+<rect x="309.2" y="447.0" width="8" height="8" fill="#386579"/>
+<rect x="331.1" y="444.4" width="8" height="8" fill="#386579"/>
+<rect x="346.6" y="443.2" width="8" height="8" fill="#386579"/>
+<rect x="384.0" y="440.8" width="8" height="8" fill="#386579"/>
+<polyline points="89.0,504.5 250.5,445.8 275.9,428.5 297.7,416.1 313.2,408.1 335.1,397.9 350.6,393.7 388.0,387.3" fill="none" stroke="#b54524" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="89.0" cy="504.5" r="4.5" fill="#b54524"/>
+<circle cx="250.5" cy="445.8" r="4.5" fill="#b54524"/>
+<circle cx="275.9" cy="428.5" r="4.5" fill="#b54524"/>
+<circle cx="297.7" cy="416.1" r="4.5" fill="#b54524"/>
+<circle cx="313.2" cy="408.1" r="4.5" fill="#b54524"/>
+<circle cx="335.1" cy="397.9" r="4.5" fill="#b54524"/>
+<circle cx="350.6" cy="393.7" r="4.5" fill="#b54524"/>
+<circle cx="388.0" cy="387.3" r="4.5" fill="#b54524"/>
+<text x="468.0" y="257.0" fill="#2d2623" font-size="24" font-weight="700" text-anchor="start">64 × 64 × 64</text>
+<text x="468.0" y="288.0" fill="#b54524" font-size="20" font-weight="700" text-anchor="start">1.96× at 128 steps</text>
+<path d="M468.0 513.0 L767.0 513.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="458.0" y="518.0" fill="#665957" font-size="14" font-weight="400" text-anchor="end">0×</text>
+<path d="M468.0 467.0 L767.0 467.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="458.0" y="472.0" fill="#665957" font-size="14" font-weight="400" text-anchor="end">0.5×</text>
+<path d="M468.0 421.0 L767.0 421.0" stroke="#665957" stroke-width="1.5"/>
+<text x="458.0" y="426.0" fill="#665957" font-size="14" font-weight="700" text-anchor="end">1×</text>
+<path d="M468.0 375.0 L767.0 375.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="458.0" y="380.0" fill="#665957" font-size="14" font-weight="400" text-anchor="end">1.5×</text>
+<path d="M468.0 329.0 L767.0 329.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="458.0" y="334.0" fill="#665957" font-size="14" font-weight="400" text-anchor="end">2×</text>
+<text x="468.0" y="540.0" fill="#665957" font-size="15" font-weight="400" text-anchor="middle">1</text>
+<text x="553.4" y="540.0" fill="#665957" font-size="15" font-weight="400" text-anchor="middle">4</text>
+<text x="652.6" y="540.0" fill="#665957" font-size="15" font-weight="400" text-anchor="middle">20</text>
+<text x="767.0" y="540.0" fill="#665957" font-size="15" font-weight="400" text-anchor="middle">128</text>
+<polyline points="468.0,438.1 510.7,430.9 553.4,426.2 652.6,422.6 767.0,421.6" fill="none" stroke="#386579" stroke-width="3.5" stroke-linejoin="round"/>
+<rect x="464.0" y="434.1" width="8" height="8" fill="#386579"/>
+<rect x="506.7" y="426.9" width="8" height="8" fill="#386579"/>
+<rect x="549.4" y="422.2" width="8" height="8" fill="#386579"/>
+<rect x="648.6" y="418.6" width="8" height="8" fill="#386579"/>
+<rect x="763.0" y="417.6" width="8" height="8" fill="#386579"/>
+<polyline points="468.0,395.4 510.7,372.8 553.4,356.9 652.6,337.2 767.0,333.1" fill="none" stroke="#b54524" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="468.0" cy="395.4" r="4.5" fill="#b54524"/>
+<circle cx="510.7" cy="372.8" r="4.5" fill="#b54524"/>
+<circle cx="553.4" cy="356.9" r="4.5" fill="#b54524"/>
+<circle cx="652.6" cy="337.2" r="4.5" fill="#b54524"/>
+<circle cx="767.0" cy="333.1" r="4.5" fill="#b54524"/>
+<text x="847.0" y="257.0" fill="#2d2623" font-size="24" font-weight="700" text-anchor="start">64 × 64 × 128</text>
+<text x="847.0" y="288.0" fill="#b54524" font-size="20" font-weight="700" text-anchor="start">1.98× at 128 steps</text>
+<path d="M847.0 513.0 L1146.0 513.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="837.0" y="518.0" fill="#665957" font-size="14" font-weight="400" text-anchor="end">0×</text>
+<path d="M847.0 467.0 L1146.0 467.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="837.0" y="472.0" fill="#665957" font-size="14" font-weight="400" text-anchor="end">0.5×</text>
+<path d="M847.0 421.0 L1146.0 421.0" stroke="#665957" stroke-width="1.5"/>
+<text x="837.0" y="426.0" fill="#665957" font-size="14" font-weight="700" text-anchor="end">1×</text>
+<path d="M847.0 375.0 L1146.0 375.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="837.0" y="380.0" fill="#665957" font-size="14" font-weight="400" text-anchor="end">1.5×</text>
+<path d="M847.0 329.0 L1146.0 329.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="837.0" y="334.0" fill="#665957" font-size="14" font-weight="400" text-anchor="end">2×</text>
+<text x="847.0" y="540.0" fill="#665957" font-size="15" font-weight="400" text-anchor="middle">1</text>
+<text x="932.4" y="540.0" fill="#665957" font-size="15" font-weight="400" text-anchor="middle">4</text>
+<text x="1031.6" y="540.0" fill="#665957" font-size="15" font-weight="400" text-anchor="middle">20</text>
+<text x="1146.0" y="540.0" fill="#665957" font-size="15" font-weight="400" text-anchor="middle">128</text>
+<polyline points="847.0,430.2 889.7,426.4 1031.6,422.2 1146.0,421.2" fill="none" stroke="#386579" stroke-width="3.5" stroke-linejoin="round"/>
+<rect x="843.0" y="426.2" width="8" height="8" fill="#386579"/>
+<rect x="885.7" y="422.4" width="8" height="8" fill="#386579"/>
+<rect x="1027.6" y="418.2" width="8" height="8" fill="#386579"/>
+<rect x="1142.0" y="417.2" width="8" height="8" fill="#386579"/>
+<polyline points="847.0,371.1 889.7,354.3 1031.6,334.0 1146.0,331.3" fill="none" stroke="#b54524" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="847.0" cy="371.1" r="4.5" fill="#b54524"/>
+<circle cx="889.7" cy="354.3" r="4.5" fill="#b54524"/>
+<circle cx="1031.6" cy="334.0" r="4.5" fill="#b54524"/>
+<circle cx="1146.0" cy="331.3" r="4.5" fill="#b54524"/>
+<text x="600.0" y="577.0" fill="#665957" font-size="17" font-weight="400" text-anchor="middle">Full-batch updates per fit  ·  log scale</text>
+<path d="M45.0 598.0 L1155.0 598.0" stroke="#ded4ca" stroke-width="1"/>
+<text x="47.0" y="630.0" fill="#2d2623" font-size="17" font-weight="700" text-anchor="start">Intel Core i5-14400   /   x86-64 Linux   /   Rattle O3   /   12 rounds</text>
+<text x="47.0" y="656.0" fill="#665957" font-size="15" font-weight="400" text-anchor="start">At 128 outputs the serial baseline uses two blocks. Every threaded fit includes thread startup.</text>
+</g>
+</svg>

@@ -15,6 +15,8 @@ bazel build --jobs=1 --lockfile_mode=error //examples/threads
 
 The [checked program](src/main.rt) compares one left and two right columns with a single three-output computation. It also fits and evaluates 65 outputs, multiplies into two 64-column tensors, and checks that a failed update on one side rejects the entire fit.
 
+See the [measured crossover](../../benchmark/threads/README.md) before choosing a threaded fit. In the two-core run, 20 updates on 32 × 16 × 8 were faster serially. The same number of updates on 64 × 64 × 64 was 1.91× faster with two threads.
+
 ## Split columns, keep the reduction order
 
 Given two training rows with three targets each, store the first column as `[3, -1]` and the remaining columns as `[-2, 5, 0, -1]`. Each block has its own row stride. Keep the whole input batch on both sides.

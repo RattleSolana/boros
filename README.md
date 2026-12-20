@@ -109,7 +109,7 @@ The program is silent on success. The full release check builds the proof-enable
 run=$(mktemp -d)
 sh scripts/check.sh "$RATTLE" "$run/artifacts"
 (cd "$run/artifacts" && sha256sum --check SHA256SUMS)
-python3 -B benchmark/validate.py
+sh scripts/audit-benchmarks.sh
 ```
 
 The output directory must be new. Omit the second argument to `scripts/check.sh` for a disposable check. This requires a clean Rattle checkout and the recorded [compiler digest](RATTLE_COMPILER.sha256). If your digest differs, review your compiler build before claiming reproduction. Installing CPU PyTorch adds optional gradient comparisons. Installing [cryptography](boros_run/requirements.txt) adds signed run tests. The benchmark audit uses only Python's standard library.
@@ -166,7 +166,7 @@ Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-
 | Differentiate a loss and optimize with Adam | [Autodiff example](examples/autodiff/README.md) | Experimental |
 | Train, save and evaluate a neural network | [Digit classifier](examples/classify/README.md) | Experimental |
 
-The [`boros` API](boros/src/lib.rt) and [`backward` functions](backward/src/lib.rt) are proof-enabled. The [`nn` API](nn/src/lib.rt), dynamic autodiff tape, extra layers, ordinary-file I/O and benchmarks use `--unproved`. Only use trusted inputs and ordinary files with those executables. See [proof scope and assumptions](docs/verification.md).
+The [`boros` API](boros/src/lib.rt) and [`backward` functions](backward/src/lib.rt) are proof-enabled. The [`nn` API](nn/src/lib.rt), dynamic autodiff tape, extra layers, ordinary-file I/O in the CSV example and cross-framework benchmark use `--unproved`. Only use trusted inputs and ordinary files with those executables. See [proof scope and assumptions](docs/verification.md).
 
 ## How fast is it?
 
@@ -174,7 +174,14 @@ In an optimized build with proofs disabled, Boros took **15.13 µs** for the sma
 
 ![Median times in microseconds for Boros, Candle, NumPy and PyTorch respectively. The fit took 15.13, 65.97, 153.83 and 307.16. Matrix multiplication took 15.20, 10.07, 11.86 and 9.78.](assets/comparison.png)
 
-These are small CPU workloads with explicit gradients and single-threaded binary64 arithmetic. The [benchmark report](benchmark/README.md) also covers reverse-mode differentiation, a C control, both Boros build modes and the [raw samples](benchmark/results.json). The results do not establish general framework parity.
+Two further experiments compare compiled loops and measure the effect of adding a second CPU core.
+
+| Question | Result on the same CPU |
+| --- | --- |
+| [What if PyTorch runs the loop in C++?](benchmark/compiled/README.md) | For 20 explicit SGD updates at 32 × 16 × 8, Boros took **15.15 µs** against **53.16 µs** for C++ ATen with buffer reuse. C++ ATen won the 64 × 64 product, **9.12 µs** to **15.21 µs**. |
+| [When does a second core help?](benchmark/threads/README.md) | The proof-enabled Boros driver measured **362.47 µs** for 20 updates at 64 × 64 × 64 against **692.51 µs** serial. At 32 × 16 × 8, serial won the short fit. |
+
+The cross-framework fits above use explicit gradients and single-threaded binary64 arithmetic. The [benchmark report](benchmark/README.md) also covers reverse-mode differentiation, a C control, both Boros build modes and the [raw samples](benchmark/results.json). The results do not establish general framework parity.
 
 ---
 

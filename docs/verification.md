@@ -51,9 +51,11 @@ The [signed-run host](../boros_run/README.md) authenticates coordinator assignme
 
 The [thread contracts](../parallel/specs/Lib.antt) keep both operands borrowed and read-only. Each thread computes its own complete outputs with no cross-thread reduction. Totality depends on the lock limit in Rattle's `thread::join`. A Linux thread creation failure can still abort the process. These guarantees apply to this decomposition and do not extend to arbitrary thread code or distributed execution.
 
+The [thread benchmark](../benchmark/threads/README.md) is a separate proof-enabled build. Its serial-pair and threaded-pair branches have the same contract for numerical results. Timing and command-line I/O are unconfined. The proof makes no claims about speed, machine identity or the accuracy of timing records.
+
 ## What remains experimental
 
-The `nn` API, other `kernel` algorithms including `dot_wide`, the dynamic tape, Adam, `nn::Mlp`, normalization, callbacks, disk I/O, benchmark and experimental example binaries run with proofs disabled. Their tests exercise real compiled code. A call into a library that also passes a proof-enabled build does not grant the unproved program the same theorem. Avoid untrusted input and special files. Use the recoverable interfaces in [the API guide](api.md) for supported inputs.
+The `nn` API, other `kernel` algorithms including `dot_wide`, the dynamic tape, Adam, `nn::Mlp`, normalization, callbacks, ordinary-file model persistence, cross-framework benchmarks and experimental example binaries run with proofs disabled. Their tests exercise real compiled code. A call into a library that also passes a proof-enabled build does not grant the unproved program the same theorem. Avoid untrusted input and special files. Use the recoverable interfaces in [the API guide](api.md) for supported inputs.
 
 ## Reproducing the checks
 
