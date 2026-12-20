@@ -2,7 +2,7 @@
 
 `//sequential` trains **1 to 64 Linear layers** with a ReLU after each hidden layer. You supply the initial parameters and the ordered mini-batches. The [trainer](train_net/src/main.rt) writes a new stack of layers. The [standalone verifier](verify_net/src/main.rt) reads those inputs and a candidate checkpoint, replays every update and checks the entire result byte for byte.
 
-On the [handwritten digit example](../classify/README.md), the trainer reproduced **all 38,500 parameter bytes** of the model after **7,200 updates**. Changing one bit in the last bias caused rejection. The model has 4,810 binary64 parameters in a 64 → 64 → 10 network.
+On the [handwritten digit example](../classify/README.md), the trainer reproduced **all 38,500 parameter bytes** of the model after **7,200 updates**. [Changing one bit in the last bias](../../docs/one-bit.md) caused rejection even though every predicted label stayed the same. The model has 4,810 binary64 parameters in a 64 → 64 → 10 network.
 
 ## Start with three layers
 

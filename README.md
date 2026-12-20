@@ -15,7 +15,9 @@
   <a href="#recognize-handwritten-digits">Digits</a>
 </p>
 
-Boros lets you fit a linear model, serialize it and resume training in a program whose x86 executable has a checked proof. The matrix kernels process up to 16 columns together while preserving the exact order of each scalar dot product.
+Train a neural network, save its parameters and check someone else's result by replaying the updates. Rattle checks proofs about the x86 executables that train, verify and predict.
+
+**[We changed one bit of a trained model.](docs/one-bit.md)** All 1,797 predicted digits stayed the same. Replay caught the edit.
 
 **CPU alpha** · x86-64 Linux with AVX2 · binary64 · row-major tensors up to 64 × 64 · [Apache-2.0](LICENSE)
 
@@ -135,7 +137,7 @@ This example prints predictions of `2.8125` and `-0.9375` before the last update
 
 ## Recognize handwritten digits
 
-The [digit classifier](examples/classify/README.md) trains a two-layer ReLU network on 3,823 images using Boros reverse-mode autodiff. It classified **1,732 of 1,797 held-out images correctly (96.38%)** on the official [UCI Optdigits](https://doi.org/10.24432/C50P49) split. A [proof-enabled trainer and verifier](examples/sequential_fit/README.md#reproduce-the-handwriting-model) trained the model from scratch and replayed **all 7,200 updates**. The trainer emitted exactly the same 38,500 parameter bytes as the experimental autodiff program. The verifier rejected a one-bit change in the last bias. The Python recipe and held-out accuracy are outside that proof.
+The [digit classifier](examples/classify/README.md) trains a two-layer ReLU network on 3,823 images using Boros reverse-mode autodiff. It classified **1,732 of 1,797 held-out images correctly (96.38%)** on the official [UCI Optdigits](https://doi.org/10.24432/C50P49) split. A [proof-enabled trainer and verifier](examples/sequential_fit/README.md#reproduce-the-handwriting-model) trained the model from scratch and replayed **all 7,200 updates**. The trainer emitted exactly the same 38,500 parameter bytes as the experimental autodiff program. [See the one-bit experiment and inspect all 17,970 scores.](docs/one-bit.md) The Python recipe and held-out accuracy are outside that proof.
 
 With the [pinned compiler](#run-the-proof) available, this command downloads and checks the dataset, trains the model, saves it and shows four predictions in your terminal.
 

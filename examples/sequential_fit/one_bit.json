@@ -1,0 +1,57 @@
+{
+  "dataset": "UCI Optdigits",
+  "training_rows": 3823,
+  "test_rows": 1797,
+  "train_sha256": "e1b683cc211604fe8fd8c4417e6a69f31380e0c61d4af22e93cc21e9257ffedd",
+  "test_sha256": "6ebb3d2fee246a4e99363262ddf8a00a3c41bee6014c373ed9d9216ba7f651b8",
+  "epochs": 120,
+  "updates": 7200,
+  "parameter_bytes": 38500,
+  "changed_bits": 1,
+  "identical_labels": 1797,
+  "correct": [
+    1732,
+    1732
+  ],
+  "labels_sha256": [
+    "48dc0e1da056e6585f5aa0e7128df9ef721cc6edf8d4f9ee59168852ec6abd4f",
+    "48dc0e1da056e6585f5aa0e7128df9ef721cc6edf8d4f9ee59168852ec6abd4f"
+  ],
+  "train_net_sha256": "8506824654871c14d93d815b35d0c7ef1a88c5a0c5dcf5e8973e66b560ebd80e",
+  "verify_net_sha256": "16360daacb6ecc12e95d84e700829bb7d8963224679c65304454f1710f0332ed",
+  "predict_net_sha256": "a00977dc23b9f127706ebedd6d476a916bfabb7ba12e23f77037bca8b2b03d09",
+  "scores_sha256": [
+    "c224a36ebe0ba1d4b8edf7fda58ba117f012a7b56939909e804e1fcff0fd7337",
+    "358a076b8b0720bb85fcc153abcdd52e06b886b951b60db8664244f0a666d1f1"
+  ],
+  "scores": 17970,
+  "changed_scores": 1644,
+  "first_image": {
+    "winning_digit": 0,
+    "winning_score": "0.9824642208295573",
+    "class_9_score": [
+      "0.020417608479611174",
+      "0.0204176084796112"
+    ]
+  },
+  "classifier_sha256": "98172594f2a0fdc31f3625707e0920c6b371255135329c64f16951670aceeca2",
+  "fit1_sha256": "de7bd2210a9d91008841dcefd336807063cb6f0c389cd1926b000484ca505658",
+  "replays": [
+    {
+      "candidate": "original",
+      "parameter_sha256": "728e7717ea9e36429870b1809fff98b286a457fd413ef94c5247278e821580e9",
+      "last_bias_bits": "0011111111000001010000011001111110001010000010110000100110101010",
+      "last_bias_decimal": "0.13481516113649877",
+      "seq1_sha256": "30c926171cec6827a01da7f962a01b27ff8a6a288dfd4984d1d72d2b8e0d130e",
+      "exit": 0
+    },
+    {
+      "candidate": "edited",
+      "parameter_sha256": "ac7b8059091abd168def8ee705403fa7782ffbee04eb362335c89e7f96d99e14",
+      "last_bias_bits": "0011111111000001010000011001111110001010000010110000100110101011",
+      "last_bias_decimal": "0.1348151611364988",
+      "seq1_sha256": "7f8f0d745e0e47c9be72123ecdf2ac2df0fe8e5dd1408e15ecdc01d8e47ec7a0",
+      "exit": 1
+    }
+  ]
+}
