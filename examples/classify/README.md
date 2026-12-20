@@ -32,6 +32,16 @@ Draw on the 8 × 8 grid or use **Open CSV** to load `test.csv`. The viewer repor
 
 With the grid focused, arrow keys move between pixels, Space paints, Delete erases and the plus and minus keys change a pixel by one. The viewer runs an independent JavaScript forward pass in binary64. It checks checkpoint structure, dimensions and parameter bounds. It cannot authenticate a checkpoint and has no formal proof.
 
+### Share one offline file
+
+Create a standalone version that opens with the trained model and all 1,797 held-out images loaded.
+
+```sh
+python3 -B examples/classify/export.py "$run/digits" "$run/boros-digits.html"
+```
+
+Open the resulting HTML file directly. It embeds the two checked files and the UCI attribution. The exporter accepts only the published 120-epoch model and the original test split, checked by size and SHA-256. Choose a new output filename. For other models, open the original viewer and use the file picker.
+
 ## Resume and predict
 
 The executable is self-contained. In the demo directory, compare a 40 + 80 epoch run with the original 120-epoch checkpoint.
@@ -74,7 +84,7 @@ sh examples/classify/build.sh "$RATTLE" "$scratch/classify"
 python3 -B check/classify.py "$scratch/classify"
 ```
 
-The optional [browser check](../../check/classify_viewer.cjs) compares every prediction on the test split with the compiled Rattle executable and checks keyboard editing, drawing, CSV export and malformed files. It needs Node.js, Chromium and Playwright Core for testing only. Set `CHROMIUM` to your local Chromium executable.
+The optional [browser check](../../check/classify_viewer.cjs) compares both viewer modes with the compiled Rattle executable on all 1,797 test rows and checks keyboard editing, drawing, CSV export and malformed files. It needs Node.js, Chromium and Playwright Core for testing only. Set `CHROMIUM` to your local Chromium executable.
 
 ```sh
 npm install --prefix "$run/browser" --ignore-scripts playwright-core@1.66.1

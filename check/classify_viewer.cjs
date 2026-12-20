@@ -84,8 +84,35 @@ async function check(browser, demo, temp) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       "horizontal overflow at " + width + "px");
   }
+  // The single-file export must also run offline, with no file picker.
+  const exporter = path.join(__dirname, "../examples/classify/export.py");
+  const standalone = path.join(temp, "digits.html");
+  execFileSync("python3", ["-B", exporter, demo, standalone], {timeout: 10000});
+  // Reject existing destinations and same-length edits to either payload.
+  const original = fs.readFileSync(standalone);
+  const exportDemo = (source, destination) => execFileSync("python3",
+    ["-B", exporter, source, destination], {timeout: 10000, stdio: "pipe"});
+  assert.throws(() => exportDemo(demo, standalone), /export failed/);
+  assert.deepEqual(fs.readFileSync(standalone), original);
+  const rejected = path.join(temp, "rejected.html");
+  for (const input of [model, test]) fs.copyFileSync(input, path.join(temp, path.basename(input)));
+  for (const input of [model, test]) {
+    const copy = path.join(temp, path.basename(input));
+    const changed = fs.readFileSync(input);
+    changed.write("</script>", 0);
+    fs.writeFileSync(copy, changed);
+    assert.throws(() => exportDemo(temp, rejected), /differs from the published/);
+    assert.equal(fs.existsSync(rejected), false);
+    fs.copyFileSync(input, copy);
+  }
+  await page.goto(pathToFileURL(standalone).href);
+  assert.match(await text("#bundle"), /CC BY 4.0/);
+  assert.match(await text("#datasetText"), /1732\/1797 correct/);
+  assert.deepEqual(await page.evaluate(() => rows.map(row => infer(model, row.pixels).guess)), expected);
+  await page.locator("#miss").click();
+  assert.equal(await text("#guess"), String(expected[wrong]));
   assert.deepEqual(problems, []);
-  console.log("Offline Chromium matched all 1,797 Rattle predictions and the edited CSV.");
+  console.log("Both offline viewers matched all 1,797 Rattle predictions. The edited CSV round trip passed.");
 }
 
 async function main() {

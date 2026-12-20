@@ -127,6 +127,9 @@ details p { margin: .5rem 0 }
 #readout { padding: .35rem 0 }
 footer { margin-top: 1.8rem; border-top: 1px solid var(--line); padding: 1.2rem 0 2rem }
 footer p { max-width: 62ch }
+#bundle { flex-basis: 100%; max-width: 92ch }
+#bundle a { color: var(--rust); text-underline-offset: .15em }
+#bundle a:focus-visible { outline: 3px solid #216b92; outline-offset: 2px }
 @media(max-width: 59rem) {
   main { gap: 4% }
   #modelState { max-width: 12rem }
@@ -260,6 +263,7 @@ footer p { max-width: 62ch }
 <footer>
   <p>Local JavaScript inference. This viewer runs offline and has no formal proof. Only open checkpoints you trust.</p>
   <code>64 → ReLU(64) → 10</code>
+  <!-- Boros demo bundle -->
 </footer>
 <noscript>Please enable JavaScript to open and evaluate a checkpoint.</noscript>
 
@@ -486,18 +490,20 @@ function picker(button, field, limit, onLoad) {
     }
   };
 }
-picker("openModel", "modelFile", 38512, (buffer, name) => {
+function loadModel(buffer, name) {
   model = decodeModel(buffer);
   el("modelState").textContent = name + " · Epoch " + model.epochs;
   el("setup").hidden = true;
   el("readout").hidden = false;
   render();
-});
-picker("openData", "csvFile", 1024 * 1024, (buffer, name) => {
+}
+function loadData(buffer, name) {
   rows = parseCSV(buffer);
   csvName = name;
   visit(0);
-});
+}
+picker("openModel", "modelFile", 38512, loadModel);
+picker("openData", "csvFile", 1024 * 1024, loadData);
 el("previous").onclick = () => visit(rowIndex - 1);
 el("next").onclick = () => visit(rowIndex + 1);
 el("rowNumber").onchange = e => {
@@ -578,6 +584,15 @@ pad.onpointermove = e => {
 };
 pad.onlostpointercapture = () => { stroke = null; };
 visit(0);
+
+// export.py can preload the exact published model and UCI test split.
+const bundle = el("bundle");
+if (bundle) {
+  const decode = data => Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer;
+  loadModel(decode(bundle.dataset.model), "digits.bin");
+  loadData(decode(bundle.dataset.rows), "test.csv");
+  updateDataset();
+}
 </script>
 </body>
 </html>
