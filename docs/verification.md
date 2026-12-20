@@ -10,6 +10,7 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//linalg`](../linalg/src/lib.rt) | Shape and numerical predicates, checked buffer copies, scalar dot, scalar and grouped SIMD row-major matmul, layouts, pointwise arithmetic, reductions, SGD, Linear forward and repeated training |
 | [`//checkpoint`](../checkpoint/src/lib.rt) | Exact BOROSLN1 encoding, acceptance and rejection by the decoder, and binary64 round trip including signed zero |
 | [`//examples/workflow`](../examples/workflow/src/main.rt) | Whole x86 program using the public types, a four-output SIMD fit, rejected inputs, and the loss and parameters after saving and resuming. Exit code 0 |
+| [`//examples/replay`](../examples/replay/src/main.rt) | Replay accepts two different schedules that reach the same checkpoint, rejects an inconsistent claim, an invalid rate and a truncated file, and checks continuation. Exit code 0 |
 | [`//examples/products`](../examples/products/src/main.rt) | Whole x86 program with checked and preconditioned calls, invalid inputs and specific matrix and update results. Exit code 0 |
 | [`//examples/regression`](../examples/regression/src/main.rt) | Whole x86 program covering zero and repeated steps, bias-only regression, numerical rejection, an in-memory checkpoint and continued training. Exit code 0 |
 
@@ -31,6 +32,8 @@ The specifications live in [boros/specs](../boros/specs/Lib.antt), [linalg/specs
 The [training specification](../linalg/src/linear.rt) follows the binary64 recurrence for full-batch SGD on summed squared error. A run succeeds exactly when its inputs and every required transition are admissible. This contract permits rejection for a large intermediate even if cancellation would later bring the result back into range. It establishes neither convergence nor the accuracy of a real-number approximation.
 
 The [checkpoint proof](../checkpoint/proofs/Roundtrip.antt) relates the exact byte stream to its decoded dimensions and values. It ends at memory. Ordinary-file I/O, persistence across crashes and the behavior of external writers are separate concerns.
+
+The [transition contract](../boros/src/lib.rt) relates an initial layer, batch, rate and step count to claimed checkpoint bytes. A true result implies the run is admissible and the bytes equal the canonical result. The converse is also proved. This lets a verifier repeat a worker's calculation. The check requires the original inputs and costs a full replay. It cannot establish a worker's identity or distinguish two different runs yielding identical parameters.
 
 ## What remains experimental
 

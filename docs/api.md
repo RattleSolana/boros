@@ -19,6 +19,7 @@ Use `boros::{Tensor, Linear}` in a Rattle crate that depends on [`//boros`](../b
 | `weight()`, `bias()` | Borrowed parameter tensors |
 | `forward(&x)`, `fit(&x, &y, rate, steps)` | A prediction or a new fitted model. The receiver remains unchanged |
 | `to_bytes()`, `Linear::from_bytes(&bytes)` | Exact in-memory encoding or validated decoding |
+| `check_transition(&x, &y, rate, steps, &bytes)` | Replay from this layer and compare the complete resulting checkpoint with the claim |
 
 Fallible operations return `Option`. `None` reports an inadmissible shape, value, intermediate result or checkpoint. Dimensions range from 0 through 64 and a tensor has exactly `rows * cols` binary64 values. Arithmetic returning a tensor checks that its output stays within 2^500 in absolute magnitude. Scalar sums and dots may be larger. The general tensor SGD rate is in [0, 2^500].
 

@@ -41,6 +41,16 @@ let Some(next) = saved.fit(&x, &y, 0.125, 1) else { return 10; };
 
 The proof checks these results for the example. The library contracts establish the binary64 update rule and bit-preserving checkpoint round trip for supported inputs. A training run can reject invalid shapes, nonfinite values or an out-of-range intermediate. The proof makes no claim that every dataset will converge.
 
+### Check another worker's result
+
+Given a starting layer and the intended training inputs, [replay a claim](examples/replay/README.md) before accepting a checkpoint.
+
+```rust
+let accepted = model.check_transition(&x, &y, 0.125, 4, &bytes);
+```
+
+Replay checks every output byte by repeating the updates. Two different learning rates and step counts can produce identical weights. To learn which history a worker claims, you also need a record of the run.
+
 ## Run the proof
 
 Use x86-64 Linux with AVX2, Git, GCC, Bash, the GNU command-line tools, Python 3.11+ and Bazelisk installed as `bazel`. The [Bazel version](.bazelversion) is pinned. Boros uses a bootstrapped compiler at `$RATTLE/rattle/build/rattle`.
@@ -71,7 +81,7 @@ bazel build --jobs=1 --lockfile_mode=error //examples/workflow
 ./bazel-bin/examples/workflow/workflow && echo 'Verified training and reload passed'
 ```
 
-The program is silent on success. The full release check builds three executables in a fresh workspace, compares their bytes with Rattle's verdicts, runs them and checks that nine deliberate mistakes fail for the expected reasons.
+The program is silent on success. The full release check builds the proof-enabled executables in a fresh workspace, compares their bytes with Rattle's verdicts, runs them and checks that deliberate mistakes fail for the expected reasons.
 
 <details>
 <summary><strong>Run the full check and audit the benchmark</strong></summary>
@@ -123,6 +133,7 @@ The second command independently checks every prediction and compares the saved 
 | What you want to do | Start here | Verification |
 | --- | --- | --- |
 | Build tensors and train a Linear layer | [Typed workflow](examples/workflow/README.md) | Proof-enabled |
+| Verify a claimed checkpoint by recomputation | [Replay](examples/replay/README.md) | Proof-enabled |
 | Check scalar and SIMD arithmetic | [Products](examples/products/README.md) | Proof-enabled |
 | Inspect update rules, rejection and checkpoint bytes | [Regression](examples/regression/README.md) | Proof-enabled |
 | Read and write local models | [CLI](examples/csv/README.md) · [File API](examples/linear/README.md) | Experimental |

@@ -322,3 +322,33 @@ impl Linear {
         Some(Self { weight, bias })
     }
 }
+
+fn identical(left: &[u8], right: &[u8]) -> bool
+    ensures { (result ≡ true) ↔ (left.now ≡ right.now) }
+{
+    left == right
+}
+
+impl Linear {
+    /// Check one full-batch SGD claim by replaying it from this trusted model.
+    /// True means the supplied checkpoint is exactly the canonical result.
+    /// This does not identify the worker or establish who performed the work.
+    pub fn check_transition(
+        &self, x: &Tensor, y: &Tensor, rate: f64, steps: usize, claimed: &[u8],
+    ) -> bool
+        ensures sound {
+            result ≡ true →
+                specs.can_fit self.now x.now y.now rate steps ×
+                (claimed.now ≡ specs.bytes (specs.trained self.now x.now y.now rate steps))
+        }
+        ensures complete {
+            specs.can_fit self.now x.now y.now rate steps →
+            claimed.now ≡ specs.bytes (specs.trained self.now x.now y.now rate steps) →
+                result ≡ true
+        }
+    {
+        let Some(next) = self.fit(x, y, rate, steps) else { return false; };
+        let expected = next.to_bytes();
+        identical(expected.as_slice(), claimed)
+    }
+}

@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Check two different histories and an exact continuation on the same batch.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::{Linear, Tensor};
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::cpu(&[1.0, -1.0], 2, 1) else { return 1; };
+    let Some(y) = Tensor::cpu(&[3.0, -1.0], 2, 1) else { return 2; };
+    let Some(start) = Linear::zeros(1, 1) else { return 3; };
+    let Some(four) = start.fit(&x, &y, 0.125, 4) else { return 4; };
+    let bytes = four.to_bytes();
+    if !start.check_transition(&x, &y, 0.125, 4, &bytes) { return 5; }
+
+    // A different update schedule produces precisely the same file.
+    if !start.check_transition(&x, &y, 0.234375, 1, &bytes) { return 6; }
+    if start.check_transition(&x, &y, 0.125, 1, &bytes) { return 7; }
+    if start.check_transition(&x, &y, -0.125, 4, &bytes) { return 8; }
+    if start.check_transition(&x, &y, 0.125, 4, b"BOROSLN1") { return 9; }
+
+    let Some(saved) = Linear::from_bytes(&bytes) else { return 10; };
+    let Some(five) = start.fit(&x, &y, 0.125, 5) else { return 11; };
+    if !saved.check_transition(&x, &y, 0.125, 1, &five.to_bytes()) { return 12; }
+    0
+}

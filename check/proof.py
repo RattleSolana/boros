@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARIES = ["linalg", "checkpoint", "boros"]
-PROGRAMS = ["examples/products", "examples/regression", "examples/workflow"]
+PROGRAMS = ["examples/products", "examples/regression", "examples/workflow", "examples/replay"]
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
@@ -78,6 +78,13 @@ CONTROLS = [
         "loss != 0.0390625",
         "goal returns-then-loss-ne-2",
         "incorrect loss after resuming through Linear",
+    ),
+    (
+        "examples/replay/src/main.rt",
+        "if start.check_transition(&x, &y, 0.125, 1, &bytes)",
+        "if start.check_transition(&x, &y, 0.234375, 1, &bytes)",
+        "goal returns-then-check_transition",
+        "incorrect rejection of an equivalent training schedule",
     ),
 ]
 
