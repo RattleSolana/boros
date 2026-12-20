@@ -49,7 +49,7 @@ Given a starting layer and the intended training inputs, [replay a claim](exampl
 let accepted = model.check_transition(&x, &y, 0.125, 4, &bytes);
 ```
 
-Replay checks every output byte by repeating the updates. Two different learning rates and step counts can produce identical weights. To learn which history a worker claims, you also need a record of the run.
+Replay checks every output byte by repeating the updates. The [standalone verifier](verify/README.md) accepts new batches and checkpoints on standard input without recompilation. Its proof covers the input bytes read and the conditions for returning success. Two different learning rates and step counts can produce identical weights. To learn which history a worker claims, you also need a record of the run.
 
 ### Share a batch across two threads
 
@@ -151,6 +151,7 @@ Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-
 | --- | --- | --- |
 | Build tensors and train a Linear layer | [Typed workflow](examples/workflow/README.md) | Proof-enabled |
 | Verify a claimed checkpoint by recomputation | [Replay](examples/replay/README.md) | Proof-enabled |
+| Check an external training result | [Standard-input verifier](verify/README.md) | Proof-enabled verifier, experimental CSV helper |
 | Backpropagate through Linear and ReLU layers | [Two-layer update](examples/pullback/README.md) | Proof-enabled |
 | Train two output blocks concurrently | [Threads](examples/threads/README.md) | Proof-enabled |
 | Check scalar and SIMD arithmetic | [Products](examples/products/README.md) | Proof-enabled |

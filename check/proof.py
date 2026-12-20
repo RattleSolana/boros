@@ -171,6 +171,10 @@ def check(rattle, work, artifacts):
                 raise RuntimeError(f"Unexpected axiom list for {target}")
             subprocess.run([str(path)], cwd=work, input=sample(program), check=True, timeout=30)
             hashes[target] = digest(path)
+            if program == "verify":
+                pinned = (ROOT / "verify/verdict.sha256").read_text().strip()
+                if hashes[target] != pinned:
+                    raise RuntimeError("Verifier changed. Review the new verdict before updating its pin.")
             print(f"Verdict executable {target} returned 0, SHA-256 {hashes[target]}", flush=True)
         return hashes
 

@@ -2,6 +2,14 @@
 
 The `verify` executable reads one binary request on standard input. It reloads a starting layer, repeats full-batch training and compares every byte of the resulting checkpoint with the supplied claim. **Exit 0 requires a successful end-of-input read and a valid transition for the bytes actually received.** The [AnTT specification](specs/Lib.antt) and [I/O proof](proofs/Lib.antt) describe this contract.
 
+[The executable digest](verdict.sha256) records the exact x86-64 verifier used here. The full release check rebuilds it and requires the same digest for the program and its verdict. After the build you can check the bytes directly.
+
+```sh
+printf '%s  %s\n' "$(cat verify/verdict.sha256)" bazel-bin/verify/verify | sha256sum -c -
+cmp bazel-bin/verify/verify bazel-bin/verify/verify.verdict
+test ! -e bazel-bin/verify/verify.verdict.axioms
+```
+
 The worker may use another implementation. The verifier only needs the intended inputs and a claimed result. Replaying costs a full local training run.
 
 ## Try it
