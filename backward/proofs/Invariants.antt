@@ -1,0 +1,15 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.backward.crate.given use gate-given
+from Rattle.backward.specs use gated
+from native.List use length, take
+from std.Path use ◌≡◌
+
+abbrev pub gate {𝓁} : gate-given {𝓁, _}
+gate = record {
+  loop-i = λ now. (now.i ≤ length now.values.now)
+      × (now.out ≡ gated (take now.i now.values.now) (take now.i now.grads.now));
+  loop-i-measure = λ now. length now.values - now.i;
+}

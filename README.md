@@ -51,6 +51,17 @@ let accepted = model.check_transition(&x, &y, 0.125, 4, &bytes);
 
 Replay checks every output byte by repeating the updates. Two different learning rates and step counts can produce identical weights. To learn which history a worker claims, you also need a record of the run.
 
+### Go beyond a single layer
+
+The [two-layer example](examples/pullback/README.md) fits `y = 2|x|` with a ReLU hidden layer. Its proof checks the gradient formulas, updates both layers from the same forward pass and resumes from their encoded parameters. One SGD step reduces summed squared error on the three examples from **2 to 0.5185546875**.
+
+```rust
+use backward::{mlp_forward, mlp_step};
+
+let Some((a, b)) = mlp_step(&first, &second, &x, &y, 0.0625) else { return 1; };
+let Some(prediction) = mlp_forward(&a, &b, &x) else { return 2; };
+```
+
 ## Run the proof
 
 Use x86-64 Linux with AVX2, Git, GCC, Bash, the GNU command-line tools, Python 3.11+ and Bazelisk installed as `bazel`. The [Bazel version](.bazelversion) is pinned. Boros uses a bootstrapped compiler at `$RATTLE/rattle/build/rattle`.
@@ -136,13 +147,14 @@ Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-
 | --- | --- | --- |
 | Build tensors and train a Linear layer | [Typed workflow](examples/workflow/README.md) | Proof-enabled |
 | Verify a claimed checkpoint by recomputation | [Replay](examples/replay/README.md) | Proof-enabled |
+| Backpropagate through Linear and ReLU layers | [Two-layer update](examples/pullback/README.md) | Proof-enabled |
 | Check scalar and SIMD arithmetic | [Products](examples/products/README.md) | Proof-enabled |
 | Inspect update rules, rejection and checkpoint bytes | [Regression](examples/regression/README.md) | Proof-enabled |
 | Read and write local models | [CLI](examples/csv/README.md) · [File API](examples/linear/README.md) | Experimental |
 | Differentiate a loss and optimize with Adam | [Autodiff example](examples/autodiff/README.md) | Experimental |
 | Train, save and evaluate a neural network | [Digit classifier](examples/classify/README.md) | Experimental |
 
-The [`boros` API](boros/src/lib.rt) is the proof-enabled entry point. The [`nn` API](nn/src/lib.rt), autodiff, extra layers, ordinary-file I/O and all benchmarks use `--unproved`. Only use trusted inputs and ordinary files with those executables. See [proof scope and assumptions](docs/verification.md).
+The [`boros` API](boros/src/lib.rt) and [`backward` functions](backward/src/lib.rt) are proof-enabled. The [`nn` API](nn/src/lib.rt), dynamic autodiff tape, extra layers, ordinary-file I/O and benchmarks use `--unproved`. Only use trusted inputs and ordinary files with those executables. See [proof scope and assumptions](docs/verification.md).
 
 ## How fast is it?
 

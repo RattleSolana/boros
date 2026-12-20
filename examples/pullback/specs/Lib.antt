@@ -1,0 +1,28 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The three observations and the exact two layers after the first SGD step.
+from Rattle.boros.specs use Matrix, Layer
+from RattleIeee.Bits use of_bits
+from RattleIeee.Float use binary64, Float, neg
+from std.List use [], ◌∷◌
+
+abbrev one : Float
+one = of_bits binary64 0x3ff0000000000000
+abbrev two : Float
+two = of_bits binary64 0x4000000000000000
+abbrev zero : Float
+zero = of_bits binary64 0
+abbrev eighth : Float
+eighth = of_bits binary64 0x3fc0000000000000
+abbrev quarter : Float
+quarter = of_bits binary64 0x3fd0000000000000
+abbrev nine_eighths : Float
+nine_eighths = of_bits binary64 0x3ff2000000000000
+
+abbrev pub inputs : Matrix
+inputs = (3, 1, [ neg one, zero, one ])
+abbrev pub targets : Matrix
+targets = (3, 1, [ two, zero, two ])
+abbrev pub first : Layer
+first = ((1, 2, [ nine_eighths, neg nine_eighths ]), (1, 2, [ eighth, eighth ]))
+abbrev pub second : Layer
+second = ((2, 1, [ nine_eighths, nine_eighths ]), (1, 1, [ quarter ]))

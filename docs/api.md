@@ -25,6 +25,10 @@ Fallible operations return `Option`. `None` reports an inadmissible shape, value
 
 For Linear, supply an m×k input, k×n weights, a 1×n bias and m×n targets. Require n ≥ 1. The model and training data have a tighter magnitude bound of 2^200. Rates for `fit` lie in [0, 2^200]. Training checks every prefix of the [full-batch recurrence](#train-and-resume), even when a later cancellation would bring the values back into range. Invalid updates never return a partially updated model. A valid model always has a byte representation. See [checkpoints](#checkpoints) for the layout.
 
+## Proof-enabled gradients
+
+The [backward API](../examples/pullback/README.md) takes the original forward operands and the incoming gradient. `linear` returns input, weight and bias gradients. `relu` selects the zero slope at zero. `mlp_step` computes the full two-layer update before returning either layer. The [contracts](../backward/src/lib.rt) specify binary64 operations and rejection conditions.
+
 ## Experimental `nn` interface
 
 The remaining examples use [`nn`](../nn/src/lib.rt), built with proofs disabled in the Rattle Rust dialect. It offers descriptive errors, disk I/O and autodiff. Its `try_` names and legacy constructors have different signatures from `boros`. Read the [verification boundary](verification.md) before using them.

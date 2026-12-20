@@ -1,0 +1,136 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Each formula fixes the order of floating-point operations and each gate
+-- records the shapes and finite bounds required of intermediate tensors.
+from Prim.Native.Nat use ◌*◌, ◌≤◌
+pub from Rattle.boros.specs use Matrix, Layer
+from Rattle.boros.specs use can_multiply, can_predict, prediction, can_combine, matches,
+    compatible, rate_ok, product, sizes_ok
+from Rattle.linalg.specs use Float, filled, matrix_input, moderate, relu_all, sgd,
+    transpose, zero_f, zip, zip_add, zip_sub
+from RattleIeee.Compare use lt
+from RattleIeee.Float use fin
+from RattleIntegers.Integer use pos
+from native.List use length
+from std.Bool use cond, false
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub Gradient : Type 0
+Gradient = Matrix × Matrix × Matrix
+
+abbrev pub Network : Type 0
+Network = Layer × Layer
+
+abbrev transposed : Matrix → Matrix
+transposed x = (x.1, x.0, transpose x.0 x.1 x.2)
+
+abbrev multiply : Matrix → Matrix → Matrix
+multiply x y = (x.0, y.1, product x y)
+
+abbrev plus : Matrix → Matrix → Matrix
+plus x y = (x.0, x.1, zip_add x.2 y.2)
+
+abbrev can_add : Matrix → Matrix → Type 0
+can_add x y = can_combine x y (zip_add x.2 y.2)
+
+abbrev pub can_accumulate : Gradient → Gradient → Type 0
+can_accumulate a b = can_add a.0 b.0 × can_add a.1 b.1 × can_add a.2 b.2
+
+abbrev pub accumulated : Gradient → Gradient → Gradient
+accumulated a b = (plus a.0 b.0, plus a.1 b.1, plus a.2 b.2)
+
+abbrev one_f : Float
+one_f = fin false 1 (pos 0)
+
+abbrev pub can_matmul : Matrix → Matrix → Matrix → Type 0
+can_matmul a b g = (a.1 ≡ b.0) × can_multiply g (transposed b) × can_multiply (transposed a) g
+
+abbrev pub pair : Matrix → Matrix → Matrix → Matrix × Matrix
+pair a b g = (multiply g (transposed b), multiply (transposed a) g)
+
+mod _ (g : Matrix) where
+  abbrev ones : Matrix
+  ones = (1, g.0, filled (1 * g.0) one_f)
+
+  abbrev pub can_reduce : Type 0
+  can_reduce = sizes_ok 1 g.0 × moderate one_f × can_multiply ones g
+
+  abbrev pub row_sum : Matrix
+  row_sum = multiply ones g
+
+abbrev pub can_linear : Layer → Matrix → Matrix → Type 0
+can_linear layer x g = can_matmul x layer.0 g × can_reduce g
+
+abbrev pub gradients : Layer → Matrix → Matrix → Gradient
+gradients layer x g =
+    let d = pair x layer.0 g in
+    (d.0, d.1, row_sum g)
+
+mod _ (p y : Matrix) where
+  abbrev error : Matrix
+  error = (p.0, p.1, zip_sub p.2 y.2)
+
+  abbrev pub can_loss : Type 0
+  can_loss = can_combine p y error.2 × can_add error error
+
+  abbrev pub loss_grad : Matrix
+  loss_grad = plus error error
+
+abbrev pub select : Float → Float → Float
+select x g = cond (lt zero_f x) g zero_f
+
+abbrev pub gated : List Float → List Float → List Float
+gated = zip select
+
+abbrev pub can_relu : Matrix → Matrix → Type 0
+can_relu x g = matches x g × (length x.2 ≡ length g.2) × (length x.2 ≤ 4096)
+    × matrix_input x.0 x.1 (gated x.2 g.2)
+
+abbrev pub relu_grad : Matrix → Matrix → Matrix
+relu_grad x g = (x.0, x.1, gated x.2 g.2)
+
+abbrev change : Matrix → Matrix → Float → Matrix
+change p g r = (p.0, p.1, sgd r p.2 g.2)
+
+mod _ (layer : Layer) (g : Gradient) (rate : Float) where
+  abbrev w : Matrix
+  w = change layer.0 g.1 rate
+  abbrev b : Matrix
+  b = change layer.1 g.2 rate
+
+  abbrev pub can_update : Type 0
+  can_update = rate_ok rate × can_combine layer.0 g.1 w.2
+      × can_combine layer.1 g.2 b.2 × compatible w b
+
+  abbrev pub updated : Layer
+  updated = (w, b)
+
+mod _ (first second : Layer) (x : Matrix) where
+  abbrev z : Matrix
+  z = prediction first x
+  abbrev hidden : Matrix
+  hidden = (z.0, z.1, relu_all z.2)
+
+  abbrev pub can_forward : Type 0
+  can_forward = can_predict first x × can_predict second hidden
+
+  abbrev pub output : Matrix
+  output = prediction second hidden
+
+  mod _ (target : Matrix) (rate : Float) where
+    abbrev up : Matrix
+    up = loss_grad output target
+    abbrev right : Gradient
+    right = gradients second hidden up
+    abbrev to_hidden : Matrix
+    to_hidden = relu_grad z right.0
+    abbrev left : Gradient
+    left = gradients first x to_hidden
+
+    abbrev pub can_step : Type 0
+    can_step = can_forward × can_loss output target
+        × can_linear second hidden up × can_relu z right.0 × can_linear first x to_hidden
+        × can_update first left rate × can_update second right rate
+
+    abbrev pub step : Network
+    step = (updated first left rate, updated second right rate)

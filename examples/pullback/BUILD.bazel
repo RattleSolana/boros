@@ -1,0 +1,6 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "pullback",
+    deps = ["//backward", "//boros", "@rattle//library/std"],
+)

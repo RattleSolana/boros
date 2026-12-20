@@ -11,8 +11,14 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARIES = ["linalg", "checkpoint", "boros"]
-PROGRAMS = ["examples/products", "examples/regression", "examples/workflow", "examples/replay"]
+LIBRARIES = ["linalg", "checkpoint", "boros", "backward"]
+PROGRAMS = [
+    "examples/products",
+    "examples/regression",
+    "examples/workflow",
+    "examples/replay",
+    "examples/pullback",
+]
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
@@ -85,6 +91,13 @@ CONTROLS = [
         "if start.check_transition(&x, &y, 0.234375, 1, &bytes)",
         "goal returns-then-check_transition",
         "incorrect rejection of an equivalent training schedule",
+    ),
+    (
+        "backward/src/lib.rt",
+        "if 0.0 < value { grad }",
+        "if 0.0 <= value { grad }",
+        "result ≡ specs.select value grad",
+        "wrong ReLU slope at zero",
     ),
 ]
 

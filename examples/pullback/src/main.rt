@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Checked pullbacks and an end-to-end update of a two-layer network.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::{Linear, Tensor};
+use backward::{linear, mlp_forward, mlp_step, relu};
+
+fn gradients() -> u8
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::cpu(&[1.0, -2.0, 0.0, 3.0], 2, 2) else { return 1; };
+    let Some(w) = Tensor::cpu(&[1.0, 2.0, 3.0, -1.0], 2, 2) else { return 2; };
+    let Some(b) = Tensor::full(1, 2, 0.0) else { return 3; };
+    let Some(layer) = Linear::new(w, b) else { return 4; };
+    let Some(up) = Tensor::cpu(&[2.0, 3.0, -1.0, 4.0], 2, 2) else { return 5; };
+    let Some(g) = linear(&layer, &x, &up) else { return 6; };
+    if g.input().values()[0] != 8.0 || g.input().values()[3] != -7.0 { return 7; }
+    if g.weight().values()[2] != -7.0 || g.weight().values()[3] != 6.0 { return 8; }
+    if g.bias().values()[0] != 1.0 || g.bias().values()[1] != 7.0 { return 9; }
+
+    // Both uses of the same layer contribute before the update.
+    let Some(twice) = g.add(&g) else { return 10; };
+    if twice.weight().values()[2] != -14.0 { return 11; }
+    let Some(next) = twice.apply(&layer, 0.25) else { return 12; };
+    if next.weight().values()[2] != 6.5 || next.bias().values()[1] != -3.5 { return 13; }
+    if g.apply(&layer, -1.0).is_some() { return 14; }
+    if linear(&layer, &x, layer.bias()).is_some() { return 15; }
+    0
+}
+
+fn activation() -> u8
+    ensures { result ≡ 0 }
+{
+    let Some(z) = Tensor::cpu(&[0.0, -0.0, -1.0, 3.0], 1, 4) else { return 16; };
+    let Some(up) = Tensor::cpu(&[3.0, 4.0, -2.0, -5.0], 1, 4) else { return 17; };
+    let Some(g) = relu(&z, &up) else { return 18; };
+    if g.values()[0] != 0.0 || g.values()[1] != 0.0 { return 19; }
+    if g.values()[2] != 0.0 || g.values()[3] != -5.0 { return 20; }
+    if relu(&z, &up.transpose()).is_some() { return 21; }
+    let Some(huge) = Tensor::full(1, 1, 3.273390607896142e150) else { return 22; };
+    let Some(zero) = Tensor::full(1, 1, 0.0) else { return 23; };
+    if backward::squared_error(&huge, &zero).is_some() { return 24; }
+    0
+}
+
+// A Linear layer represents its bias as a single row of output width.
+fn reloaded(layer: &Linear) -> Linear
+    requires row { layer.now.1.0 ≡ 1 × layer.now.1.1 ≡ layer.now.0.1 }
+    ensures { result ≡ layer.now }
+{
+    Linear::from_bytes(&layer.to_bytes()).unwrap()
+}
+
+fn resume(a: &Linear, b: &Linear, x: &Tensor, y: &Tensor) -> u8
+    requires layers { a.now ≡ specs.first × b.now ≡ specs.second }
+    requires data { x.now ≡ specs.inputs × y.now ≡ specs.targets }
+    ensures { result ≡ 0 }
+{
+    // Preserve the two layers in order and resume from their decoded bytes.
+    let left = reloaded(a);
+    let right = reloaded(b);
+    let (c, d) = mlp_step(&left, &right, x, y, 0.0625).unwrap();
+    if c.weight().values()[0] != 1.17333984375 { return 29; }
+    if d.bias().values()[0] != 0.26953125 { return 30; }
+    0
+}
+
+// Learn 2 |x| at -1, 0 and 1. Initial predictions are 1, 0 and 1.
+// The first update reduces SSE from 2 to 531 / 1024.
+// Every unwrap in this total program must be proved successful.
+fn train() -> u8
+    ensures { result ≡ 0 }
+{
+    let x = Tensor::cpu(&[-1.0, 0.0, 1.0], 3, 1).unwrap();
+    let y = Tensor::cpu(&[2.0, 0.0, 2.0], 3, 1).unwrap();
+    let w1 = Tensor::cpu(&[1.0, -1.0], 1, 2).unwrap();
+    let b1 = Tensor::full(1, 2, 0.0).unwrap();
+    let first = Linear::new(w1, b1).unwrap();
+    let w2 = Tensor::full(2, 1, 1.0).unwrap();
+    let b2 = Tensor::full(1, 1, 0.0).unwrap();
+    let second = Linear::new(w2, b2).unwrap();
+
+    let (a, b) = mlp_step(&first, &second, &x, &y, 0.0625).unwrap();
+    if a.weight().values()[0] != 1.125 || a.bias().values()[1] != 0.125 { return 25; }
+    if b.weight().values()[1] != 1.125 || b.bias().values()[0] != 0.25 { return 26; }
+    let pred = mlp_forward(&a, &b, &x).unwrap();
+    if pred.values()[1] != 0.53125 { return 27; }
+    let loss = pred.squared_error(&y).unwrap();
+    if loss != 0.5185546875 { return 28; }
+
+    resume(&a, &b, &x, &y)
+}
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    if gradients() != 0 { return 31; }
+    if activation() != 0 { return 32; }
+    train()
+}

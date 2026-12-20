@@ -1,0 +1,41 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.backward.crate.needs use gate-loop-i-preserved-goal, gate-returns-goal
+from Rattle.backward.specs use gated, select
+from RattleIeee.Float use Float
+from native.List use take, get_elem?, take_of_length-le
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none-ne-some, some, some-injective
+from std.Path use ap, ◌≡◌
+
+-- Extending both prefixes appends one gradient selected at the same index.
+gate-step : (i : ℕ) (xs gs : List Float) (x g : Float)
+    → get_elem? xs i ≡ some x → get_elem? gs i ≡ some g
+    → gated (take (suc i) xs) (take (suc i) gs)
+        ≡ gated (take i xs) (take i gs) ++ [ select x g ]
+gate-step _ [] _ x _ hx _ = absurd (none-ne-some x hx)
+gate-step _ (_ ∷ _) [] _ g _ hg = absurd (none-ne-some g hg)
+gate-step zero (a ∷ _) (b ∷ _) x g hx hg =
+    λ j. [ select (some-injective a x hx j) (some-injective b g hg j) ]
+gate-step (suc i) (a ∷ xs) (b ∷ gs) x g hx hg =
+    ap (λ rest. select a b ∷ rest) (gate-step i xs gs x g hx hg)
+
+pub gate-loop-i-preserved {𝓁} : gate-loop-i-preserved-goal {𝓁}
+gate-loop-i-preserved known =
+    let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+    let step = gate-step known.loop-i.i known.args.values.now known.args.grads.now
+        _ _ known.element-values.is known.element-grads.is in
+    (omega only (known.i.is, known.len-count.ensures.value, known.loop-i-test.is),
+     rw (next, step, known.push.ensures.value, known.select-entry.ensures.value, known.loop-i.invariant.1))
+
+pub gate-returns {𝓁} : gate-returns-goal {𝓁}
+gate-returns known =
+    let done = take_of_length-le known.args.values.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is)) in
+    let other = take_of_length-le known.args.grads.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is, known.requires.lengths)) in
+    rw (done, other) at known.loop-i.invariant.1

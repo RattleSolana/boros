@@ -11,6 +11,8 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//checkpoint`](../checkpoint/src/lib.rt) | Exact BOROSLN1 encoding, acceptance and rejection by the decoder, and binary64 round trip including signed zero |
 | [`//examples/workflow`](../examples/workflow/src/main.rt) | Whole x86 program using the public types, a four-output SIMD fit, rejected inputs, and the loss and parameters after saving and resuming. Exit code 0 |
 | [`//examples/replay`](../examples/replay/src/main.rt) | Replay accepts two different schedules that reach the same checkpoint, rejects an inconsistent claim, an invalid rate and a truncated file, and checks continuation. Exit code 0 |
+| [`//backward`](../backward/src/lib.rt) | Explicit matrix, broadcast, Linear, ReLU and summed squared error pullbacks, addition of shared gradients and simultaneous two-layer SGD |
+| [`//examples/pullback`](../examples/pullback/src/main.rt) | Whole x86 program exercising gradient addition, ReLU at zero, rejected inputs and two training steps with both layers reloaded between them. Exit code 0 |
 | [`//examples/products`](../examples/products/src/main.rt) | Whole x86 program with checked and preconditioned calls, invalid inputs and specific matrix and update results. Exit code 0 |
 | [`//examples/regression`](../examples/regression/src/main.rt) | Whole x86 program covering zero and repeated steps, bias-only regression, numerical rejection, an in-memory checkpoint and continued training. Exit code 0 |
 
@@ -37,7 +39,7 @@ The [transition contract](../boros/src/lib.rt) relates an initial layer, batch, 
 
 ## What remains experimental
 
-The `nn` API, other `kernel` algorithms including `dot_wide`, differentiation, Adam, MLP, normalization, callbacks, disk I/O, benchmark and experimental example binaries run with proofs disabled. Their tests exercise real compiled code. A call into a library that also passes a proof-enabled build does not grant the unproved program the same theorem. Avoid untrusted input and special files. Use the recoverable interfaces in [the API guide](api.md) for supported inputs.
+The `nn` API, other `kernel` algorithms including `dot_wide`, the dynamic tape, Adam, `nn::Mlp`, normalization, callbacks, disk I/O, benchmark and experimental example binaries run with proofs disabled. Their tests exercise real compiled code. A call into a library that also passes a proof-enabled build does not grant the unproved program the same theorem. Avoid untrusted input and special files. Use the recoverable interfaces in [the API guide](api.md) for supported inputs.
 
 ## Reproducing the checks
 

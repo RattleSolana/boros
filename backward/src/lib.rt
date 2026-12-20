@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Typed reverse-mode rules for dense networks on the Boros CPU backend.
+//! The input to a pullback is the gradient arriving from the next operation.
+//! The binary64 formulas and admissibility tests are in specs/Lib.antt.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::{Linear, Tensor};
+use core::marker::Model;
+
+/// Gradients of the three arguments of X W + b.
+#[derive(Drop)]
+pub struct LinearGrad {
+    input: Tensor,
+    weight: Tensor,
+    bias: Tensor,
+}
+
+impl Model for LinearGrad {
+    ghost Value = { specs.Gradient };
+    ghost LinearGrad = { λ input weight bias. (input, weight, bias) };
+}
+
+impl LinearGrad {
+    pub fn input(&self) -> &Tensor
+        ensures { result.now ≡ self.now.0 }
+    {
+        &self.input
+    }
+
+    pub fn weight(&self) -> &Tensor
+        ensures { result.now ≡ self.now.1 }
+    {
+        &self.weight
+    }
+
+    pub fn bias(&self) -> &Tensor
+        ensures { result.now ≡ self.now.2 }
+    {
+        &self.bias
+    }
+
+    /// Sum two contributions from reuse of the same input and layer.
+    pub fn add(&self, other: &Self) -> Option<Self>
+        ensures accepts {
+            specs.can_accumulate self.now other.now →
+                result ≡ Some (specs.accumulated self.now other.now)
+        }
+        ensures valid {
+            (v : specs.Gradient) → result ≡ Some v → specs.can_accumulate self.now other.now
+        }
+    {
+        let Some(input) = self.input.add(&other.input) else { return None; };
+        let Some(weight) = self.weight.add(&other.weight) else { return None; };
+        let Some(bias) = self.bias.add(&other.bias) else { return None; };
+        Some(Self { input, weight, bias })
+    }
+
+    /// Update weight and bias together. Rejection leaves the layer unchanged.
+    pub fn apply(&self, layer: &Linear, rate: f64) -> Option<Linear>
+        ensures accepts {
+            specs.can_update layer.now self.now rate →
+                result ≡ Some (specs.updated layer.now self.now rate)
+        }
+        ensures valid {
+            (v : specs.Layer) → result ≡ Some v → specs.can_update layer.now self.now rate
+        }
+    {
+        let Some(w) = layer.weight().sgd(&self.weight, rate) else { return None; };
+        let Some(b) = layer.bias().sgd(&self.bias, rate) else { return None; };
+        Linear::new(w, b)
+    }
+}
+
+/// For a matrix product A B, return G Bᵀ and Aᵀ G in that order.
+pub fn matmul(a: &Tensor, b: &Tensor, grad: &Tensor) -> Option<(Tensor, Tensor)>
+    ensures accepts {
+        specs.can_matmul a.now b.now grad.now → result ≡ Some (specs.pair a.now b.now grad.now)
+    }
+    ensures valid {
+        (v : specs.Matrix × specs.Matrix) → result ≡ Some v → specs.can_matmul a.now b.now grad.now
+    }
+{
+    if a.cols() != b.rows() { return None; }
+    let Some(left) = grad.matmul(&b.transpose()) else { return None; };
+    let Some(right) = a.transpose().matmul(grad) else { return None; };
+    Some((left, right))
+}
+
+/// Sum the contributions to a single row broadcast across the batch.
+pub fn broadcast_rows(grad: &Tensor) -> Option<Tensor>
+    ensures accepts {
+        specs.can_reduce grad.now → result ≡ Some (specs.row_sum grad.now)
+    }
+    ensures valid {
+        (v : specs.Matrix) → result ≡ Some v → specs.can_reduce grad.now
+    }
+{
+    let Some(ones) = Tensor::full(1, grad.rows(), 1.0) else { return None; };
+    ones.matmul(grad)
+}
+
+/// Backpropagate a matrix of output gradients through a Linear layer.
+/// dX = G Wᵀ, dW = Xᵀ G, db = ones(1, rows) G.
+pub fn linear(layer: &Linear, x: &Tensor, grad: &Tensor) -> Option<LinearGrad>
+    ensures accepts {
+        specs.can_linear layer.now x.now grad.now →
+            result ≡ Some (specs.gradients layer.now x.now grad.now)
+    }
+    ensures valid {
+        (v : specs.Gradient) → result ≡ Some v → specs.can_linear layer.now x.now grad.now
+    }
+{
+    let Some((input, weight)) = matmul(x, layer.weight(), grad) else { return None; };
+    let Some(bias) = broadcast_rows(grad) else { return None; };
+    Some(LinearGrad { input, weight, bias })
+}
+
+/// Gradient of summed squared error with respect to predictions.
+/// Double each residual before propagating it through the network.
+pub fn squared_error(prediction: &Tensor, target: &Tensor) -> Option<Tensor>
+    ensures accepts {
+        specs.can_loss prediction.now target.now → result ≡ Some (specs.loss_grad prediction.now target.now)
+    }
+    ensures valid {
+        (v : specs.Matrix) → result ≡ Some v → specs.can_loss prediction.now target.now
+    }
+{
+    let Some(residual) = prediction.sub(target) else { return None; };
+    residual.add(&residual)
+}
+
+fn select(value: f64, grad: f64) -> f64
+    ensures { result ≡ specs.select value grad }
+{
+    if 0.0 < value { grad } else { 0.0 }
+}
+
+fn gate(values: &[f64], grads: &[f64]) -> Vec<f64>
+    requires lengths { length values.now ≡ length grads.now }
+    requires short { length values.now ≤ 4096 }
+    ensures { result ≡ specs.gated values.now grads.now }
+{
+    let count = values.len();
+    let mut out: Vec<f64> = Vec::with_capacity(count);
+    let mut i = 0;
+    while i < count {
+        let entry = select(values[i], grads[i]);
+        out.push(entry);
+        i += 1;
+    }
+    out
+}
+
+/// Propagate a gradient where the preactivation was positive.
+/// At both signed zeros the chosen slope is zero.
+pub fn relu(input: &Tensor, grad: &Tensor) -> Option<Tensor>
+    ensures accepts {
+        specs.can_relu input.now grad.now → result ≡ Some (specs.relu_grad input.now grad.now)
+    }
+    ensures valid {
+        (v : specs.Matrix) → result ≡ Some v → specs.can_relu input.now grad.now
+    }
+{
+    if input.rows() != grad.rows() || input.cols() != grad.cols() { return None; }
+    let xs = input.values();
+    let gs = grad.values();
+    if xs.len() != gs.len() || xs.len() > 4096 { return None; }
+    let out = gate(xs, gs);
+    Tensor::cpu(&out, input.rows(), input.cols())
+}
+
+/// Predict with the same two layers and activation used by mlp_step.
+pub fn mlp_forward(first: &Linear, second: &Linear, x: &Tensor) -> Option<Tensor>
+    ensures accepts {
+        specs.can_forward first.now second.now x.now →
+            result ≡ Some (specs.output first.now second.now x.now)
+    }
+    ensures valid {
+        (v : specs.Matrix) → result ≡ Some v → specs.can_forward first.now second.now x.now
+    }
+{
+    let Some(z) = first.forward(x) else { return None; };
+    second.forward(&z.relu())
+}
+
+/// A full-batch SGD update for Linear → ReLU → Linear with summed squared error.
+/// Both pullbacks use the original parameters. Neither layer is modified.
+pub fn mlp_step(
+    first: &Linear, second: &Linear, x: &Tensor, target: &Tensor, rate: f64,
+) -> Option<(Linear, Linear)>
+    ensures accepts {
+        specs.can_step first.now second.now x.now target.now rate →
+            result ≡ Some (specs.step first.now second.now x.now target.now rate)
+    }
+    ensures valid {
+        (v : specs.Network) → result ≡ Some v →
+            specs.can_step first.now second.now x.now target.now rate
+    }
+{
+    let Some(z) = first.forward(x) else { return None; };
+    let hidden = z.relu();
+    let Some(prediction) = second.forward(&hidden) else { return None; };
+    let Some(output_grad) = squared_error(&prediction, target) else { return None; };
+    let Some(right) = linear(second, &hidden, &output_grad) else { return None; };
+    let Some(hidden_grad) = relu(&z, right.input()) else { return None; };
+    let Some(left) = linear(first, x, &hidden_grad) else { return None; };
+    let Some(next_first) = left.apply(first, rate) else { return None; };
+    let Some(next_second) = right.apply(second, rate) else { return None; };
+    Some((next_first, next_second))
+}
