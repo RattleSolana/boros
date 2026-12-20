@@ -54,7 +54,10 @@ def public_id(file):
 
 
 def message(kind, body):
-    prefix = b"Boros/Dense/v1\0" if kind == "network" else b"Boros/Linear/v1\0"
+    if kind in ("network", "submission"):
+        prefix = b"Boros/Dense/v1\0"
+    else:
+        prefix = b"Boros/Linear/v1\0"
     return prefix + kind.encode("ascii") + b"\0" + encode(body)
 
 

@@ -2,7 +2,7 @@
 
 Use the `boros` command or import `Sequential` from Python. Both interfaces call the same proof-enabled x86 executables. You need Python 3.11+ and Linux x86-64 with AVX2. The core workflow uses the Python standard library. Signed checkpoints also need [cryptography](../boros_run/requirements.txt).
 
-[Setup](#build-once) · [Python](#learn-xor-in-python) · [CSV](#train-from-csv) · [Signing](#sign-and-resume) · [Replay](#what-replay-checks) · [Limits](#limits)
+[Setup](#build-once) · [Python](#learn-xor-in-python) · [CSV](#train-from-csv) · [Signing](#sign-and-resume) · [Worker submissions](submissions.md) · [Replay](#what-replay-checks) · [Limits](#limits)
 
 ## Build once
 
@@ -121,6 +121,8 @@ signed=$("$b" train examples/csv/train.csv --seed 0 --outputs 1 --lr .25 \
 The same options in Python are `model.save(path, sign_with=key_directory)` and `load(path, owner=public_key_path, expect=head)`. Loading a signed file needs both the trusted owner and the pinned digest. Saving its continuation requires signing. A new worker may use a different key if the recipient expects that worker. Unsigned checksums alone offer no sender authentication.
 
 Try the [three-worker example](../examples/handoff/README.md) to check the expected worker, model, row order, training schedule and signed result at each handoff. It includes a correctly signed but numerically wrong claim.
+
+For an explicit link between the exact parent file and the new checkpoint, [submit and check a signed continuation](submissions.md). You can also bind a task digest so the recipient can distinguish otherwise identical requests.
 
 ## What replay checks
 

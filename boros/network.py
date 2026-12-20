@@ -126,6 +126,12 @@ class Sequential:
                     "the ordered training data differs from this checkpoint")
         return data
 
+    def _phase(self, epochs, lr, batch_size, shuffle_seed):
+        last = self.schedule[-1] if self.schedule else Phase(1, 0.01, 64, 1709)
+        return Phase(epochs, last.lr if lr is None else lr,
+                     last.batch_size if batch_size is None else batch_size,
+                     last.shuffle_seed if shuffle_seed is _INHERIT else shuffle_seed)
+
     def fit(self, x, y, *, epochs=1, lr=None, batch_size=None, shuffle_seed=_INHERIT):
         """Return a new model after additional complete passes over the same dataset.
 
@@ -133,10 +139,7 @@ class Sequential:
         Initial defaults are 0.01, 64 and 1709. Pass shuffle_seed=None for row
         order. Each update divides lr by its actual number of observations.
         """
-        last = self.schedule[-1] if self.schedule else Phase(1, 0.01, 64, 1709)
-        phase = Phase(epochs, last.lr if lr is None else lr,
-                      last.batch_size if batch_size is None else batch_size,
-                      last.shuffle_seed if shuffle_seed is _INHERIT else shuffle_seed)
+        phase = self._phase(epochs, lr, batch_size, shuffle_seed)
         data = self._dataset(x, y)
         phases = merge(self.schedule, phase)
         _limits(phases, data.count)
@@ -233,17 +236,22 @@ class Sequential:
     @classmethod
     def load(cls, path, *, owner=None, expect=None):
         """Read data only. A signed file requires the public key and an external head."""
+        identity = _signature_tools().public_id(owner) if owner is not None else None
+        return cls._load(path, identity, expect)
+
+    @classmethod
+    def _load(cls, path, identity, expect):
         raw = read(path, 8 << 20)
         if expect is not None:
             unhex(expect, 32)
             require(digest(raw) == expect, "checkpoint differs from the pinned head")
         record = decode_record(raw)
-        signed = owner is not None or "signature" in record
+        signed = identity is not None or "signature" in record
         if signed:
-            require(owner is not None and expect is not None,
+            require(identity is not None and expect is not None,
                     "signed checkpoints require both a trusted owner key and a pinned head")
             tools = _signature_tools()
-            body = tools.authenticate(record, "network", tools.public_id(owner))
+            body = tools.authenticate(record, "network", identity)
         else:
             fields(record, "body", "sha256")
             body = record["body"]

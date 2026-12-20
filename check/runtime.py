@@ -114,6 +114,22 @@ def test(tmp, directory, archive):
         raise AssertionError("checkpoint changed after relocation")
     run([link, "verify", "next.bnet", "data.csv", "--expect", head, *auth],
         tmp, reject="pinned head")
+    if signed:
+        run([first / "bin/boros-run", "keygen", "worker"], tmp)
+        request = ["first.bnet", "data.csv", "--expect", head, *auth,
+                   "--context", hashlib.sha256(b"task-1").hexdigest()]
+        submitted = run([trainer, "submit", *request, "--sign-with", "worker",
+                         "--out", "proposal"], tmp)
+        verify = [link, "verify-submission", *request, "--worker", "worker/public.hex",
+                  "--submission", "proposal"]
+        if run(verify, tmp) != submitted:
+            raise AssertionError("submission digest changed after relocation")
+        run([*verify, "--epochs", "2"], tmp, reject="training settings")
+        result = run([link, "predict", "proposal/candidate.bnet", "x.csv", "--expect", submitted,
+                      "--owner", "worker/public.hex"], tmp)
+        if result.splitlines() != ["2.90625", "-0.96875"]:
+            raise AssertionError("wrong result after accepting the proposal")
+        print("One runtime submitted a signed update and a second checked the parent and result")
     run(["sha256sum", "-c", "SHA256SUMS"], copy)
     run(["sha256sum", "-c", "SHA256SUMS"], first)
     (copy / "runtime/train_net").write_bytes(b"changed")

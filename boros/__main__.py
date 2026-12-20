@@ -27,6 +27,8 @@ def arguments():
     for name, description in [
         ("train", "fit a new dense network from a numeric CSV"),
         ("resume", "replay a checkpoint, then train for more epochs"),
+        ("submit", "sign a continuation linked to an exact parent checkpoint"),
+        ("verify-submission", "check a worker's signed continuation against an expected update"),
         ("verify", "replay the original training CSV from initialization"),
         ("diagnose", "locate changed bits relative to replay of the training CSV"),
         ("predict", "print labels or regression predictions for a features-only CSV"),
@@ -35,10 +37,17 @@ def arguments():
         ("inspect", "show model dimensions, schedule, and parameter digest"),
     ]:
         cmd = commands.add_parser(name, help=description, description=description)
+        link = name in ("submit", "verify-submission")
         if name != "train":
             cmd.add_argument("model", type=Path, help="BOROSNET1 checkpoint")
             cmd.add_argument("--owner", type=Path, help="trusted public.hex for a signed model")
-            cmd.add_argument("--expect", help="independently pinned checkpoint SHA-256")
+            cmd.add_argument("--expect", required=link,
+                             help="independently pinned checkpoint SHA-256")
+        if link:
+            cmd.add_argument("--context", help="agreed SHA-256 of the task or round description")
+        if name == "verify-submission":
+            cmd.add_argument("--submission", type=Path, required=True, help="submission directory")
+            cmd.add_argument("--worker", type=Path, required=True, help="trusted worker public.hex")
         if name == "verify":
             cmd.add_argument("data", type=Path, nargs="?", help="original CSV for trained models")
         elif name != "inspect":
@@ -55,15 +64,17 @@ def arguments():
                              help="initialization seed, use 0 for zero-initialized single layer")
             cmd.add_argument("--scale", type=float, default=1.0,
                              help="divide each input by this value, saved with the model")
-        if name in ("train", "resume"):
-            cmd.add_argument("--out", type=Path, required=True, help="new checkpoint filename")
+        if name in ("train", "resume", "submit"):
+            cmd.add_argument("--out", type=Path, required=True,
+                             help="new submission directory" if link else "new checkpoint filename")
+            cmd.add_argument("--sign-with", type=Path, required=link, help="local signing key directory")
+        if name in ("train", "resume") or link:
             cmd.add_argument("--epochs", type=int, default=1, help="additional full passes")
             cmd.add_argument("--lr", type=float, help="learning rate before division by batch size")
             cmd.add_argument("--batch-size", type=int, help="mini-batch size, 1–64")
             order = cmd.add_mutually_exclusive_group()
             order.add_argument("--shuffle-seed", type=int, help="epoch-specific shuffling seed")
             order.add_argument("--no-shuffle", action="store_true", help="keep CSV row order")
-            cmd.add_argument("--sign-with", type=Path, help="local signing key directory")
         if name == "diagnose":
             cmd.add_argument("--limit", type=int, default=16, help="report at most N changed bytes")
         if name == "predict":
@@ -96,6 +107,21 @@ def main(args):
             print(f"{name} matches the pinned verdict")
         classification.executable()
         print("classify_net matches the pinned verdict")
+        return
+    if args.command in ("train", "resume", "submit", "verify-submission"):
+        options = dict(epochs=args.epochs, lr=args.lr, batch_size=args.batch_size)
+        if args.no_shuffle or args.shuffle_seed is not None:
+            options["shuffle_seed"] = None if args.no_shuffle else args.shuffle_seed
+    if args.command in ("submit", "verify-submission"):
+        from . import submission
+        options.update(expect=args.expect, owner=args.owner, context=args.context)
+        if args.command == "submit":
+            head = submission.submit(args.model, args.data, out=args.out,
+                                     sign_with=args.sign_with, **options)
+        else:
+            head = submission.verify(args.model, args.data, submission=args.submission,
+                                     worker=args.worker, **options)
+        print(head)
         return
     if args.command == "train":
         classifier = args.classes is not None
@@ -139,11 +165,7 @@ def main(args):
     else:
         if args.command == "resume" and args.owner and not args.sign_with:
             raise ValueError("choose --sign-with to sign the continuation of a signed checkpoint")
-        options = {}
-        if args.no_shuffle or args.shuffle_seed is not None:
-            options["shuffle_seed"] = None if args.no_shuffle else args.shuffle_seed
-        fitted = model.fit(x, y, epochs=args.epochs, lr=args.lr, batch_size=args.batch_size,
-                           **options)
+        fitted = model.fit(x, y, **options)
         head = fitted.save(args.out, sign_with=args.sign_with)
         print(f"trained {fitted.epochs} epochs, {fitted.updates} updates, "
               f"{len(fitted.parameters)} parameter bytes", file=sys.stderr)

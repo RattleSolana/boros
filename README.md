@@ -76,6 +76,8 @@ Replay checks every output byte by repeating the updates. The [standalone verifi
 
 [Exchange a signed run](boros_run/README.md) to record the coordinator's assignment and each worker's answer. A recipient can verify the signatures, replay every update from zero and resume from an independently pinned checkpoint digest. The demo uses two local [proof-enabled workers](examples/linear_fit/README.md) and a separately built verifier. The Python orchestration and signing sit outside the Rattle proof.
 
+For a neural network, [submit a signed continuation](docs/submissions.md) with `boros submit`. The recipient runs `boros verify-submission` with the original checkpoint, worker public key, training data and expected settings. The command prints the new checkpoint digest only after both the parent and the update pass replay.
+
 ### Share a batch across two threads
 
 [Split the output columns](examples/threads/README.md) to run two matrix products, forward passes or full training runs in parallel. Each thread keeps complete dot products. On success, the result is the ordered pair of serial answers, regardless of which finishes first. The two blocks can hold up to 128 outputs together.
