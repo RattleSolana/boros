@@ -7,7 +7,8 @@
 <p align="center"><strong>A machine learning framework in Rattle with a formally verified CPU core.</strong></p>
 
 <p align="center">
-  <a href="#run-the-proof">Quick start</a> ·
+  <a href="docs/runtime.md">Python and CLI</a> ·
+  <a href="#run-the-proof">Build</a> ·
   <a href="docs/api.md">API</a> ·
   <a href="docs/verification.md">Proofs</a> ·
   <a href="benchmark/README.md">Benchmarks</a> ·
@@ -20,6 +21,22 @@ Train a neural network, save its parameters and check someone else's result by r
 **[We changed one bit of a trained model.](docs/one-bit.md)** All 1,797 predicted digits stayed the same. [Replay located the exact bit](examples/sequential_fit/diff_net/README.md) in the bias for digit 9.
 
 **CPU alpha** · x86-64 Linux with AVX2 · binary64 · row-major tensors up to 64 × 64 · [Apache-2.0](LICENSE)
+
+## Try it with Python
+
+With the [pinned Rattle compiler](#run-the-proof) available, run `sh scripts/build-runtime.sh "$RATTLE"` once. From the Boros checkout, train a two-layer network on XOR.
+
+```python
+from boros import Sequential
+
+x = [[0, 0], [0, 1], [1, 0], [1, 1]]
+y = [0, 1, 1, 0]
+model = Sequential(2, 8, 2, classifier=True).fit(x, y, epochs=200, lr=0.1)
+assert model.verify(x, y)
+print(model.predict(x))  # [0, 1, 1, 0]
+```
+
+The [runtime guide](docs/runtime.md) covers saving, resuming, verification and signing. Python handles the data and calls proof-enabled Rattle programs for training, replay and prediction.
 
 ## Train, save and resume
 
@@ -135,18 +152,19 @@ sh scripts/new-project.sh "$RATTLE" ../forecast
 
 ## Use your own data
 
-The experimental CLI accepts headerless numeric CSV. The final column in this example is the target. Each save requires a new filename.
+For regression, put one or more target columns after the features in a headerless numeric CSV. Build the [portable runtime](docs/runtime.md#build-once), train on the example rows and check the result.
 
 ```sh
 run=$(mktemp -d)
-sh examples/csv/build.sh "$RATTLE" "$run/boros"
-"$run/boros" fit examples/csv/train.csv 1 4 0.125 "$run/model.bin"
-"$run/boros" inspect "$run/model.bin"
-"$run/boros" predict "$run/model.bin" examples/csv/predict.csv
-"$run/boros" resume "$run/model.bin" examples/csv/train.csv 1 0.125 "$run/next.bin"
+sh scripts/build-runtime.sh "$RATTLE" "$run/cpu"
+b="$run/cpu/bin/boros"
+head=$("$b" train examples/csv/train.csv --outputs 1 --seed 0 --lr .25 --epochs 4 --out "$run/line.bnet")
+"$b" verify "$run/line.bnet" examples/csv/train.csv --expect "$head"
+"$b" predict "$run/line.bnet" examples/csv/predict.csv
+"$b" resume "$run/line.bnet" examples/csv/train.csv --out "$run/next.bnet"
 ```
 
-This example prints predictions of `2.8125` and `-0.9375` before the last update. See [CSV examples and limits](examples/csv/README.md).
+This prints predictions of `2.8125` and `-0.9375` before the last update. Use `--classes N` for classification, with an integer label in the last column. See [input formats, examples and limits](docs/runtime.md#train-from-csv).
 
 ## Recognize handwritten digits
 
@@ -177,6 +195,7 @@ Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-
 | Train two output blocks concurrently | [Threads](examples/threads/README.md) | Proof-enabled |
 | Locate checkpoint differences | [Replay and difference mask](examples/sequential_fit/diff_net/README.md) | Proof-enabled mask, host annotations |
 | Predict with a saved network | [PRD1 predictor](examples/sequential_fit/predict_net/README.md) | Proof-enabled scores on stdout |
+| Shuffle each row exactly once per epoch | [Checked shuffle](examples/permutation/README.md) | Exact swaps and permutation proof |
 | Send the data once and train by index | [Indexed trainer](examples/indexed_fit/README.md) · [20-round comparison](benchmark/indexed/README.md) | Checks the exact order of rows and updates |
 | Train a network from bytes on stdin | [FIT1 trainer](examples/sequential_fit/train_net/src/main.rt) | Proof-enabled input, computation and output |
 | Train and replay dense networks | [Ordered mini-batches](examples/sequential_fit/README.md) | Proof-enabled training and replay |

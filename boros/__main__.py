@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Train, check and use Rattle dense networks on x86-64 Linux."""
+
+import argparse
+from dataclasses import asdict
+import json
+from pathlib import Path
+import sys
+
+from . import Sequential, load
+from .data import csv_rows, csv_training
+from .runtime import PROGRAMS, executable
+
+
+def arguments():
+    parser = argparse.ArgumentParser(prog="boros", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("doctor", help="check availability and pinned executable identities")
+    for name, description in [
+        ("train", "fit a new dense network from a numeric CSV"),
+        ("resume", "replay a checkpoint, then train for more epochs"),
+        ("verify", "replay the original training CSV from initialization"),
+        ("diagnose", "locate changed bits relative to replay of the training CSV"),
+        ("predict", "print labels or regression predictions for a features-only CSV"),
+        ("evaluate", "calculate held-out error and optional classification accuracy"),
+        ("inspect", "show model dimensions, schedule, and parameter digest"),
+    ]:
+        cmd = commands.add_parser(name, help=description, description=description)
+        if name != "train":
+            cmd.add_argument("model", type=Path, help="BOROSNET1 checkpoint")
+            cmd.add_argument("--owner", type=Path, help="trusted public.hex for a signed model")
+            cmd.add_argument("--expect", help="independently pinned checkpoint SHA-256")
+        if name == "verify":
+            cmd.add_argument("data", type=Path, nargs="?", help="original CSV for trained models")
+        elif name != "inspect":
+            cmd.add_argument("data", type=Path, help="headerless, unquoted CSV")
+        if name == "train":
+            mode = cmd.add_mutually_exclusive_group(required=True)
+            mode.add_argument("--outputs", type=int, choices=range(1, 65), metavar="N",
+                              help="last N columns are regression targets")
+            mode.add_argument("--classes", type=int, choices=range(2, 65), metavar="N",
+                              help="last column contains integers from 0 through N-1")
+            cmd.add_argument("--hidden", type=int, nargs="+", metavar="WIDTH",
+                             help="hidden widths, e.g. --hidden 16 8")
+            cmd.add_argument("--seed", type=int, default=12345,
+                             help="initialization seed, use 0 for zero-initialized single layer")
+            cmd.add_argument("--scale", type=float, default=1.0,
+                             help="divide each input by this value, saved with the model")
+        if name in ("train", "resume"):
+            cmd.add_argument("--out", type=Path, required=True, help="new checkpoint filename")
+            cmd.add_argument("--epochs", type=int, default=1, help="additional full passes")
+            cmd.add_argument("--lr", type=float, help="learning rate before division by batch size")
+            cmd.add_argument("--batch-size", type=int, help="mini-batch size, 1–64")
+            order = cmd.add_mutually_exclusive_group()
+            order.add_argument("--shuffle-seed", type=int, help="epoch-specific shuffling seed")
+            order.add_argument("--no-shuffle", action="store_true", help="keep CSV row order")
+            cmd.add_argument("--sign-with", type=Path, help="local signing key directory")
+        if name == "diagnose":
+            cmd.add_argument("--limit", type=int, default=16, help="report at most N changed bytes")
+        if name == "predict":
+            cmd.add_argument("--scores", action="store_true", help="print raw output rows")
+    return parser
+
+
+def describe(model):
+    from boros_run.records import digest
+    return {
+        "widths": list(model.widths), "classifier": model.classifier,
+        "epochs": model.epochs, "updates": model.updates, "seed": model.seed,
+        "scale": model.scale, "parameter_sha256": digest(model.parameters),
+        "schedule": [asdict(phase) for phase in model.schedule],
+        "replay_required": model.replay_required, "signing_required": model.signing_required,
+    }
+
+
+def main(args):
+    if args.command == "doctor":
+        for name in PROGRAMS:
+            executable(name)
+            print(f"{name} matches the pinned verdict")
+        return
+    if args.command == "train":
+        classifier = args.classes is not None
+        n = args.classes if classifier else args.outputs
+        x, y = csv_training(args.data, n, classifier)
+        model = Sequential(len(x[0]), *(args.hidden or ()), n, seed=args.seed,
+                           scale=args.scale, classifier=classifier)
+    else:
+        model = load(args.model, owner=args.owner, expect=args.expect)
+        if args.command == "inspect":
+            print(json.dumps(describe(model), indent=2))
+            return
+        if args.command == "predict":
+            data = csv_rows(args.data)
+            predicted = model.scores(data) if args.scores else model.predict(data)
+            for row in predicted:
+                print(",".join(map(str, row)) if isinstance(row, list) else row)
+            return
+        if args.command == "verify" and args.data is None:
+            model.verify()
+            print("accepted deterministic initialization, 0 updates")
+            return
+        x, y = csv_training(args.data, model.widths[-1], model.classifier)
+
+    if args.command == "verify":
+        model.verify(x, y)
+        print(f"accepted {model.epochs} epochs, {model.updates} updates, "
+              f"{len(model.parameters)} parameter bytes")
+    elif args.command == "diagnose":
+        report = model.diagnose(x, y, limit=args.limit)
+        print(json.dumps(report, indent=2))
+        if not report["match"]:
+            raise SystemExit(1)
+    elif args.command == "evaluate":
+        print(json.dumps(model.evaluate(x, y), allow_nan=False))
+    else:
+        if args.command == "resume" and args.owner and not args.sign_with:
+            raise ValueError("choose --sign-with to sign the continuation of a signed checkpoint")
+        options = {}
+        if args.no_shuffle or args.shuffle_seed is not None:
+            options["shuffle_seed"] = None if args.no_shuffle else args.shuffle_seed
+        fitted = model.fit(x, y, epochs=args.epochs, lr=args.lr, batch_size=args.batch_size,
+                           **options)
+        head = fitted.save(args.out, sign_with=args.sign_with)
+        print(f"trained {fitted.epochs} epochs, {fitted.updates} updates, "
+              f"{len(fitted.parameters)} parameter bytes", file=sys.stderr)
+        # Keep stdout machine-readable so the caller can pin a head directly.
+        print(head)
+
+
+def entrypoint():
+    cli = arguments()
+    try:
+        main(cli.parse_args())
+    except (OSError, ValueError, OverflowError) as exc:
+        cli.error(str(exc))
+
+
+if __name__ == "__main__":
+    entrypoint()

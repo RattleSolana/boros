@@ -17,3 +17,5 @@ __pycache__/
 *.bplan
 *.breply
 *.brun
+*.bnet
+/runtime/

@@ -1,0 +1,38 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌, ◌*◌, ◌≤◌, ◌-◌, ◌<◌
+from Rattle.epoch_order.crate.given use identity-given, shuffle-given, append-given, epochs-given
+from Rattle.epoch_order.specs use ids, drawn, Permutes, encode, schedule, AllPermute
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub identity {𝓁} : identity-given {𝓁, _}
+identity = record {
+  loop-i = λ now. (now.i ≤ now.rows) × (now.ids ≡ ids now.i) × (length now.ids ≡ now.i);
+  loop-i-measure = λ now. now.rows - now.i;
+}
+
+abbrev pub shuffle {𝓁} : shuffle-given {𝓁, _}
+shuffle = record {
+  loop-i = λ now.
+      (now.i ≤ now.rows - 1) × (length now.ids ≡ now.rows) × (now.state < 2147483647)
+      × ((now.ids, now.state) ≡ drawn now.rows now.seed now.i) × Permutes now.ids now.rows;
+  loop-i-measure = λ now. now.rows - now.i;
+}
+
+abbrev pub append {𝓁} : append-given {𝓁, _}
+append = record {
+  loop-i = λ now. (now.i ≤ length now.ids.now)
+      × (now.out.old ≡ encode now.args.out.old now.ids.now now.i)
+      × (length now.out.old ≡ length now.args.out.old + now.i * 2);
+  loop-i-measure = λ now. length now.ids - now.i;
+}
+
+abbrev pub epochs {𝓁} : epochs-given {𝓁, _}
+epochs = record {
+  loop-i = λ now. (now.i ≤ now.count)
+      × (now.out ≡ schedule now.rows now.seed now.i) × AllPermute now.rows now.seed now.i
+      × (length now.out ≡ now.rows * now.i * 2);
+  loop-i-measure = λ now. now.count - now.i;
+}

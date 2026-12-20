@@ -36,6 +36,10 @@ python3 check/predict_net.py "$out/verified/predict_net"
 python3 check/diff_net.py "$out/verified/diff_net"
 python3 -B examples/indexed_fit/check.py --binary "$out/verified/indexed_fit" \
     --fit1 "$out/verified/train_net" --limit
+python3 -B examples/permutation/check.py --binary "$out/verified/permutation"
+echo "=== Python interface and portable runtime ==="
+BOROS_BIN_DIR="$out/verified" python3 -B check/network.py
+python3 -B check/runtime.py --verified "$out/verified"
 echo "=== Unproved example executables ==="
 sh scripts/build-unproved.sh "$rattle" "$out/unproved"
 python3 check/binaries.py "$out/unproved"

@@ -1,0 +1,56 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.epoch_order.crate.needs use append-loop-i-preserved-goal
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Prim.Native.Nat use ℕ, suc, ◌-◌, ◌%◌, ◌*◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, swap_moves
+from Rattle.epoch_order.crate.needs use shuffle-loop-i-init-goal, shuffle-loop-i-preserved-goal
+from Rattle.epoch_order.specs use exchange
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append, length-set
+from std.List use List, Permᴰ
+use std.List.Permᴰ
+from std.Option use some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- In-range reads make the fallback in get_or irrelevant, even on a self-swap.
+found : {xs : List ℕ} {i x : ℕ} → get_elem? xs i ≡ some x → get_or xs i 0 ≡ x
+found {xs} {i} at = some-injective _ _
+    (sym (get_elem?-eq-get_or xs 0 (at_bound xs i at)) ∙ at)
+
+pub shuffle-loop-i-init {𝓁} : shuffle-loop-i-init-goal {𝓁}
+shuffle-loop-i-init known =
+    let start = known.identity-ids.ensures.value in
+    (omega, start.1, known.requires.2, rw start.0, rw start.0 (Permᴰ.refl _))
+
+pub shuffle-loop-i-preserved {𝓁} : shuffle-loop-i-preserved-goal {𝓁}
+shuffle-loop-i-preserved known =
+    let old = known.loop-i in
+    let increment : known.i.result ≡ suc old.i = omega in
+    let (x, y, one, other, both) = known.swap.ensures.value in
+    let at_one = found {xs = known.deref_mut.result.old} {i = known.width.result - 1} {x = x} one in
+    let at_other = found {xs = known.deref_mut.result.old} {i = known.j.result} {x = y} other in
+    let moves = swap_moves known.deref_mut.result.old (known.width.result - 1) known.j.result one other in
+    let before = known.deref_mut.ensures.before in
+    let after = known.deref_mut.ensures.after in
+    let swapped : known.borrow-deref_mut.new ≡ exchange old.ids
+        (known.width.result - 1) known.j.result =
+        grind_qf only (before, after, both, at_one, at_other) in
+    let move : Permᴰ known.borrow-deref_mut.new old.ids =
+        grind_qf only (before, after, both, moves) in
+    let width = known.args.rows - old.i in
+    let next : List ℕ × ℕ → List ℕ × ℕ = λ p.
+        let state = 48271 * p.1 % 2147483647 in (exchange p.0 (width - 1) (state % width), state) in
+    (omega, rw (swapped, length-set, length-set) old.invariant.1, grind_qf,
+     rw (swapped, increment, known.j.is, known.width.is, known.state.is) (ap next old.invariant.3),
+     Permᴰ.trans move old.invariant.4)
+
+pub append-loop-i-preserved {𝓁} : append-loop-i-preserved-goal {𝓁}
+append-loop-i-preserved known =
+    let index = found {xs = known.args.ids.now} {i = known.loop-i.i}
+        {x = known.element-ids.value} known.element-ids.is in
+    let grew = equal_appends known.extend_from_slice.ensures.value in
+    let increment : known.i.result ≡ suc known.loop-i.i = omega in
+    (omega, rw (grew, known.to_le_bytes.ensures.value, known.loop-i.invariant.1, increment, sym index),
+     rw (grew, length-append) (omega only (known.loop-i.invariant.2, known.to_le_bytes.range-length, increment)))

@@ -13,7 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARIES = ["linalg", "checkpoint", "boros", "backward", "parallel", "sequential", "momentum",
-             "examples/sequential_fit/net_packet", "examples/indexed_fit/indexed_packet"]
+             "examples/sequential_fit/net_packet", "examples/indexed_fit/indexed_packet",
+             "examples/permutation/epoch_order"]
 PROGRAMS = [
     "examples/products",
     "examples/regression",
@@ -24,6 +25,7 @@ PROGRAMS = [
     "examples/momentum_fit",
     "examples/linear_fit",
     "examples/indexed_fit",
+    "examples/permutation",
     "examples/sequential_fit",
     "examples/sequential_fit/verify_net",
     "examples/sequential_fit/train_net",
@@ -34,6 +36,20 @@ PROGRAMS = [
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
+    (
+        "examples/permutation/epoch_order/src/lib.rt",
+        "let ids = shuffle(rows, seed + i);",
+        "let ids = shuffle(rows, seed);",
+        "goal loop-i-preserved",
+        "repeating the first epoch seed",
+    ),
+    (
+        "examples/permutation/epoch_order/src/lib.rt",
+        "if rows == 0 || count == 0 || count > 8192",
+        "if rows < 2 || count == 0 || count > 8192",
+        "goal returns-then-count-gt8192-clause-accepts",
+        "rejecting a valid one-row shuffle",
+    ),
     (
         "examples/indexed_fit/indexed_packet/src/lib.rt",
         "let index = lo as usize + hi as usize * 256;",
@@ -220,6 +236,8 @@ CONTROLS = [
 
 
 def sample(program):
+    if program == "examples/permutation":
+        return struct.pack("<4sHHI", b"PRM1", 5, 2, 1709)
     if program == "examples/indexed_fit":
         header = struct.pack("<4sBBHHBB", b"IDX1", 1, 0, 1, 1, 1, 1)
         layer = b"BOROSLN1\x01\x01" + struct.pack("<dd", 1.0, 0.0)
@@ -255,6 +273,8 @@ def sample(program):
 
 
 def output(program):
+    if program == "examples/permutation":
+        return struct.pack("<10H", 1, 0, 2, 3, 4, 2, 4, 3, 1, 0)
     if program == "examples/linear_fit":
         return sample("verify")[-26:]
     if program == "examples/sequential_fit/diff_net":
@@ -309,7 +329,8 @@ def check(rattle, work, artifacts):
             if actual != output(program):
                 raise RuntimeError(f"Unexpected output from {target}")
             hashes[target] = digest(path)
-            if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net", "momentum_fit", "linear_fit", "indexed_fit"):
+            if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net",
+                          "momentum_fit", "linear_fit", "indexed_fit", "permutation"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
                     raise RuntimeError(f"Review the new verdict before updating the {target} pin")

@@ -1,0 +1,218 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Deterministic data preparation. The Rattle programs consume the resulting bytes."""
+
+from dataclasses import dataclass
+import hashlib
+import math
+import struct
+
+from boros_run.records import require
+from verify.packet import pack, read
+
+MAX_ROWS = 1 << 20
+MAX_EPOCHS = 1 << 20
+MAX_UPDATES = 1 << 22
+MODULUS = 2147483647
+# Keep request buffers small even on long runs. Neither limit changes batch order.
+CHUNK_BYTES = 16 << 20
+CHUNK_UPDATES = 8192
+LIMIT = 2.0**500
+
+
+def integer(name, value, low, high):
+    require(type(value) is int and low <= value <= high, f"{name} must be in {low}..{high}")
+    return value
+
+
+def number(name, value, low=-LIMIT, high=LIMIT):
+    require(not isinstance(value, bool), f"invalid {name}")
+    try:
+        x = float(value)
+    except (TypeError, OverflowError, ValueError) as exc:
+        raise ValueError(f"invalid {name}") from exc
+    require(low <= x <= high, f"{name} must be finite and in [{low:g}, {high:g}]")
+    return x
+
+
+def csv_rows(path):
+    """Read an unquoted numeric CSV as rows, with no rescaling or target conversion."""
+    for i, line in enumerate(read(path, 64 << 20).decode("ascii").splitlines(), 1):
+        fields = line.split(",", 128)
+        require(i <= MAX_ROWS and 1 <= len(fields) <= 128, f"invalid CSV shape at row {i}")
+        try:
+            yield [float(value) for value in fields]
+        except ValueError as exc:
+            raise ValueError(f"invalid CSV field at row {i}") from exc
+
+
+def csv_training(path, outputs, classifier):
+    x, y = [], []
+    count = 1 if classifier else outputs
+    for i, row in enumerate(csv_rows(path), 1):
+        require(count < len(row) <= 64 + count and (not x or len(row) == len(x[0]) + count),
+                f"unexpected CSV width at row {i}")
+        x.append(row[:-count])
+        y.append(row[-1] if classifier else row[-count:])
+    require(x, "empty training CSV")
+    return x, y
+
+
+def rows(values, width, scale=1.0):
+    """Require an actual matrix, including a one-element row for width one."""
+    result = []
+    for i, row in enumerate(values, 1):
+        require(i <= MAX_ROWS, "too many rows")
+        try:
+            require(not isinstance(row, (str, bytes)) and len(row) == width,
+                    f"expected {width} values at row {i}")
+            row = [float(x) / scale for x in row]
+        except (TypeError, OverflowError, ValueError) as exc:
+            raise ValueError(f"expected {width} numeric values at row {i}") from exc
+        require(len(row) == width and all(abs(x) <= LIMIT for x in row),
+                f"nonfinite or out-of-range value at row {i}")
+        result.append(pack(row))
+    require(result, "expected at least one row")
+    return tuple(result)
+
+
+def classes(labels, width):
+    options = [pack([float(i == label) for i in range(width)]) for label in range(width)]
+    result = []
+    for i, label in enumerate(labels, 1):
+        require(i <= MAX_ROWS, "too many labels")
+        label = number("class label", label, 0, width-1)
+        require(label.is_integer(), f"expected an integer label at row {i}")
+        result.append(options[int(label)])
+    return tuple(result)
+
+
+def sequence(state):
+    while True:
+        state = 48271 * state % MODULUS
+        yield state
+
+
+def initialize(widths, seed):
+    """Uniform weights at scale 1/sqrt(fan-in), with all biases initially zero."""
+    stream = sequence(seed)
+    result = bytearray()
+    for k, n in zip(widths, widths[1:]):
+        result.extend(b"BOROSLN1" + bytes([k, n]))
+        denom = (2**30) * math.sqrt(k)
+        result.extend(pack([(next(stream) - 2**30) / denom for _ in range(k*n)])
+                      if seed else bytes(8*k*n))
+        result.extend(bytes(8*n))
+    return bytes(result)
+
+
+def order(count, epoch, shuffle_seed):
+    indexes = list(range(count))
+    if shuffle_seed is not None:
+        rng = sequence(shuffle_seed + epoch)
+        for i in range(count - 1, 0, -1):
+            j = next(rng) % (i + 1)
+            indexes[i], indexes[j] = indexes[j], indexes[i]
+    return indexes
+
+
+@dataclass(frozen=True, slots=True)
+class Phase:
+    epochs: int
+    lr: float
+    batch_size: int
+    shuffle_seed: int | None
+
+    def __post_init__(self):
+        integer("epochs", self.epochs, 1, MAX_EPOCHS)
+        integer("batch size", self.batch_size, 1, 64)
+        if self.shuffle_seed is not None:
+            integer("shuffle seed", self.shuffle_seed, 1, MODULUS - MAX_EPOCHS)
+        object.__setattr__(self, "lr", number("learning rate", self.lr, 0))
+
+    def updates(self, count):
+        return self.epochs * ((count + self.batch_size - 1) // self.batch_size)
+
+
+def merge(phases, phase):
+    if phases:
+        last = phases[-1]
+        if (last.lr.hex(), last.batch_size, last.shuffle_seed) == (
+                phase.lr.hex(), phase.batch_size, phase.shuffle_seed):
+            phase = Phase(last.epochs + phase.epochs, phase.lr, phase.batch_size, phase.shuffle_seed)
+            phases = phases[:-1]
+    return (*phases, phase)
+
+
+class Dataset:
+    def __init__(self, features, targets, model):
+        self.k, self.n = model.widths[0], model.widths[-1]
+        self.x = rows(features, self.k, model.scale)
+        self.y = (classes(targets, self.n) if model.classifier else rows(targets, self.n))
+        self.count = len(self.x)
+        require(len(self.y) == self.count, "expected one target per feature row")
+        h = hashlib.sha256(b"Boros/DenseData/v1\0" + struct.pack("<IBB", self.count, self.k, self.n))
+        for x, y in zip(self.x, self.y, strict=True):
+            h.update(x)
+            h.update(y)
+        self.digest = h.hexdigest()
+
+    def prefer_indexed(self, phases, updates):
+        if self.count > 65535 or updates > 8192:
+            return False
+        visits = self.count * sum(phase.epochs for phase in phases)
+        row_bytes = (self.k + self.n) * 8
+        indexed = 12 + self.count * row_bytes + visits * 2 + updates * 10
+        expanded = 8 + visits * row_bytes + updates * 12
+        return indexed < expanded
+
+    def indexed(self, initial, depth, phases, start_epoch, permutation):
+        """Serialize the dataset once and preserve the exact per-phase row order."""
+        count = sum(p.updates(self.count) for p in phases)
+        header = struct.pack("<4sBBHHBB", b"IDX1", depth, 0, count, self.count, self.k, self.n)
+        request = bytearray(header + initial)
+        for x, y in zip(self.x, self.y, strict=True):
+            request.extend(x)
+            request.extend(y)
+        epoch = start_epoch
+        for phase in phases:
+            if phase.shuffle_seed is None:
+                indices = struct.pack(f"<{self.count}H", *range(self.count)) * phase.epochs
+            else:
+                indices = permutation(self.count, phase.epochs, phase.shuffle_seed + epoch)
+            m = phase.batch_size
+            step = struct.pack("<BBd", m, 0, phase.lr / m)
+            tail = self.count % m
+            last = struct.pack("<BBd", tail, 0, phase.lr / tail) if tail else step
+            for start in range(0, len(indices), 2 * self.count):
+                end = start + 2 * self.count
+                for i in range(start, end, 2 * m):
+                    stop = min(end, i + 2 * m)
+                    request.extend(last if stop == end else step)
+                    request.extend(indices[i:stop])
+            epoch += phase.epochs
+        return bytes(request)
+
+    def chunks(self, phases, start_epoch):
+        """Yield consecutive wire frames. Every frame has its own true batch size."""
+        frames = bytearray()
+        count = 0
+        epoch = start_epoch
+        for phase in phases:
+            for _ in range(phase.epochs):
+                indices = order(self.count, epoch, phase.shuffle_seed)
+                epoch += 1
+                for i in range(0, self.count, phase.batch_size):
+                    ids = indices[i:i + phase.batch_size]
+                    length = 12 + len(ids) * (self.k + self.n) * 8
+                    if count == CHUNK_UPDATES or len(frames) + length > CHUNK_BYTES:
+                        yield count, bytes(frames)
+                        frames = bytearray()
+                        count = 0
+                    frames.extend(struct.pack("<4Bd", len(ids), self.k, self.n, 0, phase.lr/len(ids)))
+                    for j in ids:
+                        frames.extend(self.x[j])
+                    for j in ids:
+                        frames.extend(self.y[j])
+                    count += 1
+        if count:
+            yield count, bytes(frames)

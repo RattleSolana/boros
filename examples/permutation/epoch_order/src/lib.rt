@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Deterministic per-epoch row order for Boros mini-batches.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use core::slice::copy_chunk_at;
+
+fn identity(rows: usize) -> Vec<u16>
+    requires { rows ≤ 65535 }
+    ensures { (result ≡ specs.ids rows) × (length result ≡ rows) }
+{
+    let mut ids = Vec::with_capacity(rows);
+    let mut i = 0;
+    while i < rows {
+        ids.push(i as u16);
+        i += 1;
+    }
+    ids
+}
+
+// Draw from the remaining prefix, then place that row at its right end.
+fn shuffle(rows: usize, seed: usize) -> Vec<u16>
+    requires { (1 ≤ rows) × (rows ≤ 65535) × (seed < 2147483647) }
+    ensures {
+        (length result ≡ rows) × (result ≡ specs.order rows seed)
+        × specs.Permutes result rows
+    }
+{
+    let mut ids = identity(rows);
+    let mut state = seed;
+    let mut i = 0;
+    while i < rows - 1 {
+        let width = rows - i;
+        state = 48271 * state % 2147483647;
+        let j = state % width;
+        ids.swap(width - 1, j);
+        i += 1;
+    }
+    ids
+}
+
+fn append(out: &mut Vec<u8>, ids: &[u16])
+    ensures { out.new ≡ specs.encode out.old ids.now (length ids.now) }
+    ensures size { length out.new ≡ length out.old + length ids.now * 2 }
+{
+    let mut i = 0;
+    while i < ids.len() {
+        out.extend_from_slice(&ids[i].to_le_bytes());
+        i += 1;
+    }
+}
+
+// The LCG restarts from the next seed at each epoch boundary.
+fn epochs(rows: usize, count: usize, seed: usize) -> Vec<u8>
+    requires {
+        (1 ≤ rows) × (rows ≤ 65535) × (count ≤ 8192)
+        × (seed + count ≤ 2147483647) × (rows * count ≤ 1048576)
+    }
+    ensures { (result ≡ specs.schedule rows seed count) × specs.AllPermute rows seed count }
+    ensures size { length result ≡ rows * count * 2 }
+{
+    let mut out = Vec::with_capacity(rows * count * 2);
+    let mut i = 0;
+    while i < count {
+        let ids = shuffle(rows, seed + i);
+        append(&mut out, &ids);
+        i += 1;
+    }
+    out
+}
+
+/// Check one PRM1 header and return consecutive little-endian row indices.
+pub fn generate(raw: &[u8]) -> Option<Vec<u8>>
+    ensures accepts { specs.Valid raw.now → result ≡ Some (specs.expected raw.now) }
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Generated raw.now out
+    }
+{
+    if raw.len() != 12 { return None; }
+    let [a, b, c, d] = copy_chunk_at(raw, 0);
+    if a != b'P' || b != b'R' || c != b'M' || d != b'1' { return None; }
+    let rows = u16::from_le_bytes(copy_chunk_at(raw, 4)) as usize;
+    let count = u16::from_le_bytes(copy_chunk_at(raw, 6)) as usize;
+    let seed = u32::from_le_bytes(copy_chunk_at(raw, 8)) as usize;
+    if rows == 0 || count == 0 || count > 8192 { return None; }
+    if seed == 0 || seed + count > 2147483647 { return None; }
+    if rows * count > 1048576 { return None; }
+    Some(epochs(rows, count, seed))
+}

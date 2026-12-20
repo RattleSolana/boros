@@ -1,0 +1,73 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The arithmetic here uses mathematical naturals. Each shuffle starts
+-- with the identity list and consumes exactly rows - 1 draws.
+from Prim.Native.Nat use ℕ, zero, suc, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from native.List use length, get_or, set, drop, take
+from std.List use List, Permᴰ, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub ids : ℕ → List ℕ
+ids zero = []
+ids (suc i) = ids i ++ [ i ]
+
+abbrev pub exchange : List ℕ → ℕ → ℕ → List ℕ
+exchange xs i j = set (set xs i (get_or xs j 0)) j (get_or xs i 0)
+
+mod _ (rows seed : ℕ) where
+  abbrev pub drawn : ℕ → List ℕ × ℕ
+  drawn zero = (ids rows, seed)
+  drawn (suc i) =
+      let (xs, state) = drawn i in
+      let width = rows - i in
+      let next = 48271 * state % 2147483647 in
+      (exchange xs (width - 1) (next % width), next)
+
+  abbrev pub order : List ℕ
+  order = (drawn (rows - 1)).0
+
+abbrev pub Permutes : List ℕ → ℕ → Type 0
+Permutes xs rows = Permᴰ xs (ids rows)
+
+mod _ (out : Bytes) (xs : List ℕ) where
+  abbrev pub encode : ℕ → Bytes
+  encode zero = out
+  encode (suc i) = encode i ++ little_endian 2 (get_or xs i 0)
+
+mod _ (rows seed : ℕ) where
+  abbrev pub schedule : ℕ → Bytes
+  schedule zero = []
+  schedule (suc i) = encode (schedule i) (order rows (seed + i)) rows
+
+  abbrev pub AllPermute : ℕ → Type 0
+  AllPermute zero = Unit
+  AllPermute (suc i) = AllPermute i × Permutes (order rows (seed + i)) rows
+
+abbrev pub rows_of : Bytes → ℕ
+rows_of raw = of_little_endian (take 2 (drop 4 raw))
+
+abbrev pub count_of : Bytes → ℕ
+count_of raw = of_little_endian (take 2 (drop 6 raw))
+
+abbrev pub seed_of : Bytes → ℕ
+seed_of raw = of_little_endian (take 4 (drop 8 raw))
+
+abbrev pub Valid : Bytes → Type 0
+Valid raw =
+    let rows = rows_of raw in
+    let count = count_of raw in
+    let seed = seed_of raw in
+    (length raw ≡ 12) × (take 4 raw ≡ [ 80, 82, 77, 49 ])
+    × (1 ≤ rows) × (rows ≤ 65535) × (1 ≤ count) × (count ≤ 8192)
+    × (1 ≤ seed) × (seed + count ≤ 2147483647) × (rows * count ≤ 1048576)
+
+abbrev pub expected : Bytes → Bytes
+expected raw = schedule (rows_of raw) (seed_of raw) (count_of raw)
+
+abbrev pub Generated : Bytes → Bytes → Type 0
+Generated raw out =
+    Valid raw × (out ≡ expected raw) × (length out ≡ rows_of raw * count_of raw * 2)
+    × AllPermute (rows_of raw) (seed_of raw) (count_of raw)

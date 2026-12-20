@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Read one PRM1 request through EOF and write every epoch's row indices.
+//! Accept the output only when the executable exits successfully.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use std::io;
+
+const LIMIT: usize = 12;
+
+fn receive() -> u8
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.Processing io.log }
+    ensures io { result ≡ 0 → specs.Completed io.new }
+{
+    let mut packet: Vec<u8> = Vec::new();
+    let mut block = [0; 16];
+    loop {
+        let Ok(count) = io::read(0, &mut block) else { return 2; };
+        if count == 0 {
+            let Some(out) = epoch_order::generate(&packet) else { return 1; };
+            let Ok(()) = io::write_all(1, &out) else { return 2; };
+            return 0;
+        }
+        if packet.len() + count > LIMIT { return 1; }
+        packet.extend_from_slice(block.split_at(count).0);
+    }
+}
+
+fn main() -> u8
+    always io { specs.Own specs.Processing io.log }
+    ensures io { result ≡ 0 → specs.Completed (specs.all_calls io.log) }
+{
+    receive()
+}
