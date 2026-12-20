@@ -73,11 +73,14 @@ main { display: grid; grid-template-columns: minmax(20rem, 27rem) minmax(20rem,1
 .editor .small { color: #d7cbc1 }
 .editor :focus-visible { outline-color: #fac86b }
 .editor button { border-color: #81796f; color: inherit }
-.editor button:hover:enabled { background-color: #453b34 }
+.editor button:hover:enabled,
+.editor button:active:enabled { background-color: #453b34; color: var(--paper) }
 .tools { gap: .35rem; margin: 1rem 0 .85rem }
 .tools input { accent-color: var(--coral); width: 100%; margin: 0; cursor: pointer }
 .tools label { display: flex; flex: 1; align-items: center; margin-left: .75rem; gap: .65rem; min-width: 6rem }
-.tools button[aria-pressed=true] { background: var(--paper); color: var(--ink); border-color: var(--paper) }
+/* Switch both colors together so the selected tool stays legible throughout. */
+.tools button { transition: none }
+.editor .tools button[aria-pressed=true] { background: var(--paper); color: var(--ink); border-color: var(--paper) }
 #brushValue { min-width: 1.2rem; text-align: right; font: .9375rem var(--mono) }
 #pad {
   display: grid;

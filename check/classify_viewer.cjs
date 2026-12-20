@@ -9,6 +9,27 @@ const path = require("node:path");
 const {pathToFileURL} = require("node:url");
 const {chromium} = require("playwright-core");
 
+async function checkDrawingTools(page) {
+  for (const id of ["erase", "paint"]) {
+    const tool = page.locator("#" + id);
+    await tool.click();
+    assert.equal(await tool.getAttribute("aria-pressed"), "true");
+    await tool.hover();
+    const contrast = await tool.evaluate(async button => {
+      await Promise.all(button.getAnimations().map(animation => animation.finished));
+      const luminance = rgb => {
+        const [r, g, b] = rgb.match(/\d+/g).map(n => Number(n) / 255)
+          .map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+        return .2126 * r + .7152 * g + .0722 * b;
+      };
+      const style = getComputedStyle(button);
+      const a = luminance(style.color), b = luminance(style.backgroundColor);
+      return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    });
+    assert.ok(contrast >= 4.5, id + " selected hover contrast was " + contrast);
+  }
+}
+
 async function check(browser, demo, temp) {
   const model = path.join(demo, "digits.bin");
   const test = path.join(demo, "test.csv");
@@ -31,6 +52,7 @@ async function check(browser, demo, temp) {
   await page.goto(pathToFileURL(viewer).href);
   const text = selector => page.locator(selector).textContent();
   assert.equal(await text("#guess"), "");
+  await checkDrawingTools(page);
   await page.locator("#csvFile").setInputFiles(test);
   await page.locator("#pager").waitFor();
   await page.locator("#modelFile").setInputFiles(model);
