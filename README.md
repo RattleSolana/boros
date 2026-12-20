@@ -17,7 +17,7 @@
 
 Train a neural network, save its parameters and check someone else's result by replaying the updates. Rattle checks proofs about the x86 executables that train, verify and predict.
 
-**[We changed one bit of a trained model.](docs/one-bit.md)** All 1,797 predicted digits stayed the same. Replay caught the edit.
+**[We changed one bit of a trained model.](docs/one-bit.md)** All 1,797 predicted digits stayed the same. [Replay located the exact bit](examples/sequential_fit/diff_net/README.md) in the bias for digit 9.
 
 **CPU alpha** · x86-64 Linux with AVX2 · binary64 · row-major tensors up to 64 × 64 · [Apache-2.0](LICENSE)
 
@@ -175,6 +175,7 @@ Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-
 | Backpropagate through Linear and ReLU layers | [Two-layer update](examples/pullback/README.md) | Proof-enabled |
 | Resume SGD with momentum | [Optimizer state](examples/momentum_fit/README.md) | Proof-enabled |
 | Train two output blocks concurrently | [Threads](examples/threads/README.md) | Proof-enabled |
+| Locate checkpoint differences | [Replay and difference mask](examples/sequential_fit/diff_net/README.md) | Proof-enabled mask, host annotations |
 | Predict with a saved network | [PRD1 predictor](examples/sequential_fit/predict_net/README.md) | Proof-enabled scores on stdout |
 | Train a network from bytes on stdin | [FIT1 trainer](examples/sequential_fit/train_net/src/main.rt) | Proof-enabled input, computation and output |
 | Train and replay dense networks | [Ordered mini-batches](examples/sequential_fit/README.md) | Proof-enabled training and replay |

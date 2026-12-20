@@ -14,6 +14,10 @@ We changed one bit of a trained neural network and ran the entire test set again
 
 The last bias contributes to the score for digit 9. Flipping its lowest bit changed **1,644 of 17,970 raw scores**, all in that column. In the first test image, the score for 9 moved from `0.020417608479611174` to `0.0204176084796112`. The score for 0 stayed at `0.9824642208295573`, comfortably ahead. The predicted digit was still 0.
 
+## Which bit changed?
+
+The initial verifier gave a yes or no answer. We then ran a [separate proof-checked diagnostic](../examples/sequential_fit/diff_net/README.md) with the training schedule and a single proposed checkpoint. It received no original final model or hint about the edit location. The original produced an all-zero mask. The edited checkpoint produced exactly one set bit, **bit 0 of byte 38,492**, in the second layer’s bias for digit 9. [Inspect the reports](../examples/sequential_fit/diff_net/result.json) or try a different edit.
+
 ## How a prediction works
 
 The network takes 64 pixel counts from an 8 × 8 image, divides them by 16, and computes a weighted sum plus a bias for each of 64 hidden units. ReLU sets negative values to zero. A second Linear layer produces ten scores. The largest score wins, with ties going to the lowest index. These numbers are raw outputs trained with squared error. A score can exceed 1.

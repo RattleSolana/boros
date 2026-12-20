@@ -26,11 +26,19 @@ PROGRAMS = [
     "examples/sequential_fit/verify_net",
     "examples/sequential_fit/train_net",
     "examples/sequential_fit/predict_net",
+    "examples/sequential_fit/diff_net",
     "verify",
 ]
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
+    (
+        "examples/sequential_fit/diff_net/src/main.rt",
+        "Some(changes(&expected, claim))",
+        "Some(changes(claim, claim))",
+        "goal returns-clause-sound",
+        "comparing a proposed checkpoint to itself",
+    ),
     (
         "momentum/src/lib.rt",
         "Self::build(layer, velocity, self.steps + 1, self.rate, self.beta)",
@@ -186,6 +194,10 @@ def sample(program):
         header = struct.pack("<4s4B", b"PRD1", 1, 2, 1, 0)
         layer = b"BOROSLN1\x01\x01" + struct.pack("<dd", 3.0, 1.0)
         return header + struct.pack("<dd", -1.0, 2.0) + layer
+    if program == "examples/sequential_fit/diff_net":
+        claim = b"BOROSLN1\x01\x01" + struct.pack("<dd", 1.5, 0.5)
+        altered = claim[:-8] + b"\x01" + claim[-7:]
+        return struct.pack("<4sI", b"DIF1", len(claim)) + altered + sample("examples/sequential_fit/train_net")
     if program in ("examples/sequential_fit/verify_net", "examples/sequential_fit/train_net"):
         start = b"BOROSLN1\x01\x01" + struct.pack("<dd", 1.0, 0.0)
         batch = struct.pack("<4B3d", 1, 1, 1, 0, 0.125, 1.0, 3.0)
@@ -206,6 +218,8 @@ def sample(program):
 
 
 def output(program):
+    if program == "examples/sequential_fit/diff_net":
+        return bytes(18) + b"\x01" + bytes(7)
     if program == "examples/sequential_fit/predict_net":
         return struct.pack("<dd", -2.0, 7.0)
     if program == "examples/sequential_fit/train_net":
@@ -256,7 +270,7 @@ def check(rattle, work, artifacts):
             if actual != output(program):
                 raise RuntimeError(f"Unexpected output from {target}")
             hashes[target] = digest(path)
-            if target in ("verify", "verify_net", "train_net", "predict_net", "momentum_fit"):
+            if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net", "momentum_fit"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
                     raise RuntimeError(f"Review the new verdict before updating the {target} pin")

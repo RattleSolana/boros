@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Replay a DIF1 request and write the exact bytewise difference mask.
+//! Accept the output only when the executable exits successfully.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use std::io;
+use core::slice::copy_chunk_at;
+
+const LIMIT: usize = 301989888;
+
+/// Mark every bit in which the proposed checkpoint differs from replay.
+/// All bytes participate, including the BOROSLN1 layer headers.
+#[total]
+fn changes(xs: &[u8], ys: &[u8]) -> Vec<u8>
+    requires lengths { length xs.now ≡ length ys.now }
+    ensures { result ≡ specs.delta xs.now ys.now }
+    ensures size { length result ≡ length xs.now }
+{
+    let count = xs.len();
+    let mut out = Vec::with_capacity(count);
+    let mut i = 0;
+    while i < count {
+        out.push(xs[i] ^ ys[i]);
+        i += 1;
+    }
+    out
+}
+
+fn diagnose(packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Reported packet.now out
+    }
+{
+    if packet.len() < 8 { return None; }
+    let [a, b, c, d, lo, mid, hi, reserved] = copy_chunk_at(packet, 0);
+    if a != b'D' || b != b'I' || c != b'F' || d != b'1' || reserved != 0 {
+        return None;
+    }
+    let len = lo as usize + mid as usize * 256 + hi as usize * 65536;
+    let payload = packet.split_at(8).1;
+    if payload.len() < len { return None; }
+    let (claim, schedule) = payload.split_at(len);
+    let Some(expected) = net_packet::train(schedule) else { return None; };
+    if expected.len() != claim.len() { return None; }
+    Some(changes(&expected, claim))
+}
+
+fn receive() -> u8
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.Processing io.log }
+    ensures io { result ≡ 0 → specs.Completed io.new }
+{
+    let mut packet: Vec<u8> = Vec::new();
+    let mut block = [0; 4096];
+    loop {
+        let Ok(count) = io::read(0, &mut block) else { return 2; };
+        if count == 0 {
+            let Some(out) = diagnose(&packet) else { return 1; };
+            let Ok(()) = io::write_all(1, &out) else { return 2; };
+            return 0;
+        }
+        if packet.len() + count > LIMIT { return 1; }
+        packet.extend_from_slice(block.split_at(count).0);
+    }
+}
+
+fn main() -> u8
+    always io { specs.Own specs.Processing io.log }
+    ensures io { result ≡ 0 → specs.Completed (specs.all_calls io.log) }
+{
+    receive()
+}

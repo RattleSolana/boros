@@ -32,6 +32,7 @@ python3 check/verify.py "$out/verified/verify"
 python3 check/sequential.py "$rattle" --replay "$out/verified/verify_net" \
     --train "$out/verified/train_net"
 python3 check/predict_net.py "$out/verified/predict_net"
+python3 check/diff_net.py "$out/verified/diff_net"
 echo "=== Unproved example executables ==="
 sh scripts/build-unproved.sh "$rattle" "$out/unproved"
 python3 check/binaries.py "$out/unproved"

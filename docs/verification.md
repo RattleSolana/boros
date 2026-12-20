@@ -21,6 +21,7 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//examples/sequential_fit/predict_net`](../examples/sequential_fit/predict_net/README.md) | Normal exit 0 ties the exact binary64 output scores to the PRD1 request and its decoded models |
 | [`//momentum`](../momentum/specs/Lib.antt) | Velocity and parameter updates, synchronized two-layer momentum, full state encoding, round trip and replay |
 | [`//examples/momentum_fit`](../examples/momentum_fit/README.md) | Restoring velocity reproduces uninterrupted training, resetting velocity gives a different answer, and a zero ReLU derivative can coexist with a moving parameter |
+| [`//examples/sequential_fit/diff_net`](../examples/sequential_fit/diff_net/README.md) | Normal exit 0 requires a complete difference mask, one XOR byte for each submitted and replayed parameter byte after reading through EOF |
 | [`//parallel`](../parallel/src/lib.rt) | Two concurrent output blocks for matmul, prediction and full-batch Linear training. The contracts give the exact ordered serial results for admissible pairs. |
 | [`//examples/threads`](../examples/threads/README.md) | Both results against unsplit examples, a 128-column product, a 65-output fit and rejection when one block exceeds the numerical bounds. Exit code 0 |
 | [`//examples/products`](../examples/products/src/main.rt) | Whole x86 program with checked and preconditioned calls, invalid inputs and specific matrix and update results. Exit code 0 |
