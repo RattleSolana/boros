@@ -42,6 +42,8 @@ The [transition contract](../boros/src/lib.rt) relates an initial layer, batch, 
 
 The [standalone verifier](../verify/src/main.rt) adds an input protocol. It checks a claim for an arbitrary batch. Its success theorem is one-way. A reader can fail or wait indefinitely on an open stream. Only a normal exit 0 counts as acceptance. The separate CSV writer and worker carry no such proof.
 
+The [signed-run host](../boros_run/README.md) authenticates coordinator assignments and worker claims using Ed25519, checks an independently supplied head digest and calls the pinned verifier on each result and the merged layer. The proof covers each replay input. Signatures, control flow between invocations, key custody and the selection of the latest head require separate trust. A valid transcript shows consistency of the stated work. It supplies no hardware attestation.
+
 The [thread contracts](../parallel/specs/Lib.antt) keep both operands borrowed and read-only. Each thread computes its own complete outputs with no cross-thread reduction. Totality depends on the lock limit in Rattle's `thread::join`. A Linux thread creation failure can still abort the process. These guarantees apply to this decomposition and do not extend to arbitrary thread code or distributed execution.
 
 ## What remains experimental

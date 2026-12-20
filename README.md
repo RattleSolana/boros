@@ -51,6 +51,8 @@ let accepted = model.check_transition(&x, &y, 0.125, 4, &bytes);
 
 Replay checks every output byte by repeating the updates. The [standalone verifier](verify/README.md) accepts new batches and checkpoints on standard input without recompilation. Its proof covers the input bytes read and the conditions for returning success. Two different learning rates and step counts can produce identical weights. To learn which history a worker claims, you also need a record of the run.
 
+[Exchange a signed run](boros_run/README.md) to record the coordinator's assignment and each worker's answer. A recipient can verify the signatures, replay every update from zero and resume from an independently pinned checkpoint digest. The demo uses two local workers. The Python orchestration and signing sit outside the Rattle proof.
+
 ### Share a batch across two threads
 
 [Split the output columns](examples/threads/README.md) to run two matrix products, forward passes or full training runs in parallel. Each thread keeps complete dot products. On success, the result is the ordered pair of serial answers, regardless of which finishes first. The two blocks can hold up to 128 outputs together.
@@ -108,7 +110,7 @@ sh scripts/check.sh "$RATTLE" "$run/artifacts"
 python3 -B benchmark/validate.py
 ```
 
-The output directory must be new. Omit the second argument to `scripts/check.sh` for a disposable check. This requires a clean Rattle checkout and the recorded [compiler digest](RATTLE_COMPILER.sha256). If your digest differs, review your compiler build before claiming reproduction. Installing CPU PyTorch adds optional gradient comparisons. The benchmark audit uses only Python's standard library.
+The output directory must be new. Omit the second argument to `scripts/check.sh` for a disposable check. This requires a clean Rattle checkout and the recorded [compiler digest](RATTLE_COMPILER.sha256). If your digest differs, review your compiler build before claiming reproduction. Installing CPU PyTorch adds optional gradient comparisons. Installing [cryptography](boros_run/requirements.txt) adds signed run tests. The benchmark audit uses only Python's standard library.
 
 </details>
 
@@ -152,6 +154,7 @@ Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-
 | Build tensors and train a Linear layer | [Typed workflow](examples/workflow/README.md) | Proof-enabled |
 | Verify a claimed checkpoint by recomputation | [Replay](examples/replay/README.md) | Proof-enabled |
 | Check an external training result | [Standard-input verifier](verify/README.md) | Proof-enabled verifier, experimental CSV helper |
+| Check signed jobs and resume on a second host | [Multi-party run](boros_run/README.md) | Proof-enabled replay, experimental host and worker |
 | Backpropagate through Linear and ReLU layers | [Two-layer update](examples/pullback/README.md) | Proof-enabled |
 | Train two output blocks concurrently | [Threads](examples/threads/README.md) | Proof-enabled |
 | Check scalar and SIMD arithmetic | [Products](examples/products/README.md) | Proof-enabled |

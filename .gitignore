@@ -12,3 +12,8 @@ __pycache__/
 .env.*
 *.bin
 /.pytest_cache/
+*.boros.key
+.boros-*
+*.bplan
+*.breply
+*.brun
