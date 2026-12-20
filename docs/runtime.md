@@ -75,6 +75,20 @@ head=$("$b" train examples/csv/train.csv --outputs 1 --seed 0 --lr .25 \
 
 Expect `2.8125` and `-0.9375`, with summed squared error `0.0390625`. `train` and `resume` print only the SHA-256 of the new file to stdout. Progress goes to stderr. Each output requires a new filename. A checkpoint stores the architecture, initialization seed, input scale, ordered dataset digest, training phases and exact parameter bytes. Keep your data for future replay. The checkpoint omits the raw rows.
 
+## Reproduce the digit experiment
+
+```sh
+"$b" digits --out "$run/digits"
+"$b" verify "$run/digits/trained.bnet" "$run/digits/train.csv"
+"$b" evaluate "$run/digits/trained.bnet" "$run/digits/test.csv"
+```
+
+`digits` downloads and checks the [UCI archive](https://doi.org/10.24432/C50P49). Use `--archive /path/to/optdigits.zip` to supply a local copy. It trains to epoch 40, saves `first.bnet` and replays those updates before continuing to epoch 120. It verifies `trained.bnet`, compares it to an uninterrupted fit and checks the held-out scores. An [intentional one-bit edit](one-bit.md) creates a second, invalid model named `deliberately-wrong.bnet`. Do not use that file for training.
+
+The [offline viewer](../examples/classify/README.md#explore-the-model-in-your-browser) is `digits.html`. It embeds the model and test split. `evidence.json` includes the expected and submitted parameter digests, test metrics, file hashes, the effect on scores and predictions, and the exact difference. These are reproducible host measurements. Independently verify claims before trusting a copied report.
+
+For the signed variant, install the optional dependency below, then use `"$b" digits --handoff --out "$run/with-workers"`. This repeats the run with three local workers and checks that a correctly signed numerical error still fails. Demo keys and signed receipts live only in temporary directories.
+
 ## Sign and resume
 
 Install the optional dependency in a Python virtual environment. These commands simulate a sender and recipient locally. Keep the signing directory private. Transfer only the signed checkpoint and supply the trusted public key and expected digest through independently authenticated channels. Retain the latest accepted digest separately so an older signed checkpoint cannot silently replace it.

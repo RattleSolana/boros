@@ -25,7 +25,10 @@ FILES = (
     "boros_run/__init__.py", "boros_run/__main__.py", "boros_run/requirements.txt",
     "boros_run/records.py", "boros_run/signing.py", "boros_run/protocol.py", "boros_run/execution.py",
     "verify/__init__.py", "verify/packet.py", "verify/differences.py",
-    "examples/csv/train.csv", "examples/csv/predict.csv",
+    "examples/csv/train.csv", "examples/csv/predict.csv", "examples/__init__.py",
+    "examples/classify/checked.py", "examples/classify/demo.py",
+    "examples/classify/export.py", "examples/classify/viewer.html",
+    "examples/handoff/check.py", "examples/handoff/handoff.py",
 )
 LAUNCH = """#!/bin/sh
 set -eu
@@ -62,6 +65,16 @@ The expected predictions are 2.8125 and -0.9375. Model files are data.
 Keep signing keys and the trusted checkpoint digest separate from the model.
 Signed checkpoints and bin/boros-run require cryptography in the Python environment.
 Install boros_run/requirements.txt in a virtual environment for those features.
+
+Try the full classifier and inspect the replay in an offline viewer.
+
+    bin/boros digits --out "$run/digits"
+
+The command fetches UCI Optdigits unless you pass --archive /path/to/optdigits.zip.
+Open digits.html in the new directory. It includes all test images and the
+trained model. Add --handoff for a second run with three local signing workers.
+The output includes an intentionally incorrect checkpoint for replay tests.
+The Python helpers in examples/classify are dependencies of this command.
 
 The CPU programs match the pinned Rattle verdicts. Python, dataset selection,
 file handling, signatures and metrics are outside those proofs. This manifest

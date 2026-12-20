@@ -5,6 +5,7 @@ import argparse
 from dataclasses import asdict
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 from . import Sequential, load
@@ -16,6 +17,13 @@ def arguments():
     parser = argparse.ArgumentParser(prog="boros", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="check availability and pinned executable identities")
+    digits = commands.add_parser("digits", help="train, replay and inspect UCI Optdigits",
+                                 description="Download and verify UCI Optdigits or use a local ZIP. "
+                                             "Train, resume, replay a one-bit edit and export a viewer.")
+    digits.add_argument("--out", type=Path, required=True, help="new directory to receive the run")
+    digits.add_argument("--archive", type=Path, help="use a local UCI archive instead of downloading")
+    digits.add_argument("--handoff", action="store_true",
+                        help="also try three local signed workers (requires cryptography)")
     for name, description in [
         ("train", "fit a new dense network from a numeric CSV"),
         ("resume", "replay a checkpoint, then train for more epochs"),
@@ -74,6 +82,12 @@ def describe(model):
 
 
 def main(args):
+    if args.command == "digits":
+        from examples.classify.checked import reproduce
+        for name in PROGRAMS:
+            executable(name)
+        reproduce(args.out, args.archive, args.handoff)
+        return
     if args.command == "doctor":
         for name in PROGRAMS:
             executable(name)
@@ -132,7 +146,7 @@ def entrypoint():
     cli = arguments()
     try:
         main(cli.parse_args())
-    except (OSError, ValueError, OverflowError) as exc:
+    except (OSError, ValueError, OverflowError, subprocess.SubprocessError) as exc:
         cli.error(str(exc))
 
 

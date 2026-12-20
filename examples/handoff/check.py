@@ -11,7 +11,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from handoff import STAGES, XOR, dataset, recipe
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from examples.handoff.handoff import STAGES, XOR, dataset, recipe
 from boros import Sequential, load
 from boros_run.records import decode_record, digest, encode, require
 from boros_run.signing import generate, private_key, sign
@@ -129,6 +131,8 @@ def negative_checks(cwd, stages, signer, next_key):
 
 
 def exercise(root, digits):
+    if os.environ.get("BOROS_BIN_DIR"):
+        os.environ["BOROS_BIN_DIR"] = str(Path(os.environ["BOROS_BIN_DIR"]).resolve())
     options = ["--digits", digits] if digits else []
     auditor = root / "auditor"
     auditor.mkdir()
@@ -166,7 +170,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--digits", type=Path, help="use an existing Optdigits CSV directory")
     args = parser.parse_args()
-    if os.environ.get("BOROS_BIN_DIR"):
-        os.environ["BOROS_BIN_DIR"] = str(Path(os.environ["BOROS_BIN_DIR"]).resolve())
     with TemporaryDirectory(prefix="boros-handoff-") as tmp:
         exercise(Path(tmp), args.digits.resolve() if args.digits else None)

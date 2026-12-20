@@ -5,6 +5,7 @@
 import argparse
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import shutil
@@ -28,7 +29,37 @@ def run(command, cwd, *, reject=None):
     return result.stdout.strip()
 
 
-def test(tmp, directory):
+def check_digits(tmp, binary, archive, signed):
+    # Exercise failure paths offline, even when a real dataset was not supplied.
+    bad = tmp / "wrong.zip"
+    bad.write_bytes(b"not the pinned dataset")
+    run([binary, "digits", "--out", tmp, "--archive", bad], tmp, reject="new output")
+    out = tmp / "digits"
+    run([binary, "digits", "--out", out, "--archive", bad], tmp, reject="archive digest")
+    if out.exists():
+        raise AssertionError("published a partial demo")
+    if archive is None:
+        return
+    args = ["--handoff"] if signed else []
+    run([binary, "digits", "--out", out, "--archive", archive.resolve(), *args], tmp)
+    report = json.loads((out / "evidence.json").read_bytes())
+    files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in out.iterdir()
+             if p.name != "evidence.json"}
+    expected = {"train.csv", "test.csv", "digits.bin", "first.bnet", "trained.bnet",
+                "deliberately-wrong.bnet", "digits.html"}
+    if set(files) != expected or report["files"] != files:
+        raise AssertionError("incomplete demo or evidence mismatch")
+    if (report["signed_handoff_checked"] != signed or not report["edit_rejected"]
+            or report["difference"]["changed_bits"] != 1 or report["changed_labels"]
+            or report["changed_scores"] != 1644 or report["metrics"]["correct"] != 1732):
+        raise AssertionError("unexpected reproduction")
+    run([binary, "verify", out / "trained.bnet", out / "train.csv"], tmp)
+    run([binary, "verify", out / "deliberately-wrong.bnet", out / "train.csv"],
+        tmp, reject="verify_net rejected")
+    print("Relocated digit demo reproduced and rechecked the one-bit result")
+
+
+def test(tmp, directory, archive):
     package = [sys.executable, "-I", "-B", ROOT / "scripts/package-runtime.py"]
     if directory:
         package += ["--verified", directory.resolve()]
@@ -53,11 +84,13 @@ def test(tmp, directory):
     link = tmp / "try-boros"
     link.symlink_to(receiver)
     run([link, "doctor"], tmp)
+    signed = importlib.util.find_spec("cryptography") is not None
+    check_digits(tmp, link, archive, signed)
     shutil.copyfile(copy / "examples/csv/train.csv", tmp / "data.csv")
     shutil.copyfile(copy / "examples/csv/predict.csv", tmp / "x.csv")
     options = ["--outputs", "1", "--seed", "0", "--lr", ".25"]
     auth, sign = [], []
-    if importlib.util.find_spec("cryptography"):
+    if signed:
         run([first / "bin/boros-run", "keygen", "signer"], tmp)
         # Both pinned Linear executables must resolve inside the relocated kit.
         run([copy / "bin/boros-run", "demo", "--out", "signed-demo"], tmp)
@@ -94,9 +127,10 @@ def test(tmp, directory):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--verified", type=Path)
+    cli.add_argument("--archive", type=Path, help="also run the full demo using the UCI ZIP")
     args = cli.parse_args()
     with TemporaryDirectory(prefix="boros-package-") as work:
-        test(Path(work), args.verified)
+        test(Path(work), args.verified, args.archive)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,18 @@ Train a two-layer neural network in Rattle, reload its parameters in a new proce
 
 **96.38% held-out accuracy** on the official UCI Optdigits split, with 1,732 of 1,797 images classified correctly. The training and evaluation CLI runs with `--unproved`. [The standalone trainer and verifier](../sequential_fit/README.md#reproduce-the-handwriting-model) can reproduce and check the same parameters over the entire 7,200-update schedule. Their proofs concern the bytes read and the resulting parameters. They do not establish test accuracy.
 
+## Train with the checked runtime
+
+From the source tree with the [pinned compiler](../../README.md#run-the-proof), run
+
+```sh
+run=$(mktemp -d)
+sh scripts/build-runtime.sh "$RATTLE" "$run/cpu"
+"$run/cpu/bin/boros" digits --out "$run/digits"
+```
+
+The [checked recipe](checked.py) resumes from epoch 40, replays training, rejects a deliberately altered checkpoint and exports a standalone `digits.html` viewer. See the [runtime guide](../../docs/runtime.md#reproduce-the-digit-experiment) for offline and signed runs. The separate experimental implementation below uses a dynamic tape and provides a second reference model.
+
 ## Run the demo
 
 From the repository root on x86-64 Linux with AVX2, set `RATTLE` to the [pinned Rattle checkout](../../README.md#run-the-proof). Use Python 3.11 or newer with just the standard library.

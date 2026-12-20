@@ -41,6 +41,23 @@ For image 6, the network assigned 5 a score of just `0.065990`. You can [browse 
 
 ## Reproduce the experiment
 
+The shortest path uses the [portable runtime](runtime.md#build-once). In the kit directory, run
+
+```sh
+run=$(mktemp -d)
+bin/boros digits --out "$run/digits"
+```
+
+This downloads and verifies the public dataset. Open `digits.html` in the output folder and inspect `evidence.json`. To locate the edit again from the same folder, run the following command. It prints a JSON report and exits 1 for a difference. A command error exits 2.
+
+```sh
+bin/boros diagnose "$run/digits/deliberately-wrong.bnet" "$run/digits/train.csv"
+```
+
+The default experiment recomputes the unsigned checksum after editing the parameter. To exercise signatures as well, install the [optional dependency](../boros_run/requirements.txt) and use `bin/boros digits --handoff --out "$run/signed-test"`. The worker keys are temporary. See [how each receipt is checked](../examples/handoff/README.md).
+
+### Compare the independent training programs
+
 Use Python 3.11+ and the [pinned Rattle toolchain](../README.md#run-the-proof) on x86-64 Linux with AVX2. From the repository root, build the three checked executables and train a reference model. Allow space for a temporary request of roughly 260 MiB.
 
 ```sh

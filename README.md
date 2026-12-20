@@ -168,19 +168,19 @@ This prints predictions of `2.8125` and `-0.9375` before the last update. Use `-
 
 ## Recognize handwritten digits
 
-The [digit classifier](examples/classify/README.md) trains a two-layer ReLU network on 3,823 images using Boros reverse-mode autodiff. It classified **1,732 of 1,797 held-out images correctly (96.38%)** on the official [UCI Optdigits](https://doi.org/10.24432/C50P49) split. A [proof-enabled trainer and verifier](examples/sequential_fit/README.md#reproduce-the-handwriting-model) trained the model from scratch and replayed **all 7,200 updates**. The trainer emitted exactly the same 38,500 parameter bytes as the experimental autodiff program. [See the one-bit experiment and inspect all 17,970 scores.](docs/one-bit.md) The Python recipe and held-out accuracy are outside that proof.
-
-With the [pinned compiler](#run-the-proof) available, this command downloads and checks the dataset, trains the model, saves it and shows four predictions in your terminal.
+Use the [portable runtime](docs/runtime.md#build-once) to reproduce the [one-bit experiment](docs/one-bit.md). With the [pinned compiler](#run-the-proof) available, run
 
 ```sh
 run=$(mktemp -d)
-python3 -B examples/classify/demo.py "$RATTLE" "$run/digits"
-python3 -B check/classify.py "$run/digits/classify" --demo "$run/digits"
+sh scripts/build-runtime.sh "$RATTLE" "$run/cpu"
+"$run/cpu/bin/boros" digits --out "$run/digits"
 ```
 
-The second command independently checks every prediction and compares the saved weights from 120 continuous epochs with a run resumed after epoch 40.
+Open `digits.html` in the new directory to draw a digit, inspect hidden units and browse all 65 mistakes offline. `evidence.json` records the checks and file digests. Add `--handoff` to repeat the experiment with [three local signing workers](examples/handoff/README.md) after installing [cryptography](boros_run/requirements.txt). Use `--archive /path/to/optdigits.zip` for an offline run.
 
-Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-browser) to draw your own digits, inspect the hidden units and browse mistakes. It reads `digits.bin` locally and runs an independent JavaScript forward pass.
+The 64 → ReLU(64) → 10 classifier learned from 3,823 images and got **1,732 of 1,797 held-out digits right (96.38%)**. The command checks the [UCI Optdigits](https://doi.org/10.24432/C50P49) archive, trains for 40 epochs, resumes for 80 and replays **7,200 updates**. All 38,500 parameter bytes match uninterrupted training and the [experimental autodiff program](examples/classify/README.md). Rattle checks the training and inference programs. The host measures accuracy.
+
+UCI Optdigits by E. Alpaydin and C. Kaynak (1998), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Examples
 
