@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Check serial equivalence, wide results and numerical rejection across two threads.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::{Linear, Tensor};
+
+fn products() -> u8
+    total_if { 2 < this-call.lock_limit }
+    ensures { result ≡ 0 }
+{
+    let Some(input) = Tensor::cpu(&[1.0, -1.0], 2, 1) else { return 9; };
+    let x = &input;
+    let Some(left) = Tensor::cpu(&[2.0], 1, 1) else { return 1; };
+    let Some(right) = Tensor::cpu(&[-1.0, 3.0], 1, 2) else { return 2; };
+    let Some(w) = Tensor::cpu(&[2.0, -1.0, 3.0], 1, 3) else { return 3; };
+    let Some((a, b)) = parallel::matmul(x, &left, &right) else { return 4; };
+    let Some(serial) = x.matmul(&w) else { return 5; };
+    let values = serial.values();
+    if a.values()[0] != values[0] || b.values()[0] != values[1] || b.values()[1] != values[2] {
+        return 6;
+    }
+    if a.values()[1] != values[3] || b.values()[2] != values[4] || b.values()[3] != values[5] {
+        return 7;
+    }
+    // A malformed second operand cannot leave a usable first result.
+    if parallel::matmul(x, &left, x).is_some() { return 8; }
+    0
+}
+
+// The combined layer has 65 outputs. No single tensor is wider than 64.
+fn wide() -> u8
+    total_if { 2 < this-call.lock_limit }
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::full(1, 1, 1.0) else { return 30; };
+    let Some(yl) = Tensor::full(1, 33, 1.0) else { return 31; };
+    let Some(yr) = Tensor::full(1, 32, -1.0) else { return 32; };
+    let Some(left) = Linear::zeros(1, 33) else { return 33; };
+    let Some(right) = Linear::zeros(1, 32) else { return 34; };
+    let Some((a, b)) = parallel::fit(&x, &left, &yl, &right, &yr, 0.25, 1) else { return 35; };
+    let Some((p, q)) = parallel::forward(&x, &a, &b) else { return 36; };
+    if p.cols() != 33 || q.cols() != 32 { return 37; }
+    if p.values()[32] != 1.0 || q.values()[31] != -1.0 { return 38; }
+    0
+}
+
+// The result is two independent 64-column tensors.
+fn widest_product() -> u8
+    total_if { 2 < this-call.lock_limit }
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::full(1, 1, 3.0) else { return 50; };
+    let Some(l) = Tensor::full(1, 64, 2.0) else { return 51; };
+    let Some(r) = Tensor::full(1, 64, -1.0) else { return 52; };
+    let Some((p, q)) = parallel::matmul(&x, &l, &r) else { return 53; };
+    if p.cols() != 64 || q.cols() != 64 { return 54; }
+    if p.values()[63] != 6.0 || q.values()[63] != -3.0 { return 55; }
+    0
+}
+
+// One block is valid for the entire call. The other crosses the parameter
+// bound on step two. No partial result is returned, and the inputs survive.
+fn rejected_update() -> u8
+    total_if { 2 < this-call.lock_limit }
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::full(1, 1, 1.0) else { return 40; };
+    // y = 2^199. A first update reaches 2^200, the parameter bound.
+    let Some(y) = Tensor::full(1, 1, 8.034690221294951e59) else { return 41; };
+    let Some(left) = Linear::zeros(1, 1) else { return 42; };
+    let Some(right) = Linear::zeros(1, 1) else { return 43; };
+    if parallel::fit(&x, &left, &x, &right, &y, 1.0, 1).is_none() { return 44; }
+    if parallel::fit(&x, &left, &x, &right, &y, 1.0, 2).is_some() { return 45; }
+    if left.weight().values()[0] != 0.0 || right.weight().values()[0] != 0.0 { return 46; }
+    0
+}
+
+// A nonzero bias in each block distinguishes forward from matmul.
+fn predict() -> u8
+    total_if { 2 < this-call.lock_limit }
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::cpu(&[1.0, -1.0], 2, 1) else { return 60; };
+    let Some(wl) = Tensor::cpu(&[1.5], 1, 1) else { return 61; };
+    let Some(wr) = Tensor::cpu(&[-0.75, 2.25], 1, 2) else { return 62; };
+    let Some(w) = Tensor::cpu(&[1.5, -0.75, 2.25], 1, 3) else { return 63; };
+    let Some(bl) = Tensor::cpu(&[0.75], 1, 1) else { return 64; };
+    let Some(br) = Tensor::cpu(&[-0.75, 1.5], 1, 2) else { return 65; };
+    let Some(bias) = Tensor::cpu(&[0.75, -0.75, 1.5], 1, 3) else { return 66; };
+    let Some(a) = Linear::new(wl, bl) else { return 67; };
+    let Some(b) = Linear::new(wr, br) else { return 68; };
+    let Some(serial) = Linear::new(w, bias) else { return 69; };
+    let Some((p, q)) = parallel::forward(&x, &a, &b) else { return 70; };
+    let Some(single) = serial.forward(&x) else { return 71; };
+    let values = single.values();
+    if p.values()[0] != values[0] || q.values()[0] != values[1] || q.values()[1] != values[2] {
+        return 72;
+    }
+    if p.values()[1] != values[3] || q.values()[2] != values[4] || q.values()[3] != values[5] {
+        return 73;
+    }
+    0
+}
+
+fn train() -> u8
+    total_if { 2 < this-call.lock_limit }
+    ensures { result ≡ 0 }
+{
+    let Some(x) = Tensor::cpu(&[1.0, -1.0], 2, 1) else { return 10; };
+    let Some(yl) = Tensor::cpu(&[3.0, -1.0], 2, 1) else { return 11; };
+    let Some(yr) = Tensor::cpu(&[-2.0, 5.0, 0.0, -1.0], 2, 2) else { return 12; };
+    let Some(y) = Tensor::cpu(&[3.0, -2.0, 5.0, -1.0, 0.0, -1.0], 2, 3) else { return 13; };
+
+    let Some(left) = Linear::zeros(1, 1) else { return 14; };
+    let Some(right) = Linear::zeros(1, 2) else { return 15; };
+    let Some(whole) = Linear::zeros(1, 3) else { return 16; };
+    let Some((a, b)) = parallel::fit(&x, &left, &yl, &right, &yr, 0.125, 2) else { return 17; };
+    let Some(serial) = whole.fit(&x, &y, 0.125, 2) else { return 18; };
+
+    let w = serial.weight().values();
+    let bias = serial.bias().values();
+    if a.weight().values()[0] != w[0] || a.bias().values()[0] != bias[0] { return 19; }
+    if b.weight().values()[0] != w[1] || b.bias().values()[0] != bias[1] { return 20; }
+    if b.weight().values()[1] != w[2] || b.bias().values()[1] != bias[2] { return 21; }
+    if w[0] != 1.5 || w[1] != -0.75 || w[2] != 2.25 { return 22; }
+    if parallel::fit(&x, &left, &yl, &right, &yl, 0.125, 1).is_some() { return 23; }
+    0
+}
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    if products() != 0 { return 1; }
+    if train() != 0 { return 2; }
+    if predict() != 0 { return 5; }
+    if wide() != 0 { return 3; }
+    if widest_product() != 0 { return 4; }
+    rejected_update()
+}

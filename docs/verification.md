@@ -11,9 +11,10 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//checkpoint`](../checkpoint/src/lib.rt) | Exact BOROSLN1 encoding, acceptance and rejection by the decoder, and binary64 round trip including signed zero |
 | [`//examples/workflow`](../examples/workflow/src/main.rt) | Whole x86 program using the public types, a four-output SIMD fit, rejected inputs, and the loss and parameters after saving and resuming. Exit code 0 |
 | [`//examples/replay`](../examples/replay/src/main.rt) | Replay accepts two different schedules that reach the same checkpoint, rejects an inconsistent claim, an invalid rate and a truncated file, and checks continuation. Exit code 0 |
-| [`//verify`](../verify/README.md) | A normal exit 0 requires standard input reads through EOF and a valid SGD transition for exactly the bytes received. Input format and checked output are specified in [AnTT](../verify/specs/Lib.antt). |
 | [`//backward`](../backward/src/lib.rt) | Explicit matrix, broadcast, Linear, ReLU and summed squared error pullbacks, addition of shared gradients and simultaneous two-layer SGD |
 | [`//examples/pullback`](../examples/pullback/src/main.rt) | Whole x86 program exercising gradient addition, ReLU at zero, rejected inputs and two training steps with both layers reloaded between them. Exit code 0 |
+| [`//parallel`](../parallel/src/lib.rt) | Two concurrent output blocks for matmul, prediction and full-batch Linear training. The contracts give the exact ordered serial results for admissible pairs. |
+| [`//examples/threads`](../examples/threads/README.md) | Both results against unsplit examples, a 128-column product, a 65-output fit and rejection when one block exceeds the numerical bounds. Exit code 0 |
 | [`//examples/products`](../examples/products/src/main.rt) | Whole x86 program with checked and preconditioned calls, invalid inputs and specific matrix and update results. Exit code 0 |
 | [`//examples/regression`](../examples/regression/src/main.rt) | Whole x86 program covering zero and repeated steps, bias-only regression, numerical rejection, an in-memory checkpoint and continued training. Exit code 0 |
 
@@ -38,7 +39,7 @@ The [checkpoint proof](../checkpoint/proofs/Roundtrip.antt) relates the exact by
 
 The [transition contract](../boros/src/lib.rt) relates an initial layer, batch, rate and step count to claimed checkpoint bytes. A true result implies the run is admissible and the bytes equal the canonical result. The converse is also proved. This lets a verifier repeat a worker's calculation. The check requires the original inputs and costs a full replay. It cannot establish a worker's identity or distinguish two different runs yielding identical parameters.
 
-The [standalone verifier](../verify/src/main.rt) adds an input protocol. It checks a claim for an arbitrary batch. Its success theorem is one-way. A reader can fail or wait indefinitely on an open stream. Only a normal exit 0 counts as acceptance. The separate CSV writer and worker carry no such proof.
+The [thread contracts](../parallel/specs/Lib.antt) keep both operands borrowed and read-only. Each thread computes its own complete outputs with no cross-thread reduction. Totality depends on the lock limit in Rattle's `thread::join`. A Linux thread creation failure can still abort the process. These guarantees apply to this decomposition and do not extend to arbitrary thread code or distributed execution.
 
 ## What remains experimental
 

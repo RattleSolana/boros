@@ -12,13 +12,14 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARIES = ["linalg", "checkpoint", "boros", "backward"]
+LIBRARIES = ["linalg", "checkpoint", "boros", "backward", "parallel"]
 PROGRAMS = [
     "examples/products",
     "examples/regression",
     "examples/workflow",
     "examples/replay",
     "examples/pullback",
+    "examples/threads",
     "verify",
 ]
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
@@ -100,6 +101,13 @@ CONTROLS = [
         "if 0.0 <= value { grad }",
         "result ≡ specs.select value grad",
         "wrong ReLU slope at zero",
+    ),
+    (
+        "parallel/src/lib.rt",
+        "Some((fitted_left, fitted_right))",
+        "Some((fitted_right, fitted_left))",
+        "goal returns-clause-accepts",
+        "swapped threaded fit outcomes",
     ),
     (
         "verify/src/main.rt",

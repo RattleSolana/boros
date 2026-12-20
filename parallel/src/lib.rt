@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Deterministic output blocks over one immutable CPU batch.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::{Linear, Tensor};
+use std::thread;
+
+/// Compute X · left and X · right, preserving input order in the pair.
+/// Each block uses its own row stride and can have up to 64 columns.
+pub fn matmul(x: &Tensor, left: &Tensor, right: &Tensor) -> Option<(Tensor, Tensor)>
+    total_if { 2 < this-call.lock_limit }
+    ensures accepts {
+        specs.can_multiply x.now left.now × specs.can_multiply x.now right.now →
+            result ≡ Some (specs.multiplied x.now left.now, specs.multiplied x.now right.now)
+    }
+    ensures valid {
+        (a b : specs.Matrix) → result ≡ Some (a, b) →
+            specs.can_multiply x.now left.now × specs.can_multiply x.now right.now
+    }
+{
+    let (a, b) = thread::join(
+        move ||
+            ensures accepts {
+                specs.can_multiply x.now left.now → result ≡ Some (specs.multiplied x.now left.now)
+            }
+            ensures valid { (v : specs.Matrix) → result ≡ Some v → specs.can_multiply x.now left.now }
+        { x.matmul(left) },
+        move ||
+            ensures accepts {
+                specs.can_multiply x.now right.now → result ≡ Some (specs.multiplied x.now right.now)
+            }
+            ensures valid { (v : specs.Matrix) → result ≡ Some v → specs.can_multiply x.now right.now }
+        { x.matmul(right) },
+    );
+    let Some(a) = a else { return None; };
+    let Some(b) = b else { return None; };
+    Some((a, b))
+}
+
+/// Evaluate both models on one batch, including each block's own bias row.
+pub fn forward(x: &Tensor, left: &Linear, right: &Linear) -> Option<(Tensor, Tensor)>
+    total_if { 2 < this-call.lock_limit }
+    ensures accepts {
+        specs.can_predict left.now x.now × specs.can_predict right.now x.now →
+            result ≡ Some (specs.prediction left.now x.now, specs.prediction right.now x.now)
+    }
+    ensures valid {
+        (a b : specs.Matrix) → result ≡ Some (a, b) →
+            specs.can_predict left.now x.now × specs.can_predict right.now x.now
+    }
+{
+    let (a, b) = thread::join(
+        move ||
+            ensures accepts {
+                specs.can_predict left.now x.now → result ≡ Some (specs.prediction left.now x.now)
+            }
+            ensures valid { (v : specs.Matrix) → result ≡ Some v → specs.can_predict left.now x.now }
+        { left.forward(x) },
+        move ||
+            ensures accepts {
+                specs.can_predict right.now x.now → result ≡ Some (specs.prediction right.now x.now)
+            }
+            ensures valid { (v : specs.Matrix) → result ≡ Some v → specs.can_predict right.now x.now }
+        { right.forward(x) },
+    );
+    let Some(a) = a else { return None; };
+    let Some(b) = b else { return None; };
+    Some((a, b))
+}
+
+/// Run full-batch SGD on two disjoint output blocks of the same input.
+/// The fork occurs once for the entire fit. Failure leaves both models intact.
+pub fn fit(
+    x: &Tensor, left: &Linear, y_left: &Tensor, right: &Linear, y_right: &Tensor,
+    rate: f64, steps: usize,
+) -> Option<(Linear, Linear)>
+    total_if { 2 < this-call.lock_limit }
+    ensures accepts {
+        specs.can_fit left.now x.now y_left.now rate steps
+        × specs.can_fit right.now x.now y_right.now rate steps →
+            result ≡ Some (specs.trained left.now x.now y_left.now rate steps,
+                           specs.trained right.now x.now y_right.now rate steps)
+    }
+    ensures valid {
+        (a b : specs.Layer) → result ≡ Some (a, b) →
+            specs.can_fit left.now x.now y_left.now rate steps
+            × specs.can_fit right.now x.now y_right.now rate steps
+    }
+{
+    let (a, b) = thread::join(
+        move ||
+            ensures accepts {
+                specs.can_fit left.now x.now y_left.now rate steps →
+                    result ≡ Some (specs.trained left.now x.now y_left.now rate steps)
+            }
+            ensures valid {
+                (v : specs.Layer) → result ≡ Some v → specs.can_fit left.now x.now y_left.now rate steps
+            }
+        { left.fit(x, y_left, rate, steps) },
+        move ||
+            ensures accepts {
+                specs.can_fit right.now x.now y_right.now rate steps →
+                    result ≡ Some (specs.trained right.now x.now y_right.now rate steps)
+            }
+            ensures valid {
+                (v : specs.Layer) → result ≡ Some v → specs.can_fit right.now x.now y_right.now rate steps
+            }
+        { right.fit(x, y_right, rate, steps) },
+    );
+    let Some(fitted_left) = a else { return None; };
+    let Some(fitted_right) = b else { return None; };
+    Some((fitted_left, fitted_right))
+}
