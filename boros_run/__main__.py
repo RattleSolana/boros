@@ -3,18 +3,29 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
 from verify.packet import Batch, zeros
-from .execution import Verifier, train
+from .execution import Verifier, Worker, train
 from .protocol import Assignment, History
-from .signing import (
-    digest, encode, generate, key_id, load_record, private_key, public_id, require, unique_write,
-)
+from .records import digest, encode, load_record, require, unique_write
+from .signing import generate, key_id, private_key, public_id
 
-DEFAULT_VERIFIER = Path(__file__).resolve().parents[1] / "bazel-bin/verify/verify"
+ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = Path(os.environ.get("BOROS_BIN_DIR") or ROOT / "runtime")
+DEFAULT_VERIFIER = (RUNTIME / "verify" if RUNTIME.is_dir() else ROOT / "bazel-bin/verify/verify")
+
+
+DEFAULT_TRAINER = (RUNTIME / "linear_fit" if RUNTIME.is_dir()
+                   else ROOT / "bazel-bin/examples/linear_fit/linear_fit")
+
+
+def local_worker(args):
+    # The explicit CSV option is retained for existing invocations only.
+    return args.worker if args.worker is not None else Worker(args.linear_fit)
 
 
 def demo(out, worker, verifier):
@@ -60,7 +71,7 @@ def run(args):
         print(generate(args.directory))
         return
     if args.command == "demo":
-        demo(args.out, args.worker, Verifier(args.verifier))
+        demo(args.out, local_worker(args), Verifier(args.verifier))
         return
     if args.command == "verify":
         checked = History.replay(args.checkpoint, args.expect, public_id(args.owner),
@@ -94,7 +105,7 @@ def run(args):
 
     history.check_parent(plan)
     if args.command == "work":
-        result = plan.work(private_key(args.key), args.worker)
+        result = plan.work(private_key(args.key), local_worker(args))
         unique_write(args.out, encode(result))
         print(digest(encode(result)))
     elif args.command == "check":
@@ -123,7 +134,7 @@ def arguments():
     for action, description in commands.items():
         cmd = sub.add_parser(action, help=description, description=description)
         cmd.add_argument("--verifier", type=Path, default=DEFAULT_VERIFIER,
-                         help="trusted pinned //verify binary, default bazel-bin/verify/verify")
+                         help="trusted pinned //verify binary, defaults to the local build or runtime")
         if action != "demo":
             cmd.add_argument("--data", required=True, type=Path, help="original numeric CSV")
             cmd.add_argument("--expect", required=action == "verify", help="trusted previous head")
@@ -138,7 +149,11 @@ def arguments():
         if action in ("work", "check", "combine"):
             cmd.add_argument("--plan", type=Path, required=True)
         if action in ("work", "demo"):
-            cmd.add_argument("--worker", type=Path, required=True, help="trusted local CSV program")
+            programs = cmd.add_mutually_exclusive_group()
+            programs.add_argument("--linear-fit", type=Path, default=DEFAULT_TRAINER,
+                                  help="trusted pinned LIN1 worker (default)")
+            programs.add_argument("--csv-worker", "--worker", type=Path, dest="worker",
+                                  help="explicitly use an experimental CSV worker")
         if action == "assign":
             cmd.add_argument("--outputs", type=int, required=True)
             cmd.add_argument("--rate", type=float, required=True)

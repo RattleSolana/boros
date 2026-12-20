@@ -1,0 +1,59 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌≤◌
+from Rattle.boros.specs use Layer, Matrix, can_fit, readable, trained, bytes
+from Rattle.checkpoint.specs use Float, read_word, unpack
+from native.List use length, take, drop
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, WritesOn, bytes_in, bytes_out, is_transfer
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use all
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+from std.Bool use true
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+-- The initial layer and complete input and target matrices determine
+-- every update. The result is the exact, readable checkpoint of that fit.
+abbrev pub Transition : Bytes → ℕ → ℕ → ℕ → ℕ → Float → Bytes → Type 0
+Transition body m k n steps rate out =
+    let size = 10 + (k * n + n) * 8 in
+    let rest = drop size body in
+    let x : Matrix = (m, k, unpack (m * k) (take (m * k * 8) rest)) in
+    let y : Matrix = (m, n, unpack (m * n) (drop (m * k * 8) rest)) in
+    (length body ≡ size + m * k * 8 + m * n * 8)
+    × (length out ≡ size)
+    × ((start : Layer) × readable start (take size body)
+        × can_fit start x y rate steps
+        × (out ≡ bytes (trained start x y rate steps))
+        × readable (trained start x y rate steps) out)
+
+abbrev pub Trained : Bytes → Bytes → Type 0
+Trained packet out =
+    (m : ℕ) × (k : ℕ) × (n : ℕ) × (t : ℕ)
+    × (16 ≤ length packet)
+    × (take 8 packet ≡ [ 76, 73, 78, 49, m, k, n, t ])
+    × (m ≤ 64) × (k ≤ 64) × (1 ≤ n) × (n ≤ 64) × (t ≤ 255)
+    × Transition (drop 16 packet) m k n t (read_word (drop 8 packet)) out
+
+abbrev pub Reading : List Exchange → Type 0
+Reading calls = (all (is_transfer "read" 0) calls ≡ true) × (bytes_out 1 calls ≡ [])
+
+-- Output starts only after a successful, zero-length read.
+abbrev pub Ended : List Exchange → Type 0
+Ended calls = Reading calls
+    × ((earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls)
+        × (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0))
+
+abbrev pub Processing : List Exchange → Type 0
+Processing calls = Reading calls ⊎ (
+    (before : List Exchange) × (out : Bytes) × (left : Bytes)
+    × Ended before × Trained (bytes_in 0 before) out
+    × WritesOn 1 out before calls left)
+
+-- Exit 0 certifies the exact byte streams at file descriptors 0 and 1.
+abbrev pub Completed : List Exchange → Type 0
+Completed calls = Trained (bytes_in 0 calls) (bytes_out 1 calls)
+    × ((before : List Exchange) × Ended before × WritesOn 1 (bytes_out 1 calls) before calls [])

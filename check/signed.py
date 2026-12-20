@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Exercise real CSV workers and proof-enabled replay with temporary local keys."""
+"""Exercise LIN1 or legacy CSV workers and replay with temporary local keys."""
 
 import argparse
 from copy import deepcopy
@@ -14,11 +14,10 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from boros_run.execution import Verifier, train
+from boros_run.execution import Verifier, Worker, train
 from boros_run.protocol import Assignment, History
-from boros_run.signing import (
-    authenticate, decode_record, digest, encode, key_id, load_record, private_key, sign,
-)
+from boros_run.records import decode_record, digest, encode, load_record
+from boros_run.signing import authenticate, key_id, private_key, sign
 from verify.packet import Batch, zeros
 
 
@@ -61,7 +60,8 @@ def run(folder, worker, binary):
     common = ["--data", data, "--verifier", binary]
     options = ["--owner", public[0], *common]
     assign = ["assign", "--key", owner, "--outputs", "3", "--rate", "0.125", *common]
-    work = ["work", "--worker", worker, *options]
+    command = ["--linear-fit", worker.path] if isinstance(worker, Worker) else ["--worker", worker]
+    work = ["work", *command, *options]
     first = folder / "one.bplan"
     a, b = folder / "a.breply", folder / "b.breply"
     state = folder / "one.brun"
@@ -78,6 +78,13 @@ def run(folder, worker, binary):
     cli(*combine, a, a, error="duplicate result")
     assignment = Assignment.open(load_record(first), identities[0], data)
     replies = [load_record(p) for p in (a, b)]
+    if isinstance(worker, Worker):
+        for reply in replies:
+            if reply["body"]["build"] != worker.expected:
+                raise AssertionError("wrong worker identity")
+        changed_worker = folder / "incorrect.worker"
+        changed_worker.write_bytes(b"not a worker")
+        reject("worker differs", Worker, changed_worker)
     body = deepcopy(replies[1]["body"])
     changed = bytearray.fromhex(body["result"])
     changed[-8] ^= 1
@@ -228,7 +235,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("worker", type=Path)
     parser.add_argument("verifier", type=Path)
+    parser.add_argument("--checked", action="store_true", help="use a pinned LIN1 worker")
     args = parser.parse_args()
+    worker = Worker(args.worker) if args.checked else args.worker.resolve()
     with TemporaryDirectory(prefix="boros-signed-test-") as tmp:
-        run(Path(tmp), args.worker.resolve(), args.verifier.resolve())
-    dimensions(args.worker.resolve(), args.verifier.resolve())
+        run(Path(tmp), worker, args.verifier.resolve())
+    dimensions(worker, args.verifier.resolve())

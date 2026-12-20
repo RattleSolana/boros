@@ -57,7 +57,7 @@ let accepted = model.check_transition(&x, &y, 0.125, 4, &bytes);
 
 Replay checks every output byte by repeating the updates. The [standalone verifier](verify/README.md) accepts new batches and checkpoints on standard input without recompilation. Its proof covers the input bytes read and the conditions for returning success. Two different learning rates and step counts can produce identical weights. To learn which history a worker claims, you also need a record of the run.
 
-[Exchange a signed run](boros_run/README.md) to record the coordinator's assignment and each worker's answer. A recipient can verify the signatures, replay every update from zero and resume from an independently pinned checkpoint digest. The demo uses two local workers. The Python orchestration and signing sit outside the Rattle proof.
+[Exchange a signed run](boros_run/README.md) to record the coordinator's assignment and each worker's answer. A recipient can verify the signatures, replay every update from zero and resume from an independently pinned checkpoint digest. The demo uses two local [proof-enabled workers](examples/linear_fit/README.md) and a separately built verifier. The Python orchestration and signing sit outside the Rattle proof.
 
 ### Share a batch across two threads
 
@@ -171,7 +171,7 @@ Open [the offline viewer](examples/classify/README.md#explore-the-model-in-your-
 | Build tensors and train a Linear layer | [Typed workflow](examples/workflow/README.md) | Proof-enabled |
 | Verify a claimed checkpoint by recomputation | [Replay](examples/replay/README.md) | Proof-enabled |
 | Check an external training result | [Standard-input verifier](verify/README.md) | Proof-enabled verifier, experimental CSV helper |
-| Check signed jobs and resume on a second host | [Multi-party run](boros_run/README.md) | Proof-enabled replay, experimental host and worker |
+| Check signed jobs and resume on a second host | [Multi-party run](boros_run/README.md) | Proof-enabled worker and replay, Python orchestration |
 | Backpropagate through Linear and ReLU layers | [Two-layer update](examples/pullback/README.md) | Proof-enabled |
 | Resume SGD with momentum | [Optimizer state](examples/momentum_fit/README.md) | Proof-enabled |
 | Train two output blocks concurrently | [Threads](examples/threads/README.md) | Proof-enabled |

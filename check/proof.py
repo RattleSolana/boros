@@ -22,6 +22,7 @@ PROGRAMS = [
     "examples/pullback",
     "examples/threads",
     "examples/momentum_fit",
+    "examples/linear_fit",
     "examples/sequential_fit",
     "examples/sequential_fit/verify_net",
     "examples/sequential_fit/train_net",
@@ -32,6 +33,20 @@ PROGRAMS = [
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
+    (
+        "examples/linear_fit/src/main.rt",
+        "start.fit(&x, &y, rate, steps)",
+        "start.fit(&x, &y, rate, 0)",
+        "goal returns-clause-sound",
+        "skipping all assigned Linear updates",
+    ),
+    (
+        "examples/linear_fit/src/main.rt",
+        "checkpoint::decode_values(targets, rows * outputs)",
+        "checkpoint::decode_values(features, rows * outputs)",
+        "goal returns-clause-sound",
+        "using the wrong targets in the Linear worker",
+    ),
     (
         "examples/sequential_fit/diff_net/src/main.rt",
         "Some(changes(&expected, claim))",
@@ -190,6 +205,8 @@ CONTROLS = [
 
 
 def sample(program):
+    if program == "examples/linear_fit":
+        return b"LIN1" + sample("verify")[4:-26]
     if program == "examples/sequential_fit/predict_net":
         header = struct.pack("<4s4B", b"PRD1", 1, 2, 1, 0)
         layer = b"BOROSLN1\x01\x01" + struct.pack("<dd", 3.0, 1.0)
@@ -218,6 +235,8 @@ def sample(program):
 
 
 def output(program):
+    if program == "examples/linear_fit":
+        return sample("verify")[-26:]
     if program == "examples/sequential_fit/diff_net":
         return bytes(18) + b"\x01" + bytes(7)
     if program == "examples/sequential_fit/predict_net":
@@ -270,7 +289,7 @@ def check(rattle, work, artifacts):
             if actual != output(program):
                 raise RuntimeError(f"Unexpected output from {target}")
             hashes[target] = digest(path)
-            if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net", "momentum_fit"):
+            if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net", "momentum_fit", "linear_fit"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
                     raise RuntimeError(f"Review the new verdict before updating the {target} pin")

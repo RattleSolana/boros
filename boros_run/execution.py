@@ -6,10 +6,10 @@ import struct
 import subprocess
 from tempfile import TemporaryDirectory
 
-from verify.packet import Batch, MAX_LAYER, layer, read
-from .signing import digest, require
+from verify.packet import Batch, HEADER, MAX_LAYER, layer, read
+from .records import digest, require
 
-VERDICT = Path(__file__).resolve().parents[1] / "verify" / "verdict.sha256"
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def columns(data, width, start, end):
@@ -47,7 +47,9 @@ def table(batch):
 
 
 def train(worker, batch, initial, steps, rate):
-    # Only the checked numerical schedule varies. The user selects the local executable.
+    if isinstance(worker, Worker):
+        return worker.fit(batch, initial, steps, rate)
+    # Compatibility with an explicitly selected, unproved CSV executable.
     worker = Path(worker).resolve(strict=True)
     build = digest(read(worker, 64 << 20))
     with TemporaryDirectory(prefix="boros-assignment-") as tmp:
@@ -63,12 +65,13 @@ def train(worker, batch, initial, steps, rate):
     return layer(result, batch.inputs, batch.outputs), build
 
 
-class Verifier:
-    """Only execute a trusted local copy of the exact pinned x86 program."""
+class _Pinned:
+    """Require the reviewed binary and check any accompanying verdict."""
 
-    def __init__(self, path):
+    def __init__(self, path, target, role):
         self.path = Path(path).resolve(strict=True)
-        self.expected = VERDICT.read_text(encoding="ascii").strip()
+        self.role = role
+        self.expected = (ROOT / target / "verdict.sha256").read_text(encoding="ascii").strip()
         self.check_binary()
         sidecar = self.path.with_name(self.path.name + ".verdict")
         if sidecar.exists():
@@ -77,7 +80,30 @@ class Verifier:
 
     def check_binary(self):
         require(digest(read(self.path, 4 << 20)) == self.expected,
-                "verifier differs from the pinned verdict")
+                f"{self.role} differs from the pinned verdict")
+
+
+class Worker(_Pinned):
+    """Train one assignment with the proof-enabled LIN1 worker."""
+
+    def __init__(self, path):
+        super().__init__(path, "examples/linear_fit", "worker")
+
+    def fit(self, batch, initial, steps, rate):
+        k, n = batch.inputs, batch.outputs
+        head = HEADER.pack(b"LIN1", batch.rows, k, n, steps, rate)
+        packet = head + layer(initial, k, n) + batch.features + batch.targets
+        self.check_binary()
+        proc = subprocess.run([self.path], input=packet, capture_output=True, timeout=30)
+        require(proc.returncode == 0 and not proc.stderr, "Rattle worker rejected the assignment")
+        return layer(proc.stdout, k, n), self.expected
+
+
+class Verifier(_Pinned):
+    """Replay an external claim with the independently pinned SGD1 executable."""
+
+    def __init__(self, path):
+        super().__init__(path, "verify", "verifier")
 
     def replay(self, batch, initial, output, steps, rate):
         packet = batch.packet(initial, output, steps, rate)

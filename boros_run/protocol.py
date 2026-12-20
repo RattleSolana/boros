@@ -8,9 +8,8 @@ import struct
 
 from verify.packet import BOUND, Batch, layer, read, size, zeros
 from .execution import join, shard, train
-from .signing import (
-    authenticate, decode_record, digest, encode, fields, key_id, require, sign, unhex, unique_write,
-)
+from .records import decode_record, digest, encode, fields, require, unhex, unique_write
+from .signing import authenticate, key_id, sign
 
 MAX_ROUNDS = 64
 MAX_HISTORY = 16 << 20

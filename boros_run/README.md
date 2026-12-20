@@ -2,7 +2,7 @@
 
 Two people can train different output columns without a shared process or a server. The coordinator signs a schedule. Each worker signs its own result. Anyone with the batch and the trusted coordinator key can check each reply, reassemble the model and check it again against the original problem. For a saved run the recipient also needs an independently trusted checkpoint digest.
 
-The [Rattle verifier](../verify/README.md) checks the binary64 calculation by recomputing it. The Python host uses [Ed25519 from cryptography](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ed25519/) to authenticate statements. The host, signatures, input preparation and file handling are outside the AnTT proof. This is an experimental protocol with no independent security audit.
+The [Rattle worker](../examples/linear_fit/README.md) trains each assignment. The [Rattle verifier](../verify/README.md) checks the binary64 calculation by recomputing it. The Python host uses [Ed25519 from cryptography](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ed25519/) to authenticate statements. The host, signatures, input preparation and file handling are outside the AnTT proof. This is an experimental protocol with no independent security audit.
 
 ## Run the two-worker demo
 
@@ -14,10 +14,8 @@ python3 -m venv "$run/env"
 . "$run/env/bin/activate"
 python3 -m pip install -r boros_run/requirements.txt
 sh scripts/link-rattle.sh "$RATTLE"
-bazel build --jobs=1 --lockfile_mode=error //verify
-sh examples/csv/build.sh "$RATTLE" "$run/boros"
-python3 -B -m boros_run demo --worker "$run/boros" --out "$run/demo"
-"$run/boros" inspect "$run/demo/parameters.bin"
+bazel build --jobs=1 --lockfile_mode=error //verify //examples/linear_fit
+python3 -B -m boros_run demo --out "$run/demo"
 ```
 
 The first worker computes one output and the second computes two. Replies arrive at the combiner in reverse slot order. After four updates and one resumed update, the weights are `[1.9375, -0.96875, 2.90625]` and the bias is `[0.96875, -0.96875, 1.9375]`. The full 58-byte layer must match uninterrupted training. The two checkpoint digests change each time because every demo uses new keys and assignments.
@@ -43,12 +41,12 @@ python3 -B -m boros_run assign --key "$run/owner" --data "$data" \
   --workers "$run/left/public.hex" "$run/right/public.hex" --out "$run/one.bplan"
 ```
 
-Send the signed plan to the workers. Each worker uses a trusted local CSV executable. No path to executable code is read from the plan.
+Send the signed plan to the workers. The default worker sends each partition to the pinned LIN1 program. Select another copy of the same checked executable with `--linear-fit PATH`. The legacy `--worker PATH` option explicitly selects an experimental CSV program. Each choice is local. A plan cannot select an executable.
 
 ```sh
 for name in left right; do
   python3 -B -m boros_run work --key "$run/$name" --owner "$owner" --data "$data" \
-    --plan "$run/one.bplan" --worker "$run/boros" --out "$run/$name.breply"
+    --plan "$run/one.bplan" --out "$run/$name.breply"
 done
 ```
 
@@ -80,7 +78,7 @@ python3 -B -m boros_run assign --key "$run/owner" --data "$data" \
   --workers "$run/right/public.hex" --out "$run/two.bplan"
 python3 -B -m boros_run work --key "$run/right" --owner "$owner" --data "$data" \
   --previous "$run/one.brun" --expect "$head1" --plan "$run/two.bplan" \
-  --worker "$run/boros" --out "$run/last.breply"
+  --out "$run/last.breply"
 head2=$(python3 -B -m boros_run combine --owner "$owner" --data "$data" \
   --previous "$run/one.brun" --expect "$head1" --plan "$run/two.bplan" \
   --replies "$run/last.breply" --out "$run/two.brun")
@@ -109,4 +107,4 @@ This version supports one fixed full batch for Linear regression, 1–64 rows, f
 
 Records are compact sorted-key JSON with ASCII strings, lowercase hexadecimal byte fields, integer counters and one terminal LF. [The signing code](signing.py) separates assignment and reply messages by domain. [The protocol](protocol.py) validates all fields and links. The host writes to a fresh file, syncs its content, links it at a new destination and syncs the directory. It requires a local filesystem supporting hard links and directory sync.
 
-Run `python3 -B check/signed.py "$run/boros" bazel-bin/verify/verify` to exercise the full exchange including a correctly signed but incorrect result, altered merges, malformed records, key rotation, old checkpoints and uneven output groups.
+Run `python3 -B check/signed.py bazel-bin/examples/linear_fit/linear_fit bazel-bin/verify/verify --checked` to exercise the full exchange including a correctly signed but incorrect result, altered merges, malformed records, key rotation, old checkpoints and uneven output groups.

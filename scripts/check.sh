@@ -29,6 +29,7 @@ python3 check/reference.py
 echo "=== Proof-enabled builds, executions and negative controls ==="
 python3 check/proof.py "$rattle" --artifacts "$out/verified"
 python3 check/verify.py "$out/verified/verify"
+python3 check/linear_fit.py "$out/verified/linear_fit" "$out/verified/verify"
 python3 check/sequential.py "$rattle" --replay "$out/verified/verify_net" \
     --train "$out/verified/train_net"
 python3 check/predict_net.py "$out/verified/predict_net"
@@ -40,6 +41,7 @@ python3 check/csv_cli.py "$out/unproved/boros"
 python3 check/classify.py "$out/unproved/classify"
 if python3 -c 'import cryptography' 2>/dev/null; then
     echo "=== Signed assignments, per-worker replay and checkpoint transfer ==="
+    python3 check/signed.py "$out/verified/linear_fit" "$out/verified/verify" --checked
     python3 check/signed.py "$out/unproved/boros" "$out/verified/verify"
 else
     echo "Skipping signed run tests. Install boros_run/requirements.txt to include them."
