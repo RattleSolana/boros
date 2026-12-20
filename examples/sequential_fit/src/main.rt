@@ -4,7 +4,7 @@
 #![total]
 
 use boros::{Linear, Tensor};
-use sequential::{Batch, check_transition, fit, forward, step, to_bytes};
+use sequential::{Batch, check_transition, fit, forward, from_bytes, step, to_bytes};
 
 fn train(layers: &[Linear], x: &Tensor, y: &Tensor) -> Vec<Linear>
     requires start { layers.now ≡ specs.initial }
@@ -12,6 +12,16 @@ fn train(layers: &[Linear], x: &Tensor, y: &Tensor) -> Vec<Linear>
     ensures { result ≡ specs.updated }
 {
     step(layers, x, y, 0.00390625).unwrap()
+}
+
+// The round-trip theorem applies to every supported stack, independent of
+// the values and dimensions in the numerical example below.
+fn reload(layers: &[Linear]) -> Vec<Linear>
+    requires depth { (1 ≤ length layers.now) × (length layers.now ≤ 64) }
+    ensures { result ≡ specs.normalized_layers layers.now }
+{
+    let payload = to_bytes(layers);
+    from_bytes(&payload, layers.len()).unwrap()
 }
 
 // Unequal samples make the order significant. From zeros, the first
@@ -53,5 +63,10 @@ fn main() -> u8
     let after = forward(&updated, &x).unwrap();
     if after.values()[0] != 0.0863037109375 { return 7; }
     if after.values()[1] != 6.760288238525391 { return 8; }
+    let loaded = reload(&updated);
+    let resumed = step(&loaded, &x, &y, 0.00390625).unwrap();
+    let prediction = forward(&resumed, &x).unwrap();
+    if prediction.values()[0] != 0.17748115080664834 { return 15; }
+    if prediction.values()[1] != 7.021594717410388 { return 16; }
     replay()
 }

@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Read a PRD1 request through EOF. On success, stdout holds only the
+//! predicted matrix in row-major, little-endian binary64 order.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use boros::Tensor;
+use core::slice::copy_chunk_at;
+use std::io;
+
+// The 8-byte header, a full 64 by 64 input, and 64 maximal layers.
+const LIMIT: usize = 2163336;
+
+#[total]
+fn encode(xs: &[f64]) -> Vec<u8>
+    requires size { length xs.now ≤ 4096 }
+    ensures { result ≡ specs.pack xs.now }
+    ensures size { length result ≡ length xs.now * 8 }
+{
+    let mut out = Vec::with_capacity(xs.len() * 8);
+    let mut i = 0;
+    while i < xs.len() {
+        out.extend_from_slice(&xs[i].to_le_bytes());
+        i += 1;
+    }
+    out
+}
+
+#[total]
+fn predict(packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Predicted packet.now out
+    }
+{
+    if packet.len() < 8 { return None; }
+    let [a, b, c, d, depth, rows, inputs, reserved] = copy_chunk_at(packet, 0);
+    if a != b'P' || b != b'R' || c != b'D' || d != b'1' || reserved != 0 { return None; }
+    if rows > 64 || inputs > 64 || depth == 0 || depth > 64 { return None; }
+    let m = rows as usize;
+    let k = inputs as usize;
+    let body = packet.split_at(8).1;
+    if body.len() < m * k * 8 { return None; }
+    let (features, model) = body.split_at(m * k * 8);
+    let Some(xs) = checkpoint::decode_values(features, m * k) else { return None; };
+    let Some(x) = Tensor::cpu(&xs, m, k) else { return None; };
+    let Some(layers) = sequential::from_bytes(model, depth as usize) else { return None; };
+    let Some(prediction) = sequential::forward(&layers, &x) else { return None; };
+    let values = prediction.values();
+    let n = prediction.cols();
+    if prediction.rows() != m || n == 0 || n > 64 || values.len() != m * n { return None; }
+    Some(encode(values))
+}
+
+fn receive() -> u8
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.Processing io.log }
+    ensures io { result ≡ 0 → specs.Completed io.new }
+{
+    let mut packet: Vec<u8> = Vec::new();
+    let mut block = [0; 4096];
+    loop {
+        let Ok(count) = io::read(0, &mut block) else { return 2; };
+        if count == 0 {
+            let Some(out) = predict(&packet) else { return 1; };
+            let Ok(()) = io::write_all(1, &out) else { return 2; };
+            return 0;
+        }
+        if packet.len() + count > LIMIT { return 1; }
+        packet.extend_from_slice(block.split_at(count).0);
+    }
+}
+
+fn main() -> u8
+    always io { specs.Own specs.Processing io.log }
+    ensures io { result ≡ 0 → specs.Completed (specs.all_calls io.log) }
+{
+    receive()
+}

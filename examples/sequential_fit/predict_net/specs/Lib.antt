@@ -1,0 +1,54 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌*◌, ◌≤◌
+from Rattle.boros.specs use Matrix, Layer, matrix_input
+pub from Rattle.checkpoint.specs use pack
+from Rattle.checkpoint.specs use unpack
+from Rattle.sequential.specs use represented, can_forward, output
+from native.List use length, take, drop
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, WritesOn, bytes_in, bytes_out, is_transfer
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use all
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+from std.Bool use true
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+-- Every output word comes from the specified network and feature row.
+-- The model occupies the entire suffix after the raw input matrix.
+abbrev pub Predicted : Bytes → Bytes → Type 0
+Predicted packet out =
+    (d : ℕ) × (m : ℕ) × (k : ℕ)
+    × (take 8 packet ≡ [ 80, 82, 68, 49, d, m, k, 0 ])
+    × (m ≤ 64) × (k ≤ 64)
+    × (let body = drop 8 packet in
+       let x : Matrix = (m, k, unpack (m * k) (take (m * k * 8) body)) in
+       (m * k * 8 ≤ length body) × matrix_input m k x.2
+       × ((ls : List Layer) × represented (drop (m * k * 8) body) d ls
+           × can_forward ls x
+           × (let y = output ls x in
+               (y.0 ≡ m) × (1 ≤ y.1) × (y.1 ≤ 64)
+               × (length out ≡ m * y.1 * 8) × (out ≡ pack y.2))))
+
+abbrev pub Reading : List Exchange → Type 0
+Reading calls = (all (is_transfer "read" 0) calls ≡ true) × (bytes_out 1 calls ≡ [])
+
+-- Output starts only after a successful, zero-length read.
+abbrev pub Ended : List Exchange → Type 0
+Ended calls = Reading calls
+    × ((earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls)
+        × (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0))
+
+abbrev pub Processing : List Exchange → Type 0
+Processing calls = Reading calls ⊎ (
+    (before : List Exchange) × (out : Bytes) × (left : Bytes)
+    × Ended before × Predicted (bytes_in 0 before) out
+    × WritesOn 1 out before calls left)
+
+-- Exit 0 certifies the exact byte streams at file descriptors 0 and 1.
+abbrev pub Completed : List Exchange → Type 0
+Completed calls = Predicted (bytes_in 0 calls) (bytes_out 1 calls)
+    × ((before : List Exchange) × Ended before × WritesOn 1 (bytes_out 1 calls) before calls [])

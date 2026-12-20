@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Three distinct scalar layers make reversal of the parameter list observable.
+pub from Rattle.sequential.specs use normalized_layers
 from Rattle.boros.specs use Matrix, Layer, zero_f
 from RattleIeee.Bits use of_bits
 from RattleIeee.Float use binary64, Float, neg

@@ -1,12 +1,13 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Operational semantics of a dense network with a linear readout.
-from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌+◌, ◌*◌
 pub from Rattle.boros.specs use Layer, Matrix
-from Rattle.boros.specs use Float, prediction, relu_all, bytes
+from Rattle.boros.specs use Float, prediction, relu_all, bytes, readable, parameters_of
 from Rattle.boros.specs use can_predict as admissible
 from Rattle.backward.specs use Gradient, can_linear, gradients, can_loss, loss_grad,
     can_relu, relu_grad, can_update, updated
-from native.List use length
+from native.List use length, take, drop
+from std.Path use ◌≡◌
 from std.List use List, [], ◌∷◌, ◌++◌, reverse
 
 abbrev hidden : Layer → Matrix → Matrix
@@ -98,3 +99,39 @@ can_fit ls bs = (1 ≤ length bs) × accepted ls bs
 abbrev pub payload : List Layer → List ℕ
 payload [] = []
 payload (layer ∷ tail) = bytes layer ++ payload tail
+
+-- Reconstruct the canonical one-row bias shape from its weight matrix.
+abbrev pub normalized : Layer → Layer
+normalized l = parameters_of l.0.0 l.0.1 l.0.2 l.1.2
+
+abbrev pub width : Layer → ℕ
+width l = 10 + (l.0.0 * l.0.1 + l.0.1) * 8
+
+abbrev pub complete : List ℕ → Layer → Type 0
+complete raw l =
+    (width l ≤ length raw)
+    × (take 2 (drop 8 raw) ≡ [ l.0.0, l.0.1 ])
+    × (l ≡ normalized l)
+    × readable l (take (width l) raw)
+
+abbrev pub records : List ℕ → List Layer → Type 0
+records raw [] = length raw ≡ 0
+records raw (l ∷ rest) = complete raw l × records (drop (width l) raw) rest
+
+abbrev pub parsed : List ℕ → ℕ → List Layer → Type 0
+parsed raw count ls = (length ls ≡ count) × records raw ls
+
+abbrev pub represented : List ℕ → ℕ → List Layer → Type 0
+represented raw count ls = (1 ≤ count) × (count ≤ 64) × parsed raw count ls
+
+abbrev pub decoded : List ℕ → ℕ → List Layer → List Layer → Type 0
+decoded raw count prefix out =
+    (ls : List Layer) × parsed raw count ls × (out ≡ prefix ++ ls)
+
+abbrev pub normalized_layers : List Layer → List Layer
+normalized_layers [] = []
+normalized_layers (l ∷ rest) = normalized l ∷ normalized_layers rest
+
+abbrev pub encodable : List Layer → Type 0
+encodable [] = Unit
+encodable (l ∷ rest) = readable l (bytes l) × encodable rest

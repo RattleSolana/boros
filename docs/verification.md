@@ -14,10 +14,11 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//verify`](../verify/README.md) | A normal exit 0 requires standard input reads through EOF and a valid SGD transition for exactly the bytes received. Input format and checked output are specified in [AnTT](../verify/specs/Lib.antt). |
 | [`//backward`](../backward/src/lib.rt) | Explicit matrix, broadcast, Linear, ReLU and summed squared error pullbacks, addition of shared gradients and simultaneous two-layer SGD |
 | [`//examples/pullback`](../examples/pullback/src/main.rt) | Whole x86 program exercising gradient addition, ReLU at zero, rejected inputs and two training steps with both layers reloaded between them. Exit code 0 |
-| [`//sequential`](../sequential/src/lib.rt) | Forward pass, simultaneous dense ReLU updates, ordered mini-batches, layer serialization and exact replay equivalence |
+| [`//sequential`](../sequential/src/lib.rt) | Forward pass, simultaneous dense ReLU updates, ordered mini-batches, full layer-stack round trip and exact replay equivalence |
 | [`//examples/sequential_fit`](../examples/sequential_fit/README.md) | Three-layer update with exact parameter checks, ordered two-batch training and inconsistent checkpoint rejection |
 | [`//examples/sequential_fit/train_net`](../examples/sequential_fit/train_net/specs/Lib.antt) | Normal exit 0 requires a valid FIT1 request, an end-of-input read and complete writes of the exact trained layers to stdout |
 | [`//examples/sequential_fit/verify_net`](../examples/sequential_fit/verify_net/specs/Lib.antt) | Normal exit 0 requires reading a complete SEQ1 request through EOF and a valid ordered training result with exact parameter bytes |
+| [`//examples/sequential_fit/predict_net`](../examples/sequential_fit/predict_net/README.md) | Normal exit 0 ties the exact binary64 output scores to the PRD1 request and its decoded models |
 | [`//parallel`](../parallel/src/lib.rt) | Two concurrent output blocks for matmul, prediction and full-batch Linear training. The contracts give the exact ordered serial results for admissible pairs. |
 | [`//examples/threads`](../examples/threads/README.md) | Both results against unsplit examples, a 128-column product, a 65-output fit and rejection when one block exceeds the numerical bounds. Exit code 0 |
 | [`//examples/products`](../examples/products/src/main.rt) | Whole x86 program with checked and preconditioned calls, invalid inputs and specific matrix and update results. Exit code 0 |

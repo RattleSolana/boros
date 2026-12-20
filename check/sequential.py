@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Check typed dense stacks, ordered SGD and optional SEQ1 replay on x86."""
+"""Check dense stacks, ordered SGD and optional FIT1 training and SEQ1 replay."""
 
 import argparse
 import hashlib
@@ -18,7 +18,7 @@ from toolchain import ROOT, build
 PRELUDE = r"""
 #![dialect(Rust)]
 use boros::{Linear, Tensor};
-use sequential::{Batch, check_transition, fit, forward, step, to_bytes};
+use sequential::{Batch, check_transition, fit, forward, from_bytes, step, to_bytes};
 fn model(layers: &[Linear]) {
     for byte in to_bytes(layers) { print!("{} ", byte); }
     println!("");
@@ -30,7 +30,43 @@ fn scores(layers: &[Linear], x: &Tensor) {
     println!("");
 }
 fn one() -> Tensor { Tensor::full(1, 1, 1.0).unwrap() }
+fn roundtrip(layers: &[Linear]) -> Vec<Linear> {
+    let encoded = to_bytes(layers);
+    let loaded = from_bytes(&encoded, layers.len()).unwrap();
+    assert!(to_bytes(&loaded) == encoded);
+    loaded
+}
+fn codec() {
+    let unusual = Linear::new(
+        Tensor::cpu(&[-0.0, f64::from_bits(1)], 2, 1).unwrap(),
+        Tensor::full(1, 1, -0.0).unwrap(),
+    ).unwrap();
+    let layers = [unusual, Linear::zeros(1, 3).unwrap()];
+    let mut encoded = to_bytes(&roundtrip(&layers));
+    for i in 0..encoded.len() {
+        assert!(from_bytes(&encoded[..i], 2).is_none());
+    }
+    for depth in [0, 1, 3, 65] {
+        assert!(from_bytes(&encoded, depth).is_none());
+    }
+    encoded.push(0);
+    assert!(from_bytes(&encoded, 2).is_none());
+    for i in [0, 8, 9, 34, 42, 43] {
+        let mut bad = to_bytes(&layers);
+        bad[i] = 255;
+        assert!(from_bytes(&bad, 2).is_none());
+    }
+    for value in [0x7ff8000000000000, 0x7ff0000000000000, 0x4c80000000000000] {
+        let mut bad = to_bytes(&layers);
+        bad[10..18].copy_from_slice(&f64::from_bits(value).to_le_bytes());
+        assert!(from_bytes(&bad, 2).is_none());
+    }
+    let mut maximum = Vec::new();
+    for _ in 0..64 { maximum.push(Linear::zeros(64, 64).unwrap()); }
+    assert!(roundtrip(&maximum).len() == 64);
+}
 fn main() {
+    codec();
     let unit = one();
     let wide = Tensor::full(1, 2, 1.0).unwrap();
     let layers = [Linear::zeros(1, 1).unwrap()];
@@ -64,9 +100,10 @@ CASE = r"""
     scores(&layers, &x);
     let single = step(&layers, &x, &y, rate).unwrap();
     model(&single);
-    let resumed = fit(&single, &batches[1..]).unwrap();
+    let loaded = roundtrip(&single);
+    let resumed = fit(&loaded, &batches[1..]).unwrap();
     let trained = fit(&layers, &batches).unwrap();
-    let claim = to_bytes(&trained);
+    let claim = to_bytes(&roundtrip(&trained));
     assert!(claim == to_bytes(&resumed));
     assert!(check_transition(&layers, &batches, &claim));
     assert!(!check_transition(&layers, &batches, &claim[1..]));
@@ -181,7 +218,7 @@ def differential(repo, tmp, code, expected):
         for i, (a, b) in enumerate(zip(actual, expected, strict=True)):
             if a != b:
                 raise AssertionError((mode, i, a, b))
-        print(f"{mode}: scores and checkpoint bytes match after 1, 2, 3 and 5 layers")
+        print(f"{mode}: scores, reloaded layers and resumed bytes match at depths 1, 2, 3 and 5")
 
 
 def replay_cases(requests):

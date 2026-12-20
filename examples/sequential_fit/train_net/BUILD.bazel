@@ -2,5 +2,7 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "train_net",
+    o3 = True,
+    fallback = False,
     deps = ["//examples/sequential_fit/net_packet", "@rattle//library/std"],
 )

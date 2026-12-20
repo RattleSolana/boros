@@ -5,10 +5,9 @@ from Prim.Native.Nat use ℕ, ◌≤◌, ◌-◌
 from Rattle.boros.specs use Layer, Matrix, Float
 from RattleOwnership.References use RefValue
 from native.List use length, take
-from std.List use List
+from std.List use List, ◌++◌
 from std.Path use ◌≡◌
 from std.Logic use ◌↔◌
-from std.List use ◌++◌
 from Rattle.sequential.crate.given use fit-given, to_bytes-given
 use Rattle.sequential.specs
 
@@ -32,6 +31,10 @@ fit = record {
 abbrev pub to_bytes {𝓁} : to_bytes-given {𝓁, _}
 to_bytes = record {
   loop-i = λ now. (now.i ≤ length now.layers.now)
-      × (now.out ≡ specs.payload (take now.i now.layers.now));
+      × (now.out ≡ specs.payload (take now.i now.layers.now))
+      × specs.encodable (take now.i now.layers.now);
   loop-i-measure = λ now. length now.layers - now.i;
 }
+
+abbrev pub decode-size : RefValue (List ℕ) → ℕ → List Layer → ℕ
+decode-size _ count _ = count

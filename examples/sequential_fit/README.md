@@ -22,7 +22,7 @@ printf '%s  %s\n' "$(cat examples/sequential_fit/verify_net/verdict.sha256)" "$v
 test ! -e "$verifier.verdict.axioms"
 ```
 
-The [example](src/main.rt) starts with scalar weights `[1, 2, 3]` and zero biases. For inputs `[-1, 1]` and targets `[1, 7]`, one SGD update with rate 1/256 reduces summed squared error from 2 to about 0.8923. The example's [contract](specs/Lib.antt) fixes all six updated parameters. A second case applies two different batches, checks the final claim and rejects the starting model as a claim.
+The [example](src/main.rt) starts with scalar weights `[1, 2, 3]` and zero biases. For inputs `[-1, 1]` and targets `[1, 7]`, one SGD update with rate 1/256 reduces summed squared error from 2 to about 0.8923. The example's [contract](specs/Lib.antt) fixes all six updated parameters. It also saves and reloads the stack, then checks a second update that reduces the error to about 0.6770. A separate case applies two different batches, checks the final claim and rejects the starting model as a claim.
 
 | Quantity | Before | After |
 | --- | --- | --- |
@@ -52,11 +52,24 @@ fn train_and_predict(layers: &[Linear], x: Tensor, y: Tensor, query: &Tensor) ->
 | `Batch::new(x, y, rate)` | Own the input tensor, target tensor and learning rate for one update. Validation happens in `fit`. |
 | `fit(&layers, &batches)` | Apply a nonempty slice of batches in order. Resume by passing the returned layers to another call. |
 | `to_bytes(&layers)` | Concatenate complete [BOROSLN1](../../docs/api.md#checkpoints) records in forward order. |
+| `from_bytes(&payload, depth)` | Decode exactly 1 to 64 complete records. A wrong depth, malformed record or trailing byte causes rejection. |
 | `check_transition(&layers, &batches, &claim)` | Accept exactly the byte payload obtained by a successful `fit`. |
 
 Each batch has up to 64 rows. Input width ranges from 0 to 64. Each layer has 1 to 64 outputs. Adjacent dimensions must match. Parameters must have magnitude at most 2^200. Tensor elements and tensor results must stay within 2^500 in magnitude. Rates must lie in [0, 2^500]. An invalid layer chain, batch or intermediate makes the entire fit return `None`. The original parameters remain available.
 
 The loss is **summed squared error**. To average over a nonempty batch, divide the base rate by the number of rows. The [pullbacks](../pullback/README.md) double each residual before reduction and set the ReLU derivative to zero at zero. Multiplications and additions use a fixed binary64 order. The single-layer `Linear::fit` recurrence doubles gradients after reduction. Use the same recurrence on both sides of a replay.
+
+## Save, reload and resume
+
+The layer payload stores all weights and biases. Each record gives its own shape. Supply the expected depth separately, along with the next ordered batches. The decoder validates each record. Forward and training calls check that adjacent shapes connect.
+
+```rust
+let payload = sequential::to_bytes(&trained);
+let Some(restored) = sequential::from_bytes(&payload, trained.len()) else { return None; };
+sequential::fit(&restored, &next_batches)
+```
+
+The [round-trip proof](../../sequential/proofs/Lib.antt) preserves layer order, every binary64 parameter and the one-row bias shape. The [example](src/main.rt) proves the save and load calls succeed for every supported stack depth. File storage, authentication and the choice of subsequent batches belong to the caller.
 
 ## Reproduce the handwriting model
 
@@ -108,4 +121,4 @@ Both executables allow 1 to 8,192 batches and at most 288 MiB per request. Here 
 python3 -B check/sequential.py "$RATTLE" --train "$trainer" --replay "$verifier" --digits "$run/digits"
 ```
 
-Omit `--digits` to run offline. The [test suite](../../check/sequential.py) compares the unproved baseline and optimized builds against ordered scalar calculations. It also exercises both proof-enabled executables with maximum dimensions, changed batch order, truncated frames, signed zero and invalid parameters. The optional digit check verifies the request digests, compares the trained bytes, runs the verifier and repeats with a one-bit change in the last bias.
+Omit `--digits` to run offline. The [test suite](../../check/sequential.py) compares the unproved baseline and optimized builds against ordered scalar calculations before and after a save and reload. It checks a 64-layer stack of 64 × 64 weights, short and malformed payloads, signed zero and a subnormal. It also exercises both proof-enabled executables with maximum dimensions, changed batch order, truncated frames, signed zero and invalid parameters. The optional digit check verifies the request digests, compares the trained bytes, runs the verifier and repeats with a one-bit change in the last bias.

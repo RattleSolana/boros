@@ -24,6 +24,7 @@ PROGRAMS = [
     "examples/sequential_fit",
     "examples/sequential_fit/verify_net",
     "examples/sequential_fit/train_net",
+    "examples/sequential_fit/predict_net",
     "verify",
 ]
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
@@ -142,6 +143,20 @@ CONTROLS = [
         "sending trained layers to the wrong file descriptor",
     ),
     (
+        "sequential/src/lib.rt",
+        "if raw.len() != 0 { return None; }",
+        "if raw.len() != 0 { return Some(prefix); }",
+        "goal returns-then-len-ne0-clause-valid",
+        "accepting trailing model bytes",
+    ),
+    (
+        "examples/sequential_fit/predict_net/src/main.rt",
+        "let values = prediction.values();",
+        "let values = x.values();",
+        "out ≡ pack (output",
+        "echoing features instead of the inferred scores",
+    ),
+    (
         "verify/src/main.rt",
         "copy_chunk_at(packet, 8);",
         "copy_chunk_at(packet, 0);",
@@ -152,6 +167,10 @@ CONTROLS = [
 
 
 def sample(program):
+    if program == "examples/sequential_fit/predict_net":
+        header = struct.pack("<4s4B", b"PRD1", 1, 2, 1, 0)
+        layer = b"BOROSLN1\x01\x01" + struct.pack("<dd", 3.0, 1.0)
+        return header + struct.pack("<dd", -1.0, 2.0) + layer
     if program in ("examples/sequential_fit/verify_net", "examples/sequential_fit/train_net"):
         start = b"BOROSLN1\x01\x01" + struct.pack("<dd", 1.0, 0.0)
         batch = struct.pack("<4B3d", 1, 1, 1, 0, 0.125, 1.0, 3.0)
@@ -172,6 +191,8 @@ def sample(program):
 
 
 def output(program):
+    if program == "examples/sequential_fit/predict_net":
+        return struct.pack("<dd", -2.0, 7.0)
     if program == "examples/sequential_fit/train_net":
         return b"BOROSLN1\x01\x01" + struct.pack("<dd", 1.5, 0.5)
     return b""
@@ -220,7 +241,7 @@ def check(rattle, work, artifacts):
             if actual != output(program):
                 raise RuntimeError(f"Unexpected output from {target}")
             hashes[target] = digest(path)
-            if target in ("verify", "verify_net", "train_net"):
+            if target in ("verify", "verify_net", "train_net", "predict_net"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
                     raise RuntimeError(f"Review the new verdict before updating the {target} pin")

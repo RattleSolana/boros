@@ -3,16 +3,18 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
-from Prim.Native.Nat use ℕ, zero, suc
-from Rattle.boros.specs use Layer, bytes
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌
+from Rattle.boros.specs use Layer, bytes, readable
 from Rattle.core.specs.Lemmas.Text.Pattern use same_bytes
 from Rattle.sequential.crate.needs use identical-returns-goal,
-    to_bytes-loop-i-preserved-goal, to_bytes-returns-goal
-from Rattle.sequential.specs use payload
-from native.List use get_elem?, take, take_of_length-le
+    to_bytes-loop-i-preserved-goal, to_bytes-returns-goal, to_bytes-returns-clause-roundtrip-goal,
+    decode-returns-then-count-eq0-clause-accepts-goal, decode-returns-then-count-eq0-clause-valid-goal,
+    decode-returns-clause-accepts-goal, decode-returns-clause-valid-goal
+from Rattle.sequential.specs use payload, normalized, normalized_layers, encodable, records, width
+from native.List use get_elem?, length, length-append, drop, take, take_of_length-le
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use none-ne-some, some, some-injective
-from std.Path use ap, sym, ◌≡◌, ◌∙◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
 
 pub identical-returns {𝓁} : identical-returns-goal {𝓁}
 identical-returns known =
@@ -28,16 +30,91 @@ extend (suc i) (a ∷ rest) l found =
     ap (λ tail. bytes a ++ tail) (extend i rest l found)
     ∙ sym (append_assoc (bytes a) (payload (take i rest)) (bytes l))
 
+-- The encoder gives the exact byte size and readability of each record.
+extend_encodable : (i : ℕ) (ls : List Layer) (l : Layer)
+    → get_elem? ls i ≡ some l → readable l (bytes l)
+    → encodable (take i ls) → encodable (take (suc i) ls)
+extend_encodable _ [] l found _ _ = absurd (none-ne-some l found)
+extend_encodable zero (a ∷ _) l found valid _ =
+    (rw (some-injective a l found) valid, tt)
+extend_encodable (suc i) (a ∷ rest) l found valid previous =
+    (previous.0, extend_encodable i rest l found valid previous.1)
+
+split : (xs ys : List ℕ)
+    → (take (length xs) (xs ++ ys) ≡ xs) × (drop (length xs) (xs ++ ys) ≡ ys)
+split [] _ = (refl, refl)
+split (x ∷ xs) ys =
+    let rest = split xs ys in
+    (ap (x ∷◌) rest.0, rest.1)
+
+fits : (xs ys : List ℕ) → length xs ≤ length (xs ++ ys)
+fits xs ys = omega only (length-append xs ys)
+
+encode_records : (ls : List Layer) → encodable ls
+    → (length (normalized_layers ls) ≡ length ls) × records (payload ls) (normalized_layers ls)
+encode_records [] _ = (refl, refl)
+encode_records (l ∷ rest) (first, tail) =
+    let more = encode_records rest tail in
+    let parts = split (bytes l) (payload rest) in
+    let size : width (normalized l) ≡ length (bytes l) = sym first.2 in
+    let raw = payload (l ∷ rest) in
+    let full = ap (λ n. take n raw) size ∙ parts.0 in
+    let suffix = ap (λ n. drop n raw) size ∙ parts.1 in
+    (ap suc more.0,
+     ((subst (λ n. n ≤ length raw) (sym size) (fits (bytes l) (payload rest)),
+       refl, refl, subst (readable (normalized l)) (sym full) first),
+      subst (λ r. records r (normalized_layers rest)) (sym suffix) more.1))
+
 pub to_bytes-loop-i-preserved {𝓁} : to_bytes-loop-i-preserved-goal {𝓁}
 to_bytes-loop-i-preserved known =
     let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
     let step = extend known.loop-i.i known.args.layers.now _ known.element-layers.is in
     (omega only (known.i.is, known.len.ensures.value, known.loop-i-test.is),
      rw (next, step, known.append.ensures.elements, known.loop-i.invariant.1,
-         known.to_bytes-bytes.ensures.value))
+         known.to_bytes-bytes.ensures.value),
+     rw next (extend_encodable known.loop-i.i known.args.layers.now _ known.element-layers.is
+         (rw known.to_bytes-bytes.ensures.value at known.to_bytes-bytes.ensures.readable)
+         known.loop-i.invariant.2))
 
 pub to_bytes-returns {𝓁} : to_bytes-returns-goal {𝓁}
 to_bytes-returns known =
     let done = take_of_length-le known.args.layers.now {i = known.loop-i.i}
         (omega only (known.len.ensures.value, known.loop-i-test.is)) in
     rw done at known.loop-i.invariant.1
+
+pub to_bytes-returns-clause-roundtrip {𝓁} : to_bytes-returns-clause-roundtrip-goal {𝓁}
+to_bytes-returns-clause-roundtrip known depth =
+    let done = take_of_length-le known.args.layers.now {i = known.loop-i.i}
+        (omega only (known.len.ensures.value, known.loop-i-test.is)) in
+    let encoded = rw done at known.loop-i.invariant.2 in
+    let same = rw done at known.loop-i.invariant.1 in
+    (depth.0, depth.1, rw same (encode_records known.args.layers.now encoded))
+
+pub decode-returns-then-count-eq0-clause-accepts {𝓁} : decode-returns-then-count-eq0-clause-accepts-goal {𝓁}
+decode-returns-then-count-eq0-clause-accepts known [] ok = rw append-nil
+decode-returns-then-count-eq0-clause-accepts known (l ∷ rest) ok =
+    absurd (omega only (known.if-count-eq0.is, ok.0))
+
+pub decode-returns-then-count-eq0-clause-valid {𝓁} : decode-returns-then-count-eq0-clause-valid-goal {𝓁}
+decode-returns-then-count-eq0-clause-valid known out ok =
+    ([], (sym known.if-count-eq0.is, sym known.len.ensures.value ∙ known.if-len-ne0.is),
+     rw append-nil (cc only ok))
+
+pub decode-returns-clause-accepts {𝓁} : decode-returns-clause-accepts-goal {𝓁}
+decode-returns-clause-accepts known [] ok = absurd (known.if-count-eq0.is (sym ok.0))
+decode-returns-clause-accepts known (l ∷ rest) ok =
+    let found = known.decode_layer-layer.ensures.accepts l ok.1.0 in
+    let same : known.in-Some.field-0.0 ≡ l = cc only (found, known.in-Some.is) in
+    let size : known.in-Some.field-0.1 ≡ width l = cc only (found, known.in-Some.is) in
+    let next = known.decode.ensures.accepts rest
+        (omega only ok.0, rw (known.split_at.ensures.rest, size) ok.1.1) in
+    rw (known.push.ensures.value, same, append_assoc) at next
+
+pub decode-returns-clause-valid {𝓁} : decode-returns-clause-valid-goal {𝓁}
+decode-returns-clause-valid known out ok =
+    let first = known.decode_layer-layer.ensures.valid _ _ known.in-Some.is in
+    let next = known.decode.ensures.valid out ok in
+    (known.in-Some.field-0.0 ∷ next.0,
+     (omega only (known.if-count-eq0.is, next.1.0),
+      (first.0, rw (known.split_at.ensures.rest, first.1) at next.1.1)),
+     rw (known.push.ensures.value, append_assoc) at next.2)

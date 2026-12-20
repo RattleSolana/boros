@@ -8,6 +8,7 @@
 use backward::{linear, relu, squared_error, LinearGrad};
 use boros::{Linear, Tensor};
 use core::marker::Model;
+use core::slice::copy_chunk_at;
 
 fn predict(first: &Linear, rest: &[Linear], x: &Tensor) -> Option<Tensor>
     ensures accepts {
@@ -150,6 +151,10 @@ pub fn fit(layers: &[Linear], batches: &[Batch]) -> Option<Vec<Linear>>
 /// Any surrounding application header stays outside this payload.
 pub fn to_bytes(layers: &[Linear]) -> Vec<u8>
     ensures { result ≡ specs.payload layers.now }
+    ensures roundtrip {
+        (1 ≤ length layers.now) × (length layers.now ≤ 64) →
+        specs.represented result (length layers.now) (specs.normalized_layers layers.now)
+    }
 {
     let mut out = Vec::new();
     let mut i = 0;
@@ -183,4 +188,56 @@ pub fn check_transition(layers: &[Linear], batches: &[Batch], claimed: &[u8]) ->
     let Some(updated) = fit(layers, batches) else { return false; };
     let expected = to_bytes(&updated);
     identical(expected.as_slice(), claimed)
+}
+
+fn decode_layer(raw: &[u8]) -> Option<(Linear, usize)>
+    ensures accepts {
+        (l : specs.Layer) → specs.complete raw.now l → result ≡ Some (l, specs.width l)
+    }
+    ensures valid {
+        (l : specs.Layer) (n : ℕ) → result ≡ Some (l, n) →
+            specs.complete raw.now l × (n ≡ specs.width l)
+    }
+{
+    if raw.len() < 10 { return None; }
+    let [rows, cols] = copy_chunk_at(raw, 8);
+    let k = rows as usize;
+    let n = cols as usize;
+    let size = 10 + (k * n + n) * 8;
+    if raw.len() < size { return None; }
+    let Some(layer) = Linear::from_bytes(raw.split_at(size).0) else { return None; };
+    if layer.weight().rows() != k || layer.weight().cols() != n { return None; }
+    Some((layer, size))
+}
+
+fn decode(raw: &[u8], count: usize, prefix: Vec<Linear>) -> Option<Vec<Linear>>
+    ensures accepts {
+        (ls : List specs.Layer) → specs.parsed raw.now count ls → result ≡ Some (prefix ++ ls)
+    }
+    ensures valid {
+        (out : List specs.Layer) → result ≡ Some out → specs.decoded raw.now count prefix out
+    }
+{
+    if count == 0 {
+        if raw.len() != 0 { return None; }
+        return Some(prefix);
+    }
+    let Some((layer, size)) = decode_layer(raw) else { return None; };
+    let mut layers = prefix;
+    layers.push(layer);
+    decode(raw.split_at(size).1, count - 1, layers)
+}
+
+/// Decode exactly the requested number of complete BOROSLN1 records.
+/// Forward and training calls check the connections between their shapes.
+pub fn from_bytes(raw: &[u8], depth: usize) -> Option<Vec<Linear>>
+    ensures accepts {
+        (ls : List specs.Layer) → specs.represented raw.now depth ls → result ≡ Some ls
+    }
+    ensures valid {
+        (ls : List specs.Layer) → result ≡ Some ls → specs.represented raw.now depth ls
+    }
+{
+    if depth == 0 || depth > 64 { return None; }
+    decode(raw, depth, Vec::new())
 }
