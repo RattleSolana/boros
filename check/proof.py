@@ -128,7 +128,7 @@ CONTROLS = [
         "rattle/tape/src/lib.rt",
         "if op == 26 && y.active { return None; }",
         "if op == 26 && x.active { return None; }",
-        "goal fails, where it asks for `(Rattle.tape.specs.at known.args.nodes.now known.args.b).4 ≡ false`",
+        "goal fails, where it asks for `◌≡◌ {A = Bool} (get_or known.args.nodes.now known.args.b (0, 0, 0, 0, false, (0, 0, []), [])).4 false`",
         "accepting a tracked attention mask",
     ),
     (
