@@ -64,7 +64,7 @@ class _Recurrent(Module):
         require(isinstance(h, Tensor) and h.shape == h_shape, f"expected hidden state {h_shape}")
         return h, c
 
-    def _project(self, x, names):
+    def _project(self, x, names, *, packed=False):
         weights = [getattr(self, k) for k in names]
         wi, wh = weights[:2]
         bi, bh = weights[2:4] if self.bias else (None, None)
@@ -76,7 +76,7 @@ class _Recurrent(Module):
             inputs = flat.reshape(*x.shape[:2], self._gate_size)
         else:
             inputs = F.linear(x, wi, bi)
-        if bh is not None and x.ndim > 1:
+        if bh is not None and x.ndim > 1 and not packed:
             bh = bh.expand(x.shape[-2], self._gate_size)
         return inputs, (wh.T, bh, projection)
 
@@ -188,24 +188,73 @@ class _Sequence(_Recurrent):
         """Parameter groups ordered by layer and then by direction."""
         return [[getattr(self, k) for k in names] for names in self._names]
 
+    def _packed_steps(self, projected, h, c, recurrent, sizes, reverse):
+        # Forward steps retire the shortest rows from the end. Reverse steps
+        # bring them back at their own last valid position, using their own hx.
+        h0, c0 = h, c
+        weight, bias, projection = recurrent
+        done_h, done_c = [], []
+        states = [None]*len(sizes)
+        offset = projected.shape[0] if reverse else 0
+        order = reversed(range(len(sizes))) if reverse else range(len(sizes))
+        for t in order:
+            n, old = sizes[t], h.shape[0]
+            if n < old:
+                if not reverse:
+                    done_h.append(h[n:])
+                    if c is not None:
+                        done_c.append(c[n:])
+                h = h[:n]
+                if c is not None:
+                    c = c[:n]
+            elif n > old:
+                h = cat((h, h0[old:n]))
+                if c is not None:
+                    c = cat((c, c0[old:n]))
+            # Reuse a single bias expansion while the active batch is unchanged.
+            if bias is not None and recurrent[1].shape != (n, self._gate_size):
+                recurrent = weight, bias.expand(n, self._gate_size), projection
+            start = offset-n if reverse else offset
+            offset = start if reverse else start+n
+            h, c = self._step(projected[start:start+n], h, c, recurrent)
+            states[t] = h
+        if done_h:
+            h = cat([h, *reversed(done_h)])
+        if done_c:
+            c = cat([c, *reversed(done_c)])
+        return _join(states, (projected.shape[0], self._output_size)), h, c
+
     def forward(self, input, hx=None):
-        require(isinstance(input, Tensor) and input.ndim in (2, 3),
-                "expected a dense rank-2 or rank-3 tensor. PackedSequence is unsupported")
-        require(input.shape[-1] == self.input_size, f"expected input width {self.input_size}")
-        single = input.ndim == 2
-        if single:
-            x = input.unsqueeze(1)
+        from .utils.rnn import PackedSequence
+
+        packed = isinstance(input, PackedSequence)
+        x = input.data if packed else input
+        require(isinstance(x, Tensor) and x.ndim in (2, 3),
+                "expected a dense rank-2 or rank-3 tensor or a PackedSequence")
+        require(x.shape[-1] == self.input_size, f"expected input width {self.input_size}")
+        single = not packed and x.ndim == 2
+        if packed:
+            require(x.ndim == 2, "expected packed rows of input vectors")
+            length, batch, rows = len(input._sizes), input._sizes[0], x.shape[0]
         else:
-            x = input.transpose(0, 1) if self.batch_first else input
-        length, batch, _ = x.shape
+            if single:
+                x = x.unsqueeze(1)
+            elif self.batch_first:
+                x = x.transpose(0, 1)
+            length, batch, _ = x.shape
+            rows = length*batch
         groups = self.num_layers*self._directions
         # Cheap lower bounds before building the unrolled graph. The normal
         # executor checks the exact totals including the surrounding model.
         steps = length*groups
         require(steps*(3 if self._kind == "RNN" else 10) <= MAX_NODES
-                and steps*batch*self._gate_size <= MAX_CELLS,
+                and rows*groups*self._gate_size <= MAX_CELLS,
                 "recurrent sequence exceeds graph limit. Use shorter chunks")
         h0, c0 = self._state(hx, (groups,) if single else (groups, batch))
+        if packed and input._order is not None and hx is not None:
+            h0 = h0.index_select(1, input._order)
+            if c0 is not None:
+                c0 = c0.index_select(1, input._order)
         if single:
             h0 = h0.unsqueeze(1)
             if c0 is not None:
@@ -217,29 +266,39 @@ class _Sequence(_Recurrent):
             for direction in range(self._directions):
                 index = layer*self._directions + direction
                 h, c = h0[index], c0[index] if c0 is not None else None
-                projected, recurrent = self._project(x, self._names[index])
-                states = [None] * length
-                order = range(length-1, -1, -1) if direction else range(length)
-                for t in order:
-                    h, c = self._step(projected[t], h, c, recurrent)
-                    states[t] = h
+                projected, recurrent = self._project(x, self._names[index], packed=packed)
+                if packed:
+                    output, h, c = self._packed_steps(projected, h, c, recurrent,
+                                                      input._sizes, direction)
+                else:
+                    states = [None] * length
+                    order = range(length-1, -1, -1) if direction else range(length)
+                    for t in order:
+                        h, c = self._step(projected[t], h, c, recurrent)
+                        states[t] = h
+                    output = _join(states, (length, batch, self._output_size))
                 hidden.append(h)
                 if c is not None:
                     memory.append(c)
-                outputs.append(_join(states, (length, batch, self._output_size)))
+                outputs.append(output)
             x = cat(outputs, -1) if self.bidirectional else outputs[0]
             if layer + 1 < self.num_layers:
                 x = F.dropout(x, self.dropout, self.training)
 
-        if single:
+        leading = (groups,) if single else (groups, batch)
+        h = _join(hidden, (*leading, self._output_size))
+        c = _join(memory, (*leading, self.hidden_size)) if memory else None
+        if packed:
+            x = input.with_data(x)
+            if input._inverse is not None:
+                h = h.index_select(1, input._inverse)
+                if c is not None:
+                    c = c.index_select(1, input._inverse)
+        elif single:
             x = x.squeeze(1)
         elif self.batch_first:
             x = x.transpose(0, 1)
-        leading = (groups,) if single else (groups, batch)
-        h = _join(hidden, (*leading, self._output_size))
-        if memory:
-            return x, (h, _join(memory, (*leading, self.hidden_size)))
-        return x, h
+        return x, h if c is None else (h, c)
 
 
 class RNN(_Sequence):

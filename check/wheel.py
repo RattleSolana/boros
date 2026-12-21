@@ -124,6 +124,7 @@ def test(tmp, verified, interpreter, archive):
     command([python, "-I", "-B", ROOT / "check/initialization.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/transformer.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/recurrent.py"], tmp)
+    command([python, "-I", "-B", ROOT / "check/packed.py"], tmp)
     assert runtime.resolve().is_relative_to(venv.resolve())
     command([binary, "resume", "first.bnet", "xor.csv", "--epochs", "30", "--out", "end.bnet"], tmp)
     assert (tmp / "end.bnet").read_bytes() == (tmp / "full.bnet").read_bytes()

@@ -15,7 +15,7 @@ MODULES = (
     "boros/_session.py", "boros/_mask.py", "boros/_graph.py", "boros/tensor.py", "boros/autograd.py",
     "boros/nn/__init__.py", "boros/nn/functional.py", "boros/nn/_spatial.py",
     "boros/nn/_attention.py", "boros/nn/_transformer.py", "boros/nn/_recurrent.py",
-    "boros/nn/init.py", "boros/nn/utils.py",
+    "boros/nn/init.py", "boros/nn/utils/__init__.py", "boros/nn/utils/rnn.py",
     "boros/utils/__init__.py", "boros/utils/data.py", "boros/safetensors.py",
     "boros/checkpoints.py", "boros/graph_run.py", "boros/classification.py",
     "boros/optim.py", "boros/lr_scheduler.py", "boros/wide.py", "boros_run/__init__.py", "boros_run/_resources.py",

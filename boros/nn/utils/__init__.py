@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Gradient clipping with validation before publishing any changes."""
+"""Gradient clipping and recurrent sequence utilities."""
 
 import math
 
 from boros_run.records import require
-from .._graph import evaluate
-from ..data import number
-from ..tensor import Tensor, stack
+from ..._graph import evaluate
+from ...data import number
+from ...tensor import Tensor, stack
+from . import rnn as rnn
 
 
 def _active(parameters):

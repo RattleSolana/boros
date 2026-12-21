@@ -1,6 +1,6 @@
 # Train a recurrent network
 
-Use `nn.RNN`, `nn.GRU` or `nn.LSTM` for a dense sequence. Use `nn.RNNCell`, `nn.GRUCell` or `nn.LSTMCell` to control one time step at a time. The modules run on the same binary64 CPU graph as [other custom models](autograd.md). Follow the [runtime setup](runtime.md#build-once) first.
+Use `nn.RNN`, `nn.GRU` or `nn.LSTM` for dense or [variable-length batches](#pack-variable-length-batches). Use `nn.RNNCell`, `nn.GRUCell` or `nn.LSTMCell` to control one time step at a time. The modules run on the same binary64 CPU graph as [other custom models](autograd.md). Follow the [runtime setup](runtime.md#build-once) first.
 
 For a full dataset, [read MNIST one row at a time](../examples/mnist/README.md#read-a-digit-one-row-at-a-time) and check 40,000 predictions in PyTorch.
 
@@ -99,6 +99,45 @@ Passing `(h, c)` directly lets gradients flow through both chunks. To limit the 
 
 A cell accepts one vector `(I,)` or a batch `(N,I)`. Its hidden state has shape `(H,)` or `(N,H)`. The RNN and GRU cells return the new hidden state. The LSTM cell receives and returns a pair of hidden and cell states with the same shape.
 
+## Pack variable-length batches
+
+Padding still updates a dense recurrent state. To skip padding in both directions, pack only the valid prefix of each example. This example trains on seven valid time steps across three signals. The labels in the unused positions deliberately fall outside the two classes.
+
+```python
+import boros as b
+from boros import nn
+from boros.nn import functional as F
+from boros.nn.utils import rnn
+
+signals = b.tensor([[[1], [-2], [0], [0]],
+                    [[-3], [1], [2], [-1]],
+                    [[2], [0], [0], [0]]], requires_grad=True)
+labels = b.tensor([[1, 0, -1, -1], [0, 1, 1, 0], [1, -1, -1, -1]])
+lengths = [2, 4, 1]
+
+def pack(batch):
+    return rnn.pack_padded_sequence(batch, lengths, batch_first=True, enforce_sorted=False)
+
+encoder = nn.LSTM(1, 4, proj_size=2, bidirectional=True)
+readout = nn.Linear(4, 2)
+rule = b.optim.AdamW([*encoder.parameters(), *readout.parameters()], lr=.01)
+encoded, (hidden, cell) = encoder(pack(signals))
+scores = readout(encoded.data)
+F.cross_entropy(scores, pack(labels).data).backward()
+assert signals.grad[0, 2:].abs().max().item() == 0
+assert scores.shape == (7, 2)
+padded, restored = rnn.pad_packed_sequence(encoded, batch_first=True, total_length=4)
+assert padded.shape == (3, 4, 4) and restored.tolist() == lengths
+assert hidden.shape == (2, 3, 2) and cell.shape == (2, 3, 4)
+rule.step()
+```
+
+The default expects nonincreasing lengths. With `enforce_sorted=False`, Boros sorts by decreasing length and keeps ties in input order. Supply initial states in the original batch order. Final states, padded results and returned lengths use that same order. `batch_first` controls the dense axes at packing and unpacking. Inside a `PackedSequence`, `.data` always holds the active rows for each time step. Here `.batch_sizes` is `[3, 2, 1, 1]`. Pack targets with identical lengths and ordering before computing a per-step loss.
+
+For a list of individual tensors, use `rnn.pack_sequence(items, enforce_sorted=False)` and `rnn.unpack_sequence(encoded)`. To stack the list directly, `rnn.pad_sequence` supports left or right padding. Pack only right-padded inputs. `pack_padded_sequence` accepts positive Python integer lengths or a detached Boros vector of integers. Metadata and returned lengths are detached binary64 tensors. Each length must fit the time axis. The total valid row count must fit 4,096 for packing and list padding. Larger batches and long unrolls can also hit the graph limits below.
+
+Run `python3 -B check/packed.py` for sequence isolation, invalid metadata, and exact AdamW replay with dropout. With PyTorch installed, `python3 -B check/packed_torch.py` compares packed rows, padded outputs, states and gradients. A PyTorch 2.16.0 CPU run checked 26,856 values in 25 packed cases and four padding cases. The largest absolute difference was 4.44 × 10⁻¹⁵.
+
 ## Continue from a checkpoint
 
 Run this after the predictor example. It saves the trained model, loads it into a fresh instance, and verifies that another update produces the same loss and checkpoint bytes. Use an unused path in a private persistent directory to keep a checkpoint beyond the example. Record the returned digest separately for [later verification](weights.md#resume-between-updates). If a stream needs its current hidden state or data cursor, save those separately.
@@ -136,7 +175,6 @@ The state dictionary follows PyTorch's parameter names, shapes and gate order. A
 - GRU packs reset, update and candidate rows. Reset multiplies the recurrent candidate projection including its recurrent bias.
 - LSTM packs input, forget, candidate and output rows. With `0 < proj_size < hidden_size`, `weight_hr_l0` and its counterparts project each hidden output before recurrence. The cell memory keeps its original width.
 - Dropout applies between stacked layers during training. With one layer a nonzero probability raises a warning and has no effect. `eval()` disables dropout. Use `b.no_grad()` to disable recording independently.
-- Supply equal-length dense sequences. Packed sequences are unsupported. A padded position still updates the recurrent state. Group sequences by length or handle valid positions explicitly with cells.
 - The input projection is shared across time and each recurrent step adds graph nodes. A graph can contain 4,096 nodes and 16,777,216 total primal elements, including surrounding layers and the loss. Each axis, packed gate width and combined output width must fit 4,096. Packed widths are `H`, `3*H` and `4*H` respectively. Larger models can reach the [storage and graph limits](autograd.md#scope-and-limits) sooner. Use shorter chunks with detached states or smaller batches.
 
 Run `python3 -B check/recurrent.py` for the gate equations, state ordering, dropout, chunk gradients, replay and checkpoint continuation. With PyTorch installed, run `python3 -B check/recurrent_torch.py` to compare forward results, gradients of inputs, initial states and parameters, and AdamW moments and updates. A CPU run with PyTorch 2.16.0 compared 82,213 values across 39 configurations and 12 updates. The largest absolute difference was 3.98 × 10⁻¹³. The comparison uses shared weights and deterministic dropout settings. Separate Boros checks exercise random dropout and exact continuation.
