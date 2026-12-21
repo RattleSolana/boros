@@ -1,0 +1,137 @@
+{
+  "rows": 60000,
+  "widths": [
+    784,
+    128,
+    10
+  ],
+  "batch_size": 128,
+  "steps": 469,
+  "lr": "0.1",
+  "dtype": "binary64",
+  "seed": 12345,
+  "shuffle_seed": 1709,
+  "loss": "cross_entropy",
+  "cpu": "Intel(R) Core(TM) i5-14400",
+  "logical_cpu": 2,
+  "boros": "0.2.0a17",
+  "threads": 1,
+  "python": "3.14.5",
+  "numpy": "2.5.0",
+  "torch": "2.16.0+cpu",
+  "torch_mkl": true,
+  "candle": "0.11.1",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "candle_sha256": "085f414772a0b824d4e5e3ee02680694608e9b624cc22cb4f03af05660ff404d",
+  "packet_sha256": "3a194d394f4d9e964732b16bc632fe0a72e73cd265350c937d7f4f44ded4ac46",
+  "programs": {
+    "dense_net": "1403a4bf758723ec09d1e5a3fe00f933a0902f354c368daceb2e152b429a6aee",
+    "permutation": "b8ce41b38a1730808713b2043663d2cc88cb66697cf0c2cdd5154a949e945e6a"
+  },
+  "files": {
+    "images.u8": "741c988805d008ac6e4c904b69001ba184c24b2c540a4ef403f4c71b676cf757",
+    "labels.u8": "1feba77c54802fa5339a11837ea4b2866434b83314ec45192930f1df69120c13",
+    "order.u16": "8506103a1b337fc1bf87b60e5476b2a401a1e04e2e7085fa1a6547e9f29d62e9",
+    "initial.f64": "dce16c23f34c5ec458e894c2b626992608512c941aee6610f3450dcb42ea5fa4"
+  },
+  "sources": {
+    "benchmark/mnist/measure.py": "738a32f81625c3d300c89f4f4e51a2cce9f608bbe1898bdca11e402ca39bc305",
+    "benchmark/mnist/candle/Cargo.toml": "d5ce44caed56ae71574f184d240deb71cef94c19ec67710fe8e5f535580024b1",
+    "benchmark/mnist/candle/Cargo.lock": "fff81e8113e4fac03dd958f981aa43da3e2c2eebd6d1f9dc6de414be40555b2f",
+    "benchmark/mnist/candle/src/main.rs": "c06592706fefaac71ad99079270e89e7e9f3430a019279551404c26ad2953361",
+    "boros/data.py": "87226629bbb9a8e43e5a54d5b88a6ba6375598223116ea3f614387de65f3acbf",
+    "boros/datasets.py": "5a88e1f736e48e8d1d23118db4eda594ccab9b3d6bd209e35db94e95009c11d5",
+    "boros/network.py": "d3d9e458b9f86bbd634caa290eadbfb01123467bddf8913e141fd76510196f50",
+    "boros/optim.py": "e02c89bae674daabdb7ba6c7cd4877199776682292a69ac8a1b1a7b0f7fe34ab",
+    "boros/runtime.py": "3bb60d9741f4e9350391dac6e4112aaaf5dac40584deab0cd08f28c069d0b93f",
+    "boros/wide.py": "9459c1e79d7925c50c8c67d0894deb9885211fb59ef22d593ae75e88c6ad2d31",
+    "boros/_transport.py": "557bc4547e7930a64ac3f5b8fe22303a37b3c175a1895b8bfab47f448106b9ec",
+    "boros/_version.py": "b264b86742771f9f2def251b9bf5ef8ce5f926297a4be7fd7b6cb10f4611fb0a"
+  },
+  "output_sha256": {
+    "boros": "d732d839d43ce9010740cc1384b9b8f518cbdf6e08527b0154f05755f825ffc0",
+    "torch": "d6781e1752d69138cd2a7bf47035a76e14c8c324a433b843bcbd0ea46d55fd7f",
+    "candle": "ac84a7b84142f964f830f0b15c58a0af262d22ca8b2b610868f6c32e6e12ba48",
+    "boros_packet": "d732d839d43ce9010740cc1384b9b8f518cbdf6e08527b0154f05755f825ffc0",
+    "torch_explicit": "dc92fc93bec87dbae4a08fb6ceb64c21045e7a7fbba430b4db3c9ef232ba2d86"
+  },
+  "max_absolute_error": {
+    "boros": 0.0,
+    "torch": 5.551115123125783e-16,
+    "candle": 4.996003610813204e-16,
+    "boros_packet": 0.0,
+    "torch_explicit": 5.551115123125783e-16
+  },
+  "rounds": [
+    {
+      "boros": 400695422,
+      "torch": 576967843,
+      "torch_explicit": 516236821,
+      "candle": 1276631171,
+      "boros_packet": 354954743
+    },
+    {
+      "torch": 576957147,
+      "candle": 1274068894,
+      "boros": 400263312,
+      "boros_packet": 354286137,
+      "torch_explicit": 517956327
+    },
+    {
+      "candle": 1275221385,
+      "boros_packet": 355316942,
+      "torch": 577229379,
+      "torch_explicit": 517420788,
+      "boros": 402019307
+    },
+    {
+      "boros_packet": 355431948,
+      "torch_explicit": 517724507,
+      "candle": 1278028273,
+      "boros": 399739199,
+      "torch": 576447508
+    },
+    {
+      "torch_explicit": 516085262,
+      "boros": 405296474,
+      "boros_packet": 355381648,
+      "torch": 576413994,
+      "candle": 1278672504
+    },
+    {
+      "boros_packet": 357266304,
+      "candle": 1281390639,
+      "torch_explicit": 521073995,
+      "torch": 575057381,
+      "boros": 399990261
+    },
+    {
+      "torch_explicit": 518003115,
+      "boros_packet": 355764405,
+      "boros": 401950972,
+      "candle": 1276395679,
+      "torch": 576559041
+    },
+    {
+      "boros": 399862000,
+      "torch_explicit": 517982203,
+      "torch": 576155134,
+      "boros_packet": 355762393,
+      "candle": 1281430975
+    },
+    {
+      "torch": 576040411,
+      "boros": 400115471,
+      "candle": 1281611829,
+      "torch_explicit": 518897802,
+      "boros_packet": 366119474
+    },
+    {
+      "candle": 1284708304,
+      "torch": 580267685,
+      "boros_packet": 367868876,
+      "boros": 402322812,
+      "torch_explicit": 517779780
+    }
+  ]
+}

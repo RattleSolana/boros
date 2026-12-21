@@ -2,7 +2,32 @@
 
 How long does it take to update all 101,770 parameters of a real digit classifier? Each method sees the same 60,000 images, initial parameters, class labels, row permutation and 469 minibatches. The model is 784 → 128 → 10 with ReLU, mean cross-entropy and plain SGD at 0.1. Each batch has 128 rows except the last 96. All methods use binary64 on a single logical CPU of an Intel Core i5-14400.
 
-## Compact rows and reusable datasets
+## Verified products and less copying
+
+[Prepared run](stream.json) · [Fresh run](stream_fresh.json) · [Boros 0.2.0a17](https://github.com/RattleSolana/boros/tree/7a86a38) · [Audit](audit.py)
+
+| Method | Prepared dataset | Fresh Boros data |
+| --- | ---: | ---: |
+| Boros Python `fit` | **353.930 ms** | **400.479 ms** |
+| PyTorch autograd | 576.482 ms | 576.503 ms |
+| PyTorch, explicit gradient | 517.737 ms | 517.868 ms |
+| Candle autograd | 1,278.520 ms | 1,278.350 ms |
+| Boros, prepared request | 349.640 ms | 355.597 ms |
+
+With the data prepared, the public Boros call delivered **1.63× PyTorch autograd throughput**, **1.46× explicit PyTorch** and **3.61× Candle**. It cleared the 1.5× target in all ten rounds against autograd and Candle and in zero rounds against the explicit PyTorch implementation. With fresh data the ratios were 1.44×, 1.29× and 3.19× respectively. All 101,770 parameters agreed within 5.56 × 10⁻¹⁶. These numbers measure one single-threaded, binary64 workload with sparse image inputs. They do not predict performance on dense data, GPUs or arbitrary models.
+
+Each column is a separate set of ten balanced rounds. The other frameworks start with resident data in both experiments. In the prepared column Boros begins with the validated dataset from `net.prepare(images, labels)`. In the fresh column the timer includes that input work. Both Python calls shuffle, encode the schedule, launch the checked program and move the resulting model back. The final row times an already assembled request as a diagnostic. It omits more work and is excluded from the throughput claims.
+
+### Where the time went
+
+| Boros version | Prepared dataset | Fresh data |
+| --- | ---: | ---: |
+| [0.2.0a16](https://github.com/RattleSolana/boros/tree/23393d7) · [prepared](tiled.json) · [fresh](tiled_fresh.json) | 392.826 ms | 460.532 ms |
+| [0.2.0a17](https://github.com/RattleSolana/boros/tree/7a86a38) · [prepared](stream.json) · [fresh](stream_fresh.json) | 353.930 ms | 400.479 ms |
+
+The first revision includes [tiled products](../../rattle/linalg/proofs/Tiled.antt) and [sparse rows](../../rattle/linalg/proofs/Sparse.antt) that share an ordered traversal across two blocks of 16 columns. The second uses the **same checked executable**. It sends sections of the request directly to an anonymous file, creates image row views on demand and interleaves uncached rows in small blocks. The prepared median fell by 9.9% and the fresh median by 13.0%. These four runs used logical CPU 2. The earlier results below used a different logical CPU and build of the same locked Candle sources. The audit requires identical input bytes and per-method output digests across all seven experiments.
+
+## Earlier compact rows and reusable datasets
 
 [Prepared dataset run](prepared.json) · [Fresh dataset run](compact.json) · [First wide trainer](baseline.json) · [Audit](audit.py)
 
@@ -38,7 +63,7 @@ Boros delivered 0.449× the throughput of PyTorch autograd and 0.992× that of C
 
 - PyTorch 2.16.0+cpu with MKL, and Candle 0.11.1 built in release mode for the local CPU, start with resident tensors, precomputed batch indices, a fresh model and an initialized optimizer. The timer includes gathering each batch, forward and backward passes and updates. Parameter extraction and the Candle process protocol are outside the timer.
 - The explicit PyTorch control computes the gradient of cross-entropy from the softmax and uses in-place matrix updates. The autograd methods also compute the scalar loss.
-- Boros uses the proof-checked Rattle trainer and an explicit gradient. The default call starts from compact uint8 images and labels. The timer includes validating and hashing data, generating the shuffle, encoding and sending the request, starting the process, decoding images, training and returning the new model. The prepared path starts with the request bytes ready. It still includes process startup, transport, decoding and returning the state.
+- Boros uses the proof-checked Rattle trainer and an explicit gradient. The default call starts from compact uint8 images and labels. The timer includes validating and hashing data, generating the shuffle, encoding and sending the request, starting the process, decoding images, training and returning the new model. The prepared-request diagnostic starts with the request bytes ready. It still includes process startup, transport, decoding and returning the state.
 - All methods exclude imports, disk loading, initialization, accuracy evaluation and replay. This measures training latency. The [12-epoch accuracy and replay experiment](../../examples/mnist/README.md) uses a different learning rate and momentum.
 
 Each method warms up once. NumPy checks every trained parameter against Boros with absolute tolerance 10⁻¹⁰ and relative tolerance 10⁻⁸. Every timed output must repeat its own warm-up SHA-256. Ten rounds balance method position and preceding method. Throughput ratios use medians. A 1.5× win requires at most two thirds of the other method's time.
@@ -57,4 +82,4 @@ python3 -B benchmark/mnist/measure.py --data data/mnist \
     --candle "$CARGO_TARGET_DIR/release/boros-mnist-candle" --out /tmp/mnist-timing.json
 ```
 
-Use a new output path. Repeat with `--reuse` for a prepared dataset. The [current Python driver](measure.py) adds that option. `python3 -B benchmark/mnist/audit.py` checks the published manifest, timing order, samples, measurement source and negative controls with the standard library. A record audit can detect changes to the published numbers. Reproduce the run to measure a different machine.
+Use a new output path. Repeat with `--reuse` for a prepared dataset. The [current Python driver](measure.py) records the transfer implementation. Use `--cpu 2` to select the same logical CPU as the two latest revisions. `python3 -B benchmark/mnist/audit.py` checks the published manifest, timing order, samples, measurement source and negative controls with the standard library. A record audit can detect changes to the published numbers. Reproduce the run to measure a different machine.

@@ -19,6 +19,7 @@ Boros records the bytes needed to recompute a numerical claim. A trusted startin
 ## Compare a workload
 
 - **Dense classification.** [MNIST](../benchmark/mnist/README.md) measures a complete 469-update training epoch. Compare prepared inputs and full data preparation separately. The high proportion of zero pixels benefits the sparse matrix path.
+- **Custom training.** The [regression benchmark](../benchmark/mlp/README.md) compares individual updates, a warm worker and two replayable schedules. Repeating a loss is useful when the data and masks are fixed. For different batches pass a sequence of losses.
 - **Many small matrices.** [Batched products](../benchmark/graph/README.md) measure forward evaluation and both seeded gradients. The checked runtime also transfers its inputs and results. A [session](autograd.md#reuse-a-worker) keeps a graph worker alive across calls.
 - **Training replay.** The [one-bit experiment](../examples/graph_train/README.md) shows why an unchanged prediction can hide a changed training state. Replay time is an additional cost.
 

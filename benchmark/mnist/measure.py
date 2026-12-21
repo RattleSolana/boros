@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 
-from boros import Sequential, optim, runtime, wide
+from boros import Sequential, __version__, optim, runtime, wide
 from boros.data import Dataset, Phase, order
 from boros.datasets import mnist
 from boros_run.records import require, unique_write
@@ -49,7 +49,8 @@ def source_files():
     return ["benchmark/mnist/" + name for name in
             ["measure.py", "candle/Cargo.toml", "candle/Cargo.lock", "candle/src/main.rs"]] + [
         "boros/" + name for name in
-        ["data.py", "datasets.py", "network.py", "optim.py", "runtime.py", "wide.py"]
+        ["data.py", "datasets.py", "network.py", "optim.py", "runtime.py", "wide.py",
+         "_transport.py", "_version.py"]
     ]
 
 
@@ -78,7 +79,7 @@ def torch_runs(images, labels, ids, initial):
     x = torch.from_numpy(np.frombuffer(images, dtype="u1").reshape(N, K).astype("float64") / 255.)
     y = torch.from_numpy(np.frombuffer(labels, dtype="u1").astype("int64"))
     batches = torch.tensor(ids, dtype=torch.long).split(BS)
-    assert torch.get_num_threads() == torch.get_num_interop_threads() == 1
+    require(torch.get_num_threads() == torch.get_num_interop_threads() == 1, "expected one thread")
     raw = torch.from_numpy(np.frombuffer(initial, dtype="<f8").copy())
     w, b, u, c = raw.split([K*HIDDEN, HIDDEN, HIDDEN*C, C])
     start = w.view(K, HIDDEN).T.contiguous(), b, u.view(HIDDEN, C).T.contiguous(), c
@@ -194,6 +195,7 @@ def run(args, fixture):
         "dtype": "binary64", "seed": 12345, "shuffle_seed": SEED, "loss": "cross_entropy",
         "cpu": next(row.split(":", 1)[1].strip() for row in Path("/proc/cpuinfo").read_text().splitlines()
                     if row.startswith("model name")), "logical_cpu": args.cpu,
+        "boros": __version__, "threads": 1,
         "python": platform.python_version(), "numpy": np.__version__, "torch": torch.__version__,
         "torch_mkl": torch.backends.mkl.is_available(), "candle": "0.11.1",
         "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
