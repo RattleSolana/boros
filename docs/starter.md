@@ -42,6 +42,12 @@ python3 -I my-network/train.py --out my-next-network
 
 Run scripts and Python archives only from trusted sources. To verify someone else's results, use **your** trusted Boros installation or checkout and the report digest you agreed on. The verifier treats their training script and runner as data and never runs them.
 
+## Replay across machines
+
+We trained this starter with Python 3.14.7 on an Apple Silicon Mac. On a separate x86-64 Linux machine, the pinned Rattle runtime replayed all 500 updates. The independently trained networks produced identical 1,392-byte `model.bnet` files, SHA-256 `4848757c6675b2b3e93ce5eb402295bc399e86482711ec7368addbf5195ecc69`.
+
+We also repeated the portable run and saved each state. A one-bit edit to the record at update 237 left the final model unchanged. Boros [found it in the training history](../examples/sequential_fit/README.md#check-every-starter-update). A normal project saves only the final checkpoint and schedule. Recording intermediate states is optional.
+
 ## Bring a CSV
 
 You need a column with the answer you want to predict and numeric inputs you would know when making each prediction. For example, a grower could predict the variety of a flower from its petal measurements.

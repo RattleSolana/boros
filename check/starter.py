@@ -109,6 +109,31 @@ class Starter(unittest.TestCase):
         assert digest(output.read_bytes()) == report["predictions_sha256"]
         self.cli("predict", moved, self.file, "--expect", head, "--out", output, reject="File exists")
 
+    def test_individual_updates(self):
+        from examples.sequential_fit import trail
+        self.cli("demo", "--out", self.out, "--engine", "portable")
+        path = self.tmp/"circle.trail"
+        script = ROOT/"examples/sequential_fit/trail.py"
+        recorded = subprocess.check_output([*PY, script, "record", self.out/"model.bnet", path],
+                                           text=True, timeout=15)
+        raw = path.read_bytes()
+        assert recorded.strip() == digest(raw)
+        expected = json.loads(script.with_suffix(".json").read_bytes())
+        assert run([*PY, script, "check", path, "--challenge"], self.tmp) == expected
+        assert len(raw) == 258000
+        with self.assertRaises(ValueError):
+            trail.first_difference(raw[:-1])
+        with self.assertRaises(ValueError):
+            trail.first_difference(raw+b"\0")
+        # An unrelated edit at another coordinate must work without the reference log.
+        for step, offset in ((1, 0), (52, 99), (500, 515)):
+            changed = bytearray(raw)
+            pos = (step-1)*trail.SIZE+offset
+            changed[pos] ^= 32
+            diff = trail.first_difference(bytes(changed))
+            assert diff["step"] == step and diff["file_byte"] == pos
+            assert diff["first"]["mask"] == "00100000"
+
     def test_time_regression(self):
         # Extreme values belong exclusively to the last two timestamps.
         self.file.write_text("day,units,cost\n" + "".join(

@@ -4,6 +4,29 @@
 
 On the [handwritten digit example](../classify/README.md), the trainer reproduced **all 38,500 parameter bytes** of the model after **7,200 updates**. [Changing one bit in the last bias](../../docs/one-bit.md) caused rejection even though every predicted label stayed the same. The model has 4,810 binary64 parameters in a 64 → 64 → 10 network.
 
+## Check every starter update
+
+A final checkpoint answers one question. Does training on the supplied batches reproduce these weights? A saved history lets us also ask whether **each individual update** agrees with its preceding state.
+
+We trained the [circle demo](../../docs/starter.md) on Apple Silicon and reproduced the model on x86-64 Linux. The [portable recorder](trail.py) repeats the same deterministic training while saving one 516-byte state per batch. The final state must match the supplied demo model. Run these commands from the Boros checkout on the recording machine.
+
+```sh
+python3 -B -m boros project demo --engine portable --out my-network
+python3 -B examples/sequential_fit/trail.py record my-network/model.bnet circle.trail
+```
+
+Send just `circle.trail` to an x86-64 Linux verifier with the same source and [pinned runtime](../../docs/runtime.md#build-once). This example fixes the synthetic dataset, initialization, shuffle and update schedule in code. The verifier takes no reference checkpoint or hash of the final weights.
+
+```sh
+python3 -B examples/sequential_fit/trail.py check circle.trail --challenge
+```
+
+Each successful [Rattle comparison](diff_net/README.md) returns a 516-byte XOR mask. Only an all-zero mask admits the next starting state. The first mismatch stops verification. The recorder writes 500 states in order without a file header. The [recorded result](trail.json) covers all **258,000 bytes**.
+
+With `--challenge`, the program first checks the complete run. Then it flips bit 0 in a copy of the first weight from update 237 and checks the altered history independently. The final state stays identical. Replay reports **update 237, byte 121,786**, where `01100101` became `01100100`. Update numbers start at one and byte offsets start at zero. To test a supplied history directly, omit `--challenge`. A mismatch returns status 1.
+
+The edit is in the saved history. We did not resume training from the edited weight. Each Rattle invocation checks one numerical transition. Python prepares batches, sequences the invocations and labels the changes. This checks consistency with the chosen task. It cannot prove who originally trained the model. Keep real training states private.
+
 ## Start with three layers
 
 From the repository root, follow the [compiler setup](../../README.md#run-the-proof) on x86-64 Linux. Then build the example, trainer and verifier.

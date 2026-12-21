@@ -25,6 +25,7 @@ __pycache__/
 *.brun
 *.bgraph
 *.gtr
+*.trail
 *.pyz
 *.bnet
 *.safetensors
