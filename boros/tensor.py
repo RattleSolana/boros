@@ -36,6 +36,8 @@ def _args(dims):
 
 
 def _read(data):
+    if type(data) is float or type(data) is int:
+        return (), struct.pack("<d", number("tensor element", data))
     if isinstance(data, Tensor):
         return data.shape, data._node.read()
     np = layout.numpy_array(data)
@@ -80,32 +82,44 @@ def _read(data):
 def _indices(index, size, *, negative=False):
     idx = as_tensor(index)
     require(isinstance(idx, Tensor) and not idx.requires_grad, "expected numeric indices without gradients")
+    low = -size if negative else 0
     result = []
     for v in memoryview(idx._node.read()).cast("d"):
-        require(v.is_integer() and (-size if negative else 0) <= v < size, "index out of bounds")
+        if not (v.is_integer() and low <= v < size):
+            raise ValueError("index out of bounds")
         result.append(int(v) % size)
     return idx.shape, result
 
 
-def _result(op, shape, *inputs, offsets=b""):
+def _result(op, shape, first, second=None, *, offsets=b""):
     shape = _shape(shape)
     recording = is_grad_enabled() and op != Op.ARGMAX
-    tracked = recording and any(x.requires_grad for x in inputs)
     # A no_grad subgraph may later meet the same leaf through a tracked path.
     # Cut it here so the checked tape cannot propagate through that edge.
-    parents = tuple(x._node if recording or not x._node.live else x.detach()._node
-                    for x in inputs)
+    left = first._node
+    if not recording and left.live:
+        left = first.detach()._node
+    if second is None:
+        parents = (left,)
+        tracked = left.tracked
+    else:
+        right = second._node
+        if not recording and right.live:
+            right = second.detach()._node
+        parents = (left, right)
+        tracked = left.tracked or right.tracked
     return Tensor._from(Node(op, shape, parents, tracked, offsets=offsets))
 
 
 def _pair(x, y):
-    other = y if isinstance(y, Tensor) else as_tensor(y)
-    require(isinstance(other, Tensor), "arithmetic requires a numeric tensor")
-    if x.shape == other.shape:
-        return x, other
-    shape = layout.broadcast(x.shape, other.shape)
+    if not isinstance(y, Tensor):
+        y = as_tensor(y)
+        require(isinstance(y, Tensor), "arithmetic requires a numeric tensor")
+    if x.shape == y.shape:
+        return x, y
+    shape = layout.broadcast(x.shape, y.shape)
     return (x if x.shape == shape else x._broadcast_to(shape),
-            other if other.shape == shape else other._broadcast_to(shape))
+            y if y.shape == shape else y._broadcast_to(shape))
 
 
 Maximum = namedtuple("Maximum", "values indices")
@@ -261,7 +275,8 @@ class Tensor:
             known = math.prod(_shape(tuple(d for d in shape if d != -1)))
             shape = tuple(self.numel() // known if d == -1 else d for d in shape)
         shape = _shape(shape)
-        require(math.prod(shape) == self.numel(), f"cannot reshape {self.shape} to {shape}")
+        if math.prod(shape) != self.numel():
+            raise ValueError(f"cannot reshape {self.shape} to {shape}")
         return self._identity() if shape == self.shape else _result(Op.RESHAPE, shape, self)
 
     view = reshape
@@ -499,6 +514,8 @@ class Tensor:
 
     @property
     def T(self):
+        if self.ndim == 2:
+            return _result(Op.TRANSPOSE, self.shape[::-1], self)
         return self.permute(tuple(reversed(range(self.ndim))))
 
     def t(self):
@@ -605,8 +622,10 @@ class Tensor:
 
     def __matmul__(self, other):
         other = as_tensor(other)
-        require(self.ndim and other.ndim and self.shape[-1] == other.shape[-2 if other.ndim > 1 else 0],
-                f"incompatible matmul shapes {self.shape} and {other.shape}")
+        if not self.ndim or not other.ndim or self.shape[-1] != other.shape[-2 if other.ndim > 1 else 0]:
+            raise ValueError(f"incompatible matmul shapes {self.shape} and {other.shape}")
+        if self.ndim == other.ndim == 2:
+            return _result(Op.MATMUL, (self.shape[0], other.shape[1]), self, other)
         a = self.unsqueeze(0) if self.ndim == 1 else self
         b = other.unsqueeze(1) if other.ndim == 1 else other
         batch = layout.broadcast(a.shape[:-2], b.shape[:-2])
@@ -617,6 +636,9 @@ class Tensor:
         # a copy of the weights for every item in the batch.
         if b.ndim == 2:
             rows = a.numel() // k
+            if rows <= 4096:
+                tile = a._reshape_if_needed((rows, k))
+                return _result(Op.MATMUL, (rows, n), tile, b)._reshape_if_needed(shape)
             pieces = []
             for start in range(0, rows, 4096):
                 size = min(4096, rows-start)

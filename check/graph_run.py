@@ -356,6 +356,26 @@ class Closed(TestCase):
         with self.assertRaisesRegex(ValueError, "assignment differs"):
             job(changed)
 
+    def test_large_assignment_payloads(self):
+        def job(*, verify=None, repeat=None, fill=1.):
+            p = nn.Parameter(.25)
+            rule = optim.SGD([p], lr=.01, momentum=.9)
+            # A 16 KiB input precedes a 4 KiB legacy index map in every step.
+            x = b.full((64, 32), fill)
+            loss = (x[:, 1:17] * p).square().mean()
+            return rule.run([loss]*3 if repeat is None else loss, repeat=repeat, verify=verify)
+
+        with patch("boros._layout.row_window", return_value=None):
+            legacy = job()
+        current, repeated = job(), job(repeat=3)
+        self.assertEqual(current.result, legacy.result)
+        self.assertEqual(current.result, repeated.result)
+        self.assertEqual(legacy, job(verify=legacy))
+        self.assertEqual(current, job(verify=current))
+        self.assertEqual(repeated, job(verify=repeated, repeat=3))
+        with self.assertRaisesRegex(ValueError, "assignment differs"):
+            job(verify=legacy, fill=2.)
+
     def test_column_operations_and_legacy_assignment(self):
         def job(verify=None):
             p = nn.Parameter(b.arange(5).reshape(1, 5, 1))

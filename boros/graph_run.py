@@ -169,6 +169,37 @@ class GraphRun:
         return run
 
 
+class _Request:
+    """Defer copying large immutable payloads until the final join.
+
+    The logical length includes the active tail so legacy assignment offsets
+    stay correct across any number of separate payloads.
+    """
+
+    __slots__ = ("parts", "size", "tail")
+
+    def __init__(self, header):
+        self.parts = [header]
+        self.size = 0
+        self.tail = header
+
+    def __len__(self):
+        return self.size + len(self.tail)
+
+    def extend(self, data):
+        # Buffer small writes to keep the number of fragments bounded.
+        if len(data) < 4096 or type(data) is not bytes:
+            self.tail.extend(data)
+        else:
+            self.size += len(self.tail) + len(data)
+            self.tail = bytearray()
+            self.parts.extend((data, self.tail))
+
+    def finish(self, steps):
+        struct.pack_into("<H", self.parts[0], 6, steps)
+        return b"".join(self.parts)
+
+
 def _initial(active, states, slots, limit, magic):
     size = sum(p.numel()*8*(1+slots) for p in active)
     require(size*2 + 4*len(active) + 26 <= _LIMIT, "graph replay exceeds 512 MiB")
@@ -180,7 +211,7 @@ def _initial(active, states, slots, limit, magic):
             packet.extend(bytes(8*p.numel()*slots))
         for slot in state.buffers:
             packet.extend(slot)
-    return packet, size
+    return _Request(packet), size
 
 
 def _rules(packet, active, states, rules, copies):
@@ -240,18 +271,17 @@ def train(optimizer, losses, max_grad_norm, verify, repeat):
         # GTR1 interleaves each graph with its rules. GTR2 puts the one
         # graph after the rules so every step can borrow the same bytes.
         if repeat is not None:
-            _rules(packet, active, states, rules, copies)
+            _rules(packet.tail, active, states, rules, copies)
         packet.extend(struct.pack("<H", len(nodes)-len(prefix)))
         for node in nodes:
             if node not in prefix:
                 frame(packet, ids, node, 0, expected=expected)
         if repeat is None:
-            _rules(packet, active, states, rules, 1)
+            _rules(packet.tail, active, states, rules, 1)
         steps += copies
         require(len(packet)+8+size+8*steps <= _LIMIT, "graph replay exceeds 512 MiB")
     require(steps, "expected at least one graph step")
-    struct.pack_into("<H", packet, 6, steps)
-    request = bytes(packet)
+    request = packet.finish(steps)
     del packet
     if verify is None:
         run = GraphRun(request, _invoke(request, size+8*steps))

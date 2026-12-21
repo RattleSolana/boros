@@ -121,7 +121,8 @@ def ordered(outputs, reverse):
             raise RuntimeError("a value needed for backward changed after the forward pass")
         if not after and node.parents and (reverse or node.data is None):
             stack.append((node, True))
-            stack.extend((parent, False) for parent in reversed(node.parents))
+            for parent in reversed(node.parents):
+                stack.append((parent, False))
             continue
         total += math.prod(node.shape)
         require(total <= MAX_CELLS, "graph exceeds 16,777,216 elements")
@@ -140,7 +141,9 @@ def reverse_order(output):
             continue
         if node.released:
             raise RuntimeError("graph already freed; use retain_graph=True on the first backward")
-        active.update(parent for parent in node.parents if parent.tracked)
+        for parent in node.parents:
+            if parent.tracked:
+                active.add(parent)
     return nodes, active
 
 
@@ -181,8 +184,10 @@ def frame(request, ids, node, flags, *, cached=False, expected=None):
             op = explicit
             payload = offsets(matrix(dims), (stride, 1), base)
     require(len(request) + 10 + len(payload) <= 512 << 20, "request exceeds 512 MiB")
-    request.extend(struct.pack("<BB4H", op, flags, a, b, *matrix(node.shape)))
-    request.extend(payload)
+    m, n = matrix(node.shape)
+    request.extend(struct.pack("<BB4H", op, flags, a, b, m, n))
+    if payload:
+        request.extend(payload)
 
 
 def evaluate(outputs, *, seed=None, requested=None, retain_graph=False):

@@ -287,16 +287,23 @@ def _categorical(input, target, weight, ignore_index, reduction, smooth, log_inp
     require(target.shape == shape and not target.requires_grad, "expected one class index per position")
     # A missing target uses the same no-edge sentinel as padded image patches.
     # This saves a dense one-hot target for every word in a sequence.
-    ids, positions, ignored = array("I"), array("I"), bytearray()
+    count = target.numel()
+    positions = array("I", [_layout.PADDING]) * count
+    ids = positions[:] if weight is not None else None
+    ignored = bytearray(count) if smooth else None
     for i, label in enumerate(memoryview(target._node.read()).cast("d")):
-        skip = label == ignore_index
-        require(skip or (label.is_integer() and 0 <= label < width), "invalid class index")
-        ignored.append(skip)
-        positions.append(_layout.PADDING if skip else i*width + int(label))
+        if label == ignore_index:
+            count -= 1
+            if smooth:
+                ignored[i] = 1
+            continue
+        if not (label.is_integer() and 0 <= label < width):
+            raise ValueError("invalid class index")
+        index = int(label)
+        positions[i] = i*width + index
         if weight is not None:
-            ids.append(_layout.PADDING if skip else int(label))
+            ids[i] = index
     losses = -logp._route(shape, positions.tobytes())
-    count = target.numel() - sum(ignored)
     if weight is not None:
         scale = weight._route(shape, ids.tobytes())
         losses = losses * scale

@@ -207,6 +207,17 @@ class Tensors(TestCase):
         with self.assertRaises(ValueError):
             embed(b.tensor(2, requires_grad=True))
 
+    def test_repeated_row_selection(self):
+        weights = nn.Parameter(b.arange(12).reshape(3, 4))
+        for ids in ([1, 2], [2, 0, 2, 1], [0, 1, 0, 0]):
+            weights.grad = None
+            out = F.embedding(ids, weights)
+            expected = [list(range(4*i, 4*i+4)) for i in ids]
+            self.assertEqual(out.tolist(), expected)
+            self.assertEqual(weights[[i-3 for i in ids]].tolist(), expected)
+            out.sum().backward()
+            self.assertEqual(weights.grad.tolist(), [[ids.count(i)]*4 for i in range(3)])
+
     def test_deep_graph(self):
         x = b.tensor(3, requires_grad=True)
         z = x

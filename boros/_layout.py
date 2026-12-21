@@ -8,7 +8,6 @@ import math
 import sys
 
 from boros_run.records import require
-from .data import integer
 
 MAX_CELLS = 1 << 24
 PADDING = 0xffffffff
@@ -18,7 +17,8 @@ def shape(dims):
     dims = tuple(dims)
     require(len(dims) <= 8, "tensor rank exceeds 8")
     for d in dims:
-        integer("dimension", d, 1, 4096)
+        if type(d) is not int or not 1 <= d <= 4096:
+            raise ValueError("dimension must be in 1..4096")
     matrix(dims)
     return dims
 
@@ -63,19 +63,24 @@ def numpy_export(raw, shape, storage, dtype, copy):
     return values.astype(values.dtype if dtype is None else dtype, copy=True)
 
 
+@lru_cache(maxsize=512)
 def strides(dims):
     return tuple(math.prod(dims[i+1:]) for i in range(len(dims)))
 
 
 def axis(dim, rank):
-    require(type(dim) is int and -rank <= dim < rank, f"invalid dimension {dim} for rank {rank}")
+    if type(dim) is not int or not -rank <= dim < rank:
+        raise ValueError(f"invalid dimension {dim} for rank {rank}")
     return dim % rank
 
 
 def axes(dim, rank):
     if dim is None:
         return tuple(range(rank))
-    given = (dim,) if type(dim) is int else tuple(dim)
+    if type(dim) is int:
+        selected = axis(dim, max(rank, 1))
+        return (selected,) if rank else ()
+    given = tuple(dim)
     result = tuple(axis(d, max(rank, 1)) for d in given)
     require(len(set(result)) == len(result), "repeated reduction axis")
     return result if result and rank else tuple(range(rank))
@@ -144,9 +149,10 @@ def row_window(dims, steps):
     return cols if stride is None else stride
 
 
+@lru_cache(maxsize=512)
 def expanded_steps(src, out):
     src = (1,) * (len(out)-len(src)) + src
-    return [s if d != 1 else 0 for d, s in zip(src, strides(src), strict=True)]
+    return tuple(s if d != 1 else 0 for d, s in zip(src, strides(src), strict=True))
 
 
 def expanded(src, out):
@@ -200,8 +206,22 @@ def index_map(src, dim, index_shape, indices):
     return array("I", (base + step*i for base, i in zip(origins, indices, strict=True))).tobytes()
 
 
+@lru_cache(maxsize=16)
+def _row_offsets(rows, width):
+    # At most 4 MiB of u32 offsets in total. Never retain an index tensor.
+    return tuple(array("I", range(start, start+width)).tobytes()
+                 for start in range(0, rows*width, width))
+
+
 def select_map(src, dim, indices):
     width = math.prod(src[dim+1:])
+    if dim == 0 and width == 1:
+        return array("I", indices).tobytes()
+    # Reuse contiguous row offsets for small embedding tables. Keep the
+    # table no larger than the requested map and bound the join's work list.
+    if dim == 0 and src[0] <= len(indices) <= 4096 and src[0]*width <= 65536:
+        table = _row_offsets(src[0], width)
+        return b"".join(map(table.__getitem__, indices))
     outer = math.prod(src[:dim])
     data = array("I")
     for i in range(outer):
