@@ -5,6 +5,7 @@
 import math
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 
 import numpy as np
@@ -14,6 +15,7 @@ if not sys.flags.isolated:
 
 import boros as b
 from boros.data import LIMIT
+from boros.utils.data import ArrayDataset, DataLoader, Subset, TensorDataset, default_collate
 
 
 class Arrays(TestCase):
@@ -101,6 +103,86 @@ class Arrays(TestCase):
         with self.assertRaises(ValueError):
             b.from_numpy(values)
         self.assertEqual(b.tensor(values, dtype=b.bool).tolist(), [False, True])
+
+
+class ArrayBatches(TestCase):
+    def test_only_materialize_selected_rows(self):
+        rows = np.arange(60_000, dtype=">i4")
+        pixels = np.arange(60_000 * 6, dtype=np.float32).reshape(-1, 3, 2)[:, ::-1]
+        mask = rows % 2 == 0
+        dataset = ArrayDataset(pixels, rows, mask)
+        self.assertEqual(len(dataset), 60_000)
+        self.assertEqual(dataset[-1][1].item(), 59_999.)
+        self.assertEqual(dataset[:3][2].tolist(), [True, False, True])
+        self.assertEqual(dataset[0][2].shape, ())
+        indices = [59999, 1, 1, 7]
+        selected = Subset(dataset, indices)
+        [(x, y, flags)] = DataLoader(selected, batch_size=4)
+        self.assertEqual(x.tolist(), pixels[indices].tolist())
+        self.assertEqual(y.tolist(), indices)
+        self.assertEqual(flags.tolist(), mask[indices].tolist())
+        self.assertEqual(flags.dtype, b.bool)
+        pixels[0] = np.inf
+        pixels[59999] = 0
+        self.assertNotEqual(x[0].tolist(), dataset[59999][0].tolist())
+        self.assertEqual(next(iter(DataLoader(selected, batch_size=2)))[0][0].tolist(),
+                         np.zeros((3, 2)).tolist())
+        with self.assertRaises(ValueError):
+            next(iter(DataLoader(dataset, batch_size=1)))
+
+    def test_memmap_header_and_deterministic_resume(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rows.bin"
+            values = np.arange(5_040, dtype=np.float32)
+            values.tofile(path)
+            disk = np.memmap(path, dtype=np.float32, mode="r", shape=(5_040, 1))
+            dataset = ArrayDataset(disk, memoryview(values))
+            disk.resize((720, 7))
+            values.resize((2520, 2))
+            self.assertEqual(dataset[0][0].shape, (1,))
+            self.assertEqual(dataset[0][1].shape, ())
+            loader = DataLoader(dataset, batch_size=256, shuffle=True, seed=314)
+            batches = [(x.numpy().tobytes(), y.numpy().tobytes()) for x, y in loader.iter_epoch(3)]
+            self.assertEqual([len(t[1]) for t in batches], [256*8]*19 + [176*8])
+            self.assertTrue(all(a == b_ for a, b_ in batches))
+            self.assertEqual(batches[8:], [(x.numpy().tobytes(), y.numpy().tobytes())
+                                          for x, y in loader.iter_epoch(3, start_batch=8)])
+            del dataset, loader, disk
+
+    def test_collate_nested_arrays_and_masks(self):
+        samples = [{"data": np.arange(2)+i, "label": np.uint8(i),
+                    "valid": np.array([False, bool(i)]), "flag": i == 0} for i in range(3)]
+        batch = default_collate(samples)
+        self.assertEqual(batch["data"].tolist(), [[0., 1.], [1., 2.], [2., 3.]])
+        self.assertEqual(batch["label"].tolist(), [0., 1., 2.])
+        self.assertEqual(batch["valid"].tolist(), [[False, False], [False, True], [False, True]])
+        self.assertEqual(batch["flag"].tolist(), [True, False, False])
+        dataset = TensorDataset(batch["data"], batch["valid"])
+        for a, c in zip(next(iter(DataLoader(dataset, 3))), default_collate(list(dataset)), strict=True):
+            self.assertEqual(a.tolist(), c.tolist())
+        for values in ([batch["flag"], batch["valid"]], [np.ones(1), np.ones(2)],
+                       [np.ones(1), np.array([True])], [True, 0], [np.array([1j])]):
+            with self.assertRaises(ValueError):
+                default_collate(values)
+
+    def test_bounded_before_copy(self):
+        valid = np.ones((8, 2))
+        for args in ((), (None,), (np.array(1.),), (valid, valid[:4]), (np.ma.array(valid),),
+                     (valid.astype(object),), (valid + 1j,), (np.zeros((3, 0)),),
+                     (np.broadcast_to(0., (1, 4097)),), (np.zeros((1,)*9),)):
+            with self.assertRaises(ValueError):
+                ArrayDataset(*args)
+        large = np.broadcast_to(0., (4097, 4096, 4096))
+        dataset = ArrayDataset(large)
+        with self.assertRaises(ValueError):
+            next(iter(DataLoader(dataset, batch_size=4096, shuffle=True)))
+        with self.assertRaises(ValueError):
+            dataset[:]
+        with self.assertRaises(ValueError):
+            default_collate([large[0], large[1]])
+        with self.assertRaises(TypeError):
+            dataset[True]
+        self.assertEqual(len(DataLoader(ArrayDataset(valid[:0]), 2)), 0)
 
 
 if __name__ == "__main__":

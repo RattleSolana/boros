@@ -125,6 +125,21 @@ for x, y in loader:
 
 Each new iterator advances the epoch. To reconstruct a saved position directly, call `loader.iter_epoch(epoch, start_batch=offset)` with zero-based indices. Save the next cursor with [the training snapshot](weights.md#resume-between-updates) and keep the same dataset, batch size, seed and `drop_last` setting. Iterating from a cursor does not advance the automatic counter. The single-process loader also accepts custom datasets with `__len__` and `__getitem__`, a custom `collate_fn`, `Subset` and integer-length `random_split`.
 
+For larger datasets use `ArrayDataset`. This example reads a batch of 128 images from 60,000 rows. The same loader accepts memory-mapped `.npy` arrays opened with `np.load(path, mmap_mode="r")`.
+
+```python
+import numpy as np
+from boros.utils.data import ArrayDataset, DataLoader
+
+images = np.zeros((60_000, 1, 28, 28), dtype=np.uint8)
+labels = np.arange(len(images)) % 10
+loader = DataLoader(ArrayDataset(images, labels), batch_size=128, shuffle=True, seed=7)
+x, y = next(iter(loader))
+assert x.shape == (128, 1, 28, 28) and y.shape == (128,)
+```
+
+`ArrayDataset` borrows plain NumPy arrays, memory maps or memory views. Each batch is an independent copy. Numeric values become binary64 without scaling. Boolean arrays become masks. The batch must fit the tensor limits. The loader checks the selected values as it reads them. Keep source values fixed between reads to reproduce a run. Shuffling keeps an index per sample in memory. For custom datasets the default collator also stacks matching real arrays and masks.
+
 The [Optdigits CNN](../examples/cnn/README.md) uses (batch, channels, height, width) images and (output channels, input channels per group, height, width) filters. `Conv2d` accepts stride, dilation, groups and the padding modes `zeros`, `reflect`, `replicate` and `circular`. Nonzero modes materialize the padded axes, which must fit 4,096. `padding="same"` requires unit stride. Filter and pooling windows support up to 4,096 elements per row. Convolution materializes patches, so the total graph limit can require smaller batches. `MaxPool2d` ignores padding and returns the first tied pixel. Its optional indices are detached offsets within the channel. `BatchNorm1d` and `BatchNorm2d` use population variance for training and update the running variance with the sample correction. Use `model.eval()` for inference.
 
 ## Attend to a sequence
