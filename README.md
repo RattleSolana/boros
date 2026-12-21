@@ -21,13 +21,19 @@ Train a model, pass the checkpoint to another machine and replay the updates to 
 
 ## Try it
 
-From this checkout with Python 3.11+, [train your first neural network](docs/starter.md). No dataset or package install is needed.
+Give your coding agent one request.
+
+> Use the [Boros skill](.agents/skills/boros/SKILL.md) from https://github.com/RattleSolana/boros to make me a neural network. Show me a prediction and check how well it learned.
+
+[Install the skill](docs/starter.md#use-your-agent) to reuse it across projects. It starts with an example or uses a local CSV. You keep the code, model and runner.
+
+Prefer a command? From this checkout with Python 3.11+, run
 
 ```sh
 python3 -B -m boros project demo --out my-network
 ```
 
-The model learned to recognize points inside a circle. It got **190 of 200** unseen points right. Always choosing the most common training label got 88. The folder includes editable code, a checkpoint and a standalone runner. [Use your own CSV](docs/starter.md#bring-a-csv) to predict categories or numbers.
+The demo needs no dataset or Python packages. It learns to recognize points inside a circle. It got **190 of 200** unseen points right. Always choosing the most common training label got 88. [Use your own CSV](docs/starter.md#bring-a-csv) to predict categories or numbers.
 
 Without a native runtime the starter uses portable Python. A Python replay checks consistency. To require the proof-enabled programs, use `--engine rattle` with the setup below.
 

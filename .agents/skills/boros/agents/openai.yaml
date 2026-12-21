@@ -1,0 +1,4 @@
+interface:
+  display_name: "Boros"
+  short_description: "Train and replay a neural network with Boros"
+  default_prompt: "Use $boros to build a neural network, test it against a baseline and replay the training."

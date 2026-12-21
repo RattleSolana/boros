@@ -26,6 +26,7 @@ fi
 cd "$root"
 echo "=== Python reference models ==="
 python3 -B check/repository.py
+python3 -B check/agent_skill.py
 python3 check/reference.py
 python3 -B check/mnist.py
 echo "=== Proof-enabled builds, executions and negative controls ==="

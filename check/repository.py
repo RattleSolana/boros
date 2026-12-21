@@ -25,7 +25,8 @@ def anchors(path):
 
 
 def check_links():
-    guides = [ROOT / "README.md", ROOT / "rattle/README.md", ROOT / "verify/README.md",
+    guides = [ROOT / "README.md", ROOT / ".agents/skills/boros/SKILL.md",
+              ROOT / "rattle/README.md", ROOT / "verify/README.md",
               ROOT / "boros_run/README.md", *ROOT.glob("docs/*.md"), *ROOT.glob("examples/**/README.md"),
               *ROOT.glob("benchmark/**/README.md"), ROOT / "benchmark/overview.md"]
     checked = 0

@@ -1,5 +1,23 @@
 # Your first neural network
 
+## Use your agent
+
+Start with a coding agent that can run Python 3.11 or newer. Paste this request into the agent.
+
+> Use the Boros skill at https://github.com/RattleSolana/boros/tree/main/.agents/skills/boros to build my first neural network. Try it on something it has never seen and show me how to use it again.
+
+To install the [skill](../.agents/skills/boros/SKILL.md) for repeated use, choose your agent in the [Agent Skills CLI](https://github.com/vercel-labs/skills).
+
+```sh
+npx skills add RattleSolana/boros --skill boros
+```
+
+For Codex, you can also open this repository and invoke `$boros` from the checkout. For a specific task, try “Use Boros to predict variety from petal length and width in my local flowers.csv. Keep the rows private and compare against always guessing the most common variety.”
+
+The [standalone launcher](../.agents/skills/boros/scripts/start.py) uses an installed Boros release or fetches one pinned source revision from GitHub. It checks a digest over the Python sources, notices and verdict pins before importing them. No file or model is uploaded by Boros. For an offline start, use a trusted local checkout. Python training works without a separate MCP server or compiler.
+
+## Start from a checkout
+
 **Start with Python 3.11 or newer.** From the [Boros checkout](../README.md), run
 
 ```sh
