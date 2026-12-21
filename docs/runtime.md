@@ -118,6 +118,8 @@ print(end.predict_proba(x))
 
 To reuse a dataset, call `data = model.prepare(x, y)` once. The result works with `model.fit(data)`, `trained.verify(data)`, `trained.diagnose(data)` and `trained.evaluate(data)`. It snapshots mutable inputs, validates rows and caches the digest. For eligible dense v2 requests it also caches the packed table, up to 96 MiB. Reuse requires matching input/output widths, task, scale and data encoding. The optimizer and hidden widths can change between experiments. A checkpoint still requires the original ordered rows to resume. Expanded replay builds fresh batches from the snapshot.
 
+On Linux the dense trainer can write the header, model, data and schedule directly to an anonymous file. Uncached indexed data is interleaved in blocks of at most 1,024 rows, aiming for 512 KiB per block. A request larger than 96 MiB or unavailable anonymous storage uses a pipe. Fallback is possible only before launching the program. Both transports send the same bytes.
+
 With `scale=255`, a contiguous two-dimensional unsigned-byte buffer such as a NumPy uint8 image array stays packed until Rattle divides its entries by 255. Other arrays follow the ordinary binary64 path. For replay supply the same ordered rows and encoding. A packed image matrix and an equivalent list of already converted values have different data identities.
 
 ## Train from CSV

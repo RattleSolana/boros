@@ -3,7 +3,9 @@
 
 from dataclasses import dataclass
 import hashlib
+from itertools import chain, pairwise
 import math
+import operator
 import struct
 
 from boros_run.records import require
@@ -78,7 +80,22 @@ def rows(values, width, scale=1.0):
     return tuple(result)
 
 
+def _one_hot(label, width):
+    return bytes(label * 8) + struct.pack("<d", 1.0) + bytes((width-label-1) * 8)
+
+
 def classes(labels, width):
+    if type(labels) in (bytes, bytearray, memoryview):
+        view = memoryview(labels)
+        if view.ndim == 1 and view.format == "B":
+            require(len(view) <= MAX_ROWS, "too many labels")
+            # Validate and encode the same snapshot, including read-only views
+            # of a mutable bytearray. No other dtype bypasses number().
+            ids = view if type(view.obj) is bytes else view.tobytes()
+            used = set(ids)
+            require(not used or max(used) < width, "class label outside output width")
+            options = {i: _one_hot(i, width) for i in used}
+            return tuple(map(options.__getitem__, ids))
     options = {}
     result = []
     for i, label in enumerate(labels, 1):
@@ -90,7 +107,7 @@ def classes(labels, width):
         require(label.is_integer(), f"expected an integer label at row {i}")
         label = int(label)
         if label not in options:
-            options[label] = bytes(label * 8) + struct.pack("<d", 1.0) + bytes((width-label-1) * 8)
+            options[label] = _one_hot(label, width)
         result.append(options[label])
     return tuple(result)
 
@@ -105,7 +122,7 @@ def initialize(widths, seed):
     """Uniform weights at scale 1/sqrt(fan-in), with all biases initially zero."""
     stream = sequence(seed)
     result = bytearray()
-    for k, n in zip(widths, widths[1:]):
+    for k, n in pairwise(widths):
         result.extend(b"BOROSLN1" + bytes([k, n]))
         denom = (2**30) * math.sqrt(k)
         result.extend(pack([(next(stream) - 2**30) / denom for _ in range(k*n)])
@@ -152,6 +169,35 @@ def merge(phases, phase):
     return (*phases, phase)
 
 
+@dataclass(frozen=True, slots=True)
+class _ByteRows:
+    """An immutable flat snapshot. Create row views only when consumed."""
+
+    _flat: memoryview
+    width: int
+
+    def __len__(self):
+        return len(self._flat) // self.width
+
+    def __iter__(self):
+        flat, width = self._flat, self.width
+        for i in range(0, len(flat), width):
+            yield flat[i:i+width]
+
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            return tuple(self[i] for i in range(*key.indices(len(self))))
+        i = operator.index(key)
+        if i < 0:
+            i += len(self)
+        if not 0 <= i < len(self):
+            raise IndexError("feature row out of range")
+        return self._flat[i*self.width:(i+1)*self.width]
+
+    def batch(self, start, end):
+        return self._flat[start*self.width:end*self.width]
+
+
 def feature_rows(values, model):
     """Keep contiguous unsigned-byte images compact when the divisor is exactly 255."""
     width = model.widths[0]
@@ -166,7 +212,7 @@ def feature_rows(values, model):
             require(columns == width, f"expected {width} feature columns")
             # A read-only view alone can still have a mutable backing object.
             flat = buf.cast("B") if type(buf.obj) is bytes else memoryview(buf.tobytes())
-            return tuple(flat[i:i+width] for i in range(0, len(flat), width)), True
+            return _ByteRows(flat, width), True
     return rows(values, width, model.scale), False
 
 
@@ -176,7 +222,7 @@ class Dataset:
 
     k: int
     n: int
-    x: tuple
+    x: tuple | _ByteRows
     y: tuple
     packed: bool
     count: int
@@ -189,7 +235,6 @@ class Dataset:
         return (model.widths[0], model.widths[-1], model.scale, model.classifier, model._wide)
 
     def __init__(self, features, targets, model, *, cache=False):
-        from itertools import chain
         k, n = model.widths[0], model.widths[-1]
         x, packed = feature_rows(features, model)
         y = classes(targets, n) if model.classifier else rows(targets, n)

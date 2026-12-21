@@ -60,6 +60,7 @@ BOROS_BIN_DIR="$out/verified" python3 -B check/transformer.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/recurrent.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/packed.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/transport.py
+BOROS_BIN_DIR="$out/verified" python3 -B check/dense_data.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/session.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/checkpoints.py
 BOROS_BIN_DIR="$out/verified" python3 -B examples/graph/spirals.py

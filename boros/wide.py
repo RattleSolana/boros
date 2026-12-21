@@ -3,12 +3,14 @@
 
 from array import array
 from dataclasses import dataclass
+from itertools import chain, islice, pairwise
 import math
 import struct
 import sys
 
 from boros_run.records import digest, require
 from . import optim, runtime
+from ._transport import Packet
 from .data import LIMIT, feature_rows, number, order, sequence
 
 MAX_PACKET = 512 << 20
@@ -35,7 +37,7 @@ class Block:
 def layout(widths, slots):
     """Parameter-major order, with optimizer tensors immediately after each value."""
     pos = 0
-    for layer, (k, n) in enumerate(zip(widths, widths[1:]), 1):
+    for layer, (k, n) in enumerate(pairwise(widths), 1):
         for field, rows in (("weight", k), ("bias", 1)):
             for slot in range(slots + 1):
                 end = pos + 8 * rows * n
@@ -44,7 +46,7 @@ def layout(widths, slots):
 
 
 def size(widths, slots):
-    result = 8 * (slots + 1) * sum((k+1)*n for k, n in zip(widths, widths[1:]))
+    result = 8 * (slots + 1) * sum((k+1)*n for k, n in pairwise(widths))
     require(result <= MAX_STATE, "parameters and optimizer state exceed 192 MiB")
     return result
 
@@ -53,7 +55,7 @@ def initialize(widths, seed, slots):
     size(widths, slots)
     values = sequence(seed)
     data = bytearray()
-    for k, n in zip(widths, widths[1:]):
+    for k, n in pairwise(widths):
         if seed:
             divisor = (2**30) * math.sqrt(k)
             weights = array("d", ((next(values) - 2**30) / divisor for _ in range(k*n)))
@@ -119,22 +121,43 @@ def _batches(data, phases, start_epoch, replay):
             epoch += count
 
 
+class _Rows:
+    """Write uncached indexed tables in the same feature/target row order as the digest."""
+
+    def __init__(self, data, width):
+        self.data, self.width = data, width
+
+    def __len__(self):
+        return self.data.count * self.width
+
+    def __iter__(self):
+        pairs = zip(self.data.x, self.data.y, strict=True)
+        fields = chain.from_iterable(pairs)
+        block = 2 * min(1024, max(1, (512 << 10) // self.width))
+        while part := b"".join(islice(fields, block)):
+            yield part
+
+
 def _chunks(model, data, phases, epoch, completed, replay, expanded):
+    """Return materialized tables for callers that need a complete wire image."""
+    for table, steps, count, rows in _sections(model, data, phases, epoch, completed, replay, expanded):
+        if isinstance(table, _Rows):
+            table = Packet(table).materialize()
+        yield table, steps, count, rows
+
+
+def _sections(model, data, phases, epoch, completed, replay, expanded):
     """Bound the working set without splitting an update or resetting the optimizer."""
     slots = model.optimizer.slots
     width = len(data.x[0]) + len(data.y[0])
-    work = sum(k*n for k, n in zip(model.widths, model.widths[1:]))
+    work = sum(k*n for k, n in pairwise(model.widths))
     room = MAX_PACKET - 2*size(model.widths, slots) - 4*(len(model.widths)-1) - 24
     capacity = min(MAX_INDEX, min(MAX_TABLE, room) // width)
     indexed = not expanded and data.count <= capacity
     coeffs = optim.coefficients(model.optimizer, completed)
     table = bytearray()
-    if indexed and data.table is not None:
-        table = data.table
-    elif indexed:
-        for x, y in zip(data.x, data.y, strict=True):
-            table.extend(x)
-            table.extend(y)
+    if indexed:
+        table = data.table if data.table is not None else _Rows(data, width)
     count = visits = 0
     steps = bytearray()
     for lr, ids in _batches(data, phases, epoch, replay):
@@ -171,23 +194,19 @@ def execute(model, initial, data, phases, epoch, completed, *, claim=None, diffe
     remaining = sum(p.updates(data.count) for p in phases)
     slots = model.optimizer.slots
     programs = {}
-    chunks = _chunks(model, data, phases, epoch, completed, claim is not None, expanded)
+    chunks = _sections(model, data, phases, epoch, completed, claim is not None, expanded)
     for table, steps, count, rows in chunks:
         remaining -= count
         final = claim is not None and remaining == 0
-        packet = bytearray()
+        prefix = ()
         name = "dense_net"
         if final:
             require(len(claim) == len(current), "claim and initial state sizes differ")
             name = "dense_diff" if differences else "dense_verify"
-            packet.extend(struct.pack("<4sI", b"DIF2" if differences else b"DVR2", len(claim)))
-            packet.extend(claim)
-        packet.extend(HEADER.pack(b"DTR2", len(model.widths)-1, slots,
-                                  model.loss == "cross_entropy", data.packed,
-                                  data.k, data.n, count, rows))
-        packet.extend(_framed(current, model.widths, slots))
-        packet.extend(table)
-        packet.extend(steps)
+            prefix = (struct.pack("<4sI", b"DIF2" if differences else b"DVR2", len(claim)), claim)
+        header = HEADER.pack(b"DTR2", len(model.widths)-1, slots, model.loss == "cross_entropy",
+                             data.packed, data.k, data.n, count, rows)
+        packet = Packet(*prefix, header, _framed(current, model.widths, slots), table, steps)
         require(len(packet) <= MAX_PACKET, "training batch exceeds packet capacity")
         if name not in programs:
             programs[name] = runtime.executable(name)
@@ -221,25 +240,24 @@ def predict(model, features, method, reference=None, *, prepared=False, state=No
     # Keep the combined activation stack reasonable on wide models.
     batch = min(4096, max(1, (4 << 20) // max(model.widths)))
     for start in range(0, len(rows), batch):
-        part = rows[start:start+batch]
-        targets = refs[2*start:2*(start+len(part))]
-        request = bytearray(struct.pack("<4s4BHH", b"DPR2", len(model.widths)-1, 0,
-                                        method, packed, k, len(part)))
-        request.extend(targets)
-        request.extend(layers)
-        request.extend(b"".join(part))
-        raw = runtime.invoke(binary, request)
+        end = min(len(rows), start+batch)
+        count = end-start
+        part = rows.batch(start, end) if packed else b"".join(rows[start:end])
+        targets = refs[2*start:2*end]
+        header = struct.pack("<4s4BHH", b"DPR2", len(model.widths)-1, 0, method, packed, k, count)
+        raw = runtime.invoke(binary, Packet(header, targets, layers, part))
         if method < 3:
-            require(len(raw) == 8*n*len(part), "unexpected score length")
+            require(len(raw) == 8*n*count, "unexpected score length")
             result.extend(list(row) for row in struct.iter_unpack(f"<{n}d", raw))
         else:
-            require(len(raw) == 2*(len(part)+1), "unexpected label count")
-            *labels, count = struct.unpack(f"<{len(part)+1}H", raw)
-            require(max(labels) < n and count <= len(part), "invalid decision output")
-            matches = sum(a == b[0] for a, b in zip(labels, struct.iter_unpack("<H", targets)))
-            require(matches == count, "classification count differs from the checked labels")
+            require(len(raw) == 2*(count+1), "unexpected label count")
+            *labels, hits = struct.unpack(f"<{count+1}H", raw)
+            require(max(labels) < n and hits <= count, "invalid decision output")
+            refs_batch = struct.iter_unpack("<H", targets)
+            matches = sum(a == b[0] for a, b in zip(labels, refs_batch, strict=method == 4))
+            require(matches == hits, "classification count differs from the checked labels")
             result.extend(labels)
-            correct += count
+            correct += hits
     return (result, correct) if method >= 3 else result
 
 

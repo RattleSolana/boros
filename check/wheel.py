@@ -118,6 +118,7 @@ def test(tmp, verified, interpreter, archive):
     command([python, "-I", "-B", ROOT / "check/conv1d.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/attention.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/transport.py"], tmp)
+    command([python, "-I", "-B", ROOT / "check/dense_data.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/session.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/schedulers.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/param_groups.py"], tmp)

@@ -11,7 +11,7 @@ import subprocess
 from boros_run._programs import TARGETS as PROGRAMS
 from boros_run.records import digest, require
 from boros_run._resources import ROOT, layer, read, size
-from ._transport import exchange
+from ._transport import Packet, exchange
 
 
 @cache
@@ -48,7 +48,12 @@ def executable(name):
 
 def invoke(path, request):
     try:
-        if path.name in ("graph", "graph_train"):
+        if isinstance(request, Packet) or path.name in (
+            "dense_net", "dense_verify", "dense_diff", "dense_predict"
+        ):
+            packet = request if isinstance(request, Packet) else Packet(request)
+            run = exchange([path], packet, timeout=300)
+        elif path.name in ("graph", "graph_train"):
             run = exchange([path], request, timeout=300)
         else:
             run = subprocess.run([path], input=request, capture_output=True, timeout=300)
