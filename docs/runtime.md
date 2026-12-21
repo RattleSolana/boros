@@ -1,6 +1,6 @@
 # Train and replay a network
 
-Use the `boros` command or import `Sequential` from Python. Both interfaces call the same proof-enabled x86 executables. You need Python 3.11+ and Linux x86-64 with AVX2. The core workflow uses the Python standard library. Signed checkpoints also need [cryptography](../boros_run/requirements.txt).
+For a first project with just Python, see the [starter guide](starter.md). For the native runtime, use the `boros` command or import `Sequential` from Python. Both interfaces call the same proof-enabled x86 executables. You need Python 3.11+ and Linux x86-64 with AVX2. The core workflow uses the Python standard library. Signed checkpoints also need [cryptography](../boros_run/requirements.txt).
 
 [Setup](#build-once) · [Python](#learn-xor-in-python) · [CSV](#train-from-csv) · [Signing](#sign-and-resume) · [Worker submissions](submissions.md) · [Replay](#what-replay-checks) · [Limits](#limits)
 

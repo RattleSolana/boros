@@ -120,6 +120,8 @@ def test(tmp, directory, archive, receiver_python=None):
     link.symlink_to(receiver)
     run([link, "doctor"], tmp)
     signed = importlib.util.find_spec("cryptography") is not None
+    from starter import installed
+    installed(link, tmp)
     check_digits(tmp, link, archive, signed)
     shutil.copyfile(copy / "examples/csv/train.csv", tmp / "data.csv")
     shutil.copyfile(copy / "examples/csv/predict.csv", tmp / "x.csv")

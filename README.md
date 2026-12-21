@@ -17,9 +17,21 @@
 
 Train a model, pass the checkpoint to another machine and replay the updates to check every byte. Boros uses Rattle for the numerical work and Python for building models, preparing data and running experiments.
 
-**CPU alpha** · x86-64 Linux with AVX2 · binary64 · [Apache-2.0](LICENSE)
+**CPU alpha** · Rattle on x86-64 Linux with AVX2 · binary64 · [Apache-2.0](LICENSE)
 
 ## Try it
+
+From this checkout with Python 3.11+, [train your first neural network](docs/starter.md). No dataset or package install is needed.
+
+```sh
+python3 -B -m boros project demo --out my-network
+```
+
+The model learned to recognize points inside a circle. It got **190 of 200** unseen points right. Always choosing the most common training label got 88. The folder includes editable code, a checkpoint and a standalone runner. [Use your own CSV](docs/starter.md#bring-a-csv) to predict categories or numbers.
+
+Without a native runtime the starter uses portable Python. A Python replay checks consistency. To require the proof-enabled programs, use `--engine rattle` with the setup below.
+
+### Set up Rattle
 
 With the [pinned Rattle compiler](docs/build.md) and Python 3.11+ installed, build the verified executables and package them with the Python interface. A second machine can use an [offline wheel](docs/runtime.md#install-an-offline-wheel) without the compiler.
 

@@ -98,6 +98,8 @@ The independent tests cover products in baseline and optimized builds, finite di
 
 ## Trust boundary
 
+The [starter](starter.md#what-replay-means) can also train with a small, unproved Python implementation. It labels that engine separately. Use `boros project verify` with `--engine rattle` for an independent replay on the proof-enabled runtime.
+
 The recorded [Rattle revision](../RATTLE_REVISION) is `3237c1496bb7566637d2bacf51c67d8c984d4e56`. The [compiler fingerprint](../RATTLE_COMPILER.sha256) is the SHA-256 of the x86 compiler used here. Bootstrap stages 4 and 5 produced identical bytes. The compiler binary itself has no theorem. A digest pins the binary and does not independently establish its origin.
 
 Read [Rattle's threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md) at the pinned revision. Trust includes the source-to-MIR boundary, the checker and its implementation, the formal models and assumptions for the runtime, x86 and Linux, and the correspondence between those models and the execution host. Library proofs depend on caller contracts. Whole-program verdicts apply to the checked executable bytes. Resource exhaustion, hostile environments and hardware behavior outside the model remain limitations. There is no independent security audit.

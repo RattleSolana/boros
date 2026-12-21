@@ -16,6 +16,8 @@ from .runtime import PROGRAMS, executable
 def arguments():
     parser = argparse.ArgumentParser(prog="boros", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    from . import project
+    project.arguments(commands.add_parser("project", help="build a first neural network or use your own CSV"))
     commands.add_parser("doctor", help="check availability and pinned executable identities")
     mnist = commands.add_parser("mnist", help="train and replay the wide MNIST classifier")
     mnist.add_argument("--out", type=Path, required=True, help="new directory to receive the run")
@@ -127,6 +129,9 @@ def _optimizer(args):
 
 
 def main(args):
+    if args.command == "project":
+        from . import project
+        return project.main(args)
     from boros_run._resources import INSTALLED
     if args.command == "mnist":
         if INSTALLED:
@@ -150,7 +155,7 @@ def main(args):
             print(f"{name} matches the pinned verdict")
         return
     if args.command in ("train", "resume", "submit", "verify-submission"):
-        options = dict(epochs=args.epochs, lr=args.lr, batch_size=args.batch_size)
+        options = {"epochs": args.epochs, "lr": args.lr, "batch_size": args.batch_size}
         if args.no_shuffle or args.shuffle_seed is not None:
             options["shuffle_seed"] = None if args.no_shuffle else args.shuffle_seed
     if args.command in ("submit", "verify-submission"):

@@ -27,6 +27,10 @@ def unique_write(destination, data):
             os.link(tmp, path)
         finally:
             tmp.unlink(missing_ok=True)
+    if os.name == "nt":
+        # Windows has no directory file descriptor for fsync. The data file
+        # was synced before linking the new name above.
+        return
     directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(directory)

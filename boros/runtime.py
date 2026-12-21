@@ -28,7 +28,7 @@ def check_host():
 def executable(name):
     check_host()
     require(name in PROGRAMS, "unknown runtime")
-    pin = ROOT / PROGRAMS[name] / "verdict.sha256"
+    from ._bundle import source
     if os.environ.get("BOROS_BIN_DIR"):
         path = Path(os.environ["BOROS_BIN_DIR"]) / name
     elif (ROOT / "runtime").is_dir():
@@ -37,7 +37,7 @@ def executable(name):
         path = ROOT / "bazel-bin" / PROGRAMS[name] / name
     if not path.is_file() or not os.access(path, os.X_OK):
         raise ValueError(f"{name} unavailable. Run sh scripts/build-runtime.sh \"$RATTLE\" first")
-    expected = pin.read_text(encoding="ascii").strip()
+    expected = source(PROGRAMS[name] + "/verdict.sha256").decode("ascii").strip()
     require(digest(read(path, 4 << 20)) == expected, f"{name} does not match the pinned verdict")
     verdict = path.with_suffix(".verdict")
     if verdict.exists():

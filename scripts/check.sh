@@ -44,6 +44,7 @@ python3 -B examples/indexed_fit/check.py --binary "$out/verified/indexed_fit" \
 python3 -B examples/permutation/check.py --binary "$out/verified/permutation"
 echo "=== Python interface and portable runtime ==="
 BOROS_BIN_DIR="$out/verified" python3 -B check/network.py
+BOROS_BIN_DIR="$out/verified" python3 -B check/starter.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/dense.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/graph_api.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/graph_run.py

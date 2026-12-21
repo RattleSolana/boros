@@ -123,6 +123,8 @@ def test(tmp, verified, interpreter, archive):
     assert (tmp / "end.bnet").read_bytes() == (tmp / "full.bnet").read_bytes()
     command([binary, "verify", "end.bnet", "xor.csv", "--expanded"], tmp)
     command([venv / "bin/boros-run", "--help"], tmp, rejected="signing extra")
+    from starter import installed
+    installed(binary, tmp)
     check_digits(tmp, binary, archive, False)
     for name in ("dense_net", "verify", "graph"):
         program = runtime / name
