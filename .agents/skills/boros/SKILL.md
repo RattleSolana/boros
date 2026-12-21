@@ -11,7 +11,7 @@ Give the user a working model in their own workspace. Take care of the commands 
 
 Use Python 3.11 or newer. Set `$skill` to this skill's absolute directory, and choose a new output folder in the user's workspace. The commands below show the standalone invocation. In a trusted Boros checkout, replace `python3 -I "$skill/scripts/start.py"` with `python3 -B -m boros project`. With the checked CPU kit or wheel use `boros project`.
 
-The offline skill ZIP includes the Python source. The GitHub skill uses an installed boros-rattle 0.2.0a17 or downloads a fixed revision from RattleSolana/boros. It checks the source digest before import and removes the temporary source afterward.
+The offline skill ZIP includes the Python source. The GitHub skill uses an installed boros-rattle 0.2.0a18 or downloads a fixed revision from RattleSolana/boros. It checks the source digest before import and removes the temporary source afterward.
 
 Boros sends no data files. Explain where code runs before using private data. In a hosted session, the provider handles files and tool output. For device-only work, use a local agent. If you cannot execute Python, explain what is missing and give the user the starter guide.
 
