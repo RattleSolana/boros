@@ -83,7 +83,7 @@ assert x.grad is None
 | [Signals](conv1d.md) | `Conv1d`, `MaxPool1d`, `AvgPool1d`, `AdaptiveAvgPool1d` |
 | Images | `Conv2d`, `MaxPool2d`, `AvgPool2d`, `AdaptiveAvgPool2d`, `Unfold`, `Fold` |
 | Layers | `Linear`, `Embedding`, `LayerNorm` over trailing axes, `BatchNorm1d`, `BatchNorm2d`, `GroupNorm`, `Dropout`, `Flatten`, `Identity`, `ReLU`, `Tanh`, `Sigmoid`, `SiLU`, tanh-approximate `GELU`, `Softmax`, `LogSoftmax` |
-| Losses | `NLLLoss`, `MSELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss` with indices or dense targets and optional label smoothing. Reductions are `mean`, `sum` and `none` |
+| Losses | `MSELoss`, [`L1Loss`, `SmoothL1Loss`, `HuberLoss`](#fit-a-line-with-an-outlier), `NLLLoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss` with indices or dense targets and optional label smoothing. Reductions are `mean`, `sum` and `none` |
 | Optimizers | `optim.SGD` with optional momentum, `optim.Adam`, `optim.AdamW`. Pass parameters directly or call `settings.bind(parameters)`. Use [parameter groups](parameter-groups.md) for separate rates and AdamW decay. Advance all rates with a [learning-rate schedule](schedules.md) |
 | Output | `item()`, `tolist()`, `argmax()`. Optional `numpy()` and `from_numpy()` copy numeric tensors and boolean masks |
 
@@ -178,6 +178,36 @@ assert encoded.shape == (3, 12, 32)
 The [sequence example](../examples/sequence/README.md) learns token and position embeddings, uses causal attention, clips the global gradient norm and generates held-out answers one token at a time. `nn.TransformerDecoder` adds attention to encoder memory. `nn.Transformer` combines both stacks and expects embedded inputs. Each layer accepts ReLU or a callable activation such as `nn.GELU(approximate="tanh")`. Nested tensors are unsupported.
 
 For token or image labels pass logits shaped `(N,C,...)` and class indices shaped `(N,...)` to `nn.CrossEntropyLoss`. Numeric class weights and label smoothing are optional. `ignore_index` excludes positions from the loss and the denominator. An empty mean is rejected. `nn.NLLLoss` takes log probabilities. Apply `nn.utils.clip_grad_norm_(model.parameters(), 1.0)` after backward and before the update for global clipping. It returns the original norm. L1, L2 and infinity norms are supported.
+
+## Fit a line with an outlier
+
+`nn.L1Loss` uses absolute error and a zero derivative at a perfect prediction. `nn.HuberLoss(delta=d)` uses half the squared error up to a positive threshold `d`, then grows linearly with slope magnitude `d`. For positive `beta`, `nn.SmoothL1Loss(beta=beta)` divides the Huber loss at that threshold by `beta`. Its outer slope has magnitude one. A zero `beta` gives L1.
+
+This example fits 21 noisy observations of `1.8*x - 0.7`. The last observation has an extra 24 added to its target.
+
+```python
+import boros as b
+from boros import nn
+
+x = b.arange(-10, 11) / 4
+y = b.tensor([1.8*(i/4) - .7 + .02*(i%5-2) + (24 if i == 10 else 0)
+              for i in range(-10, 11)])
+
+def fit(loss):
+    w = b.tensor(0., requires_grad=True)
+    c = b.tensor(0., requires_grad=True)
+    opt = b.optim.SGD([w, c], lr=.15)
+    run = opt.run(loss(w*x + c, y), repeat=80)
+    assert run.verify()
+    return round(w.item(), 4), round(c.item(), 4)
+
+print(fit(nn.HuberLoss(delta=.5)))
+print(fit(nn.MSELoss()))
+```
+
+After 80 updates Huber gives a slope of 1.8364 and an intercept of −0.6704. MSE gives 3.0488 and 0.4410 on these same observations. Both runs start at zero.
+
+The functions `nn.functional.l1_loss`, `smooth_l1_loss` and `huber_loss` accept `reduction="none"`, `"sum"` or `"mean"` (default). Both input and target can receive gradients. Different compatible shapes broadcast with a warning. Run `check/robust.py` for boundary and replay checks or `check/robust_torch.py` for a CPU comparison with PyTorch.
 
 ## Replay custom training
 

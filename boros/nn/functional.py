@@ -2,6 +2,7 @@
 """Functional layers and losses built from the checked graph operations."""
 
 from array import array
+from numbers import Real
 from warnings import warn
 import math
 
@@ -23,7 +24,7 @@ from ._spatial import (
     unfold as unfold,
 )
 from .. import _layout
-from ..tensor import Tensor, _indices, _RNG, _random, as_tensor
+from ..tensor import Tensor, _indices, _lower_bound, _RNG, _random, as_tensor
 
 
 def linear(input, weight, bias=None):
@@ -165,13 +166,56 @@ def _reduce(values, reduction):
     return values.mean() if reduction == "mean" else values.sum()
 
 
-def mse_loss(input, target, reduction="mean"):
+def _residual(input, target, name):
     input, target = as_tensor(input), as_tensor(target)
+    require(isinstance(input, Tensor) and isinstance(target, Tensor), "expected numeric tensors")
     error = input - target
     if input.shape != target.shape:
-        warn(f"mse_loss broadcasts input {input.shape} and target {target.shape} "
-             f"to {error.shape}. Use matching shapes for elementwise targets.", stacklevel=2)
-    return _reduce(error.square(), reduction)
+        warn(f"{name} broadcasts input {input.shape} and target {target.shape} "
+             f"to {error.shape}. Use matching shapes for elementwise targets.", stacklevel=3)
+    return error
+
+
+def mse_loss(input, target, reduction="mean"):
+    return _reduce(_residual(input, target, "mse_loss").square(), reduction)
+
+
+def l1_loss(input, target, reduction="mean"):
+    """Absolute error with zero derivative at a perfect match."""
+    return _reduce(_residual(input, target, "l1_loss").abs(), reduction)
+
+
+def _threshold(name, value):
+    require(isinstance(value, Real), f"{name} must be a real scalar")
+    value = number(name, value, 0)
+    require(name != "delta" or value > 0, "delta must be positive")
+    return value
+
+
+def _robust(distance, limit, *, smooth):
+    # With d = abs(error) and q = min(d, limit), Huber is q*(d - q/2).
+    # The pullback through q vanishes. Inside the threshold d-q is zero,
+    # and outside it q is constant. The slopes agree at the boundary.
+    # Keep q live for repeated optimizer steps but skip that reverse edge.
+    # This also avoids evaluating d/limit on the linear tail for tiny beta.
+    q = -_lower_bound(-distance, -limit)
+    q = Tensor._from(Node(Op.STOP_GRADIENT, q.shape, (q._node,), False))
+    slope = q / limit if smooth and limit != 1. else q
+    return slope * (distance - .5*q)
+
+
+def smooth_l1_loss(input, target, reduction="mean", beta=1.):
+    """Quadratic inside beta and unit-slope outside. Zero beta selects L1."""
+    beta = _threshold("beta", beta)
+    distance = _residual(input, target, "smooth_l1_loss").abs()
+    return _reduce(_robust(distance, beta, smooth=True) if beta else distance, reduction)
+
+
+def huber_loss(input, target, reduction="mean", delta=1.):
+    """Half the squared error inside delta and linear with slope delta outside."""
+    delta = _threshold("delta", delta)
+    distance = _residual(input, target, "huber_loss").abs()
+    return _reduce(_robust(distance, delta, smooth=False), reduction)
 
 
 def one_hot(labels, num_classes=-1):

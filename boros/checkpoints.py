@@ -62,7 +62,7 @@ def _structure(model):
         settings = {}
         if kind.__module__ in ("boros.nn", "boros.nn._transformer", "boros.nn._recurrent"):
             for key in ("in_features", "out_features", "normalized_shape", "dim",
-                        "p", "eps", "approximate", "start_dim", "end_dim", "reduction",
+                        "p", "eps", "approximate", "start_dim", "end_dim", "reduction", "beta", "delta",
                         "label_smoothing", "num_embeddings", "embedding_dim", "padding_idx",
                         "in_channels", "out_channels", "kernel_size", "stride", "padding",
                         "padding_mode", "dilation", "groups", "ceil_mode", "return_indices",
