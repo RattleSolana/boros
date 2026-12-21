@@ -4,6 +4,7 @@ For end-to-end training, start with a [dense network on MNIST](mnist/README.md),
 
 | What you want to do | Start here | Verification |
 | --- | --- | --- |
+| Recognize digits from the first 14 rows | [Streaming GRU](mnist/README.md#read-a-digit-one-row-at-a-time) | Checked training replay, checkpoint restart and PyTorch prediction comparison |
 | Build tensors and train a Linear layer | [Typed workflow](workflow/README.md) | Proof-enabled |
 | Verify a claimed checkpoint by recomputation | [Replay](replay/README.md) | Proof-enabled |
 | Check an external training result | [Standard-input verifier](../verify/README.md) | Proof-enabled verifier, experimental CSV helper |

@@ -2,6 +2,8 @@
 
 Use `nn.RNN`, `nn.GRU` or `nn.LSTM` for a dense sequence. Use `nn.RNNCell`, `nn.GRUCell` or `nn.LSTMCell` to control one time step at a time. The modules run on the same binary64 CPU graph as [other custom models](autograd.md). Follow the [runtime setup](runtime.md#build-once) first.
 
+For a full dataset, [read MNIST one row at a time](../examples/mnist/README.md#read-a-digit-one-row-at-a-time) and check 40,000 predictions in PyTorch.
+
 ## Predict the next character category
 
 Run this example from the checkout root. It learns whether the character following each input is a newline, another kind of whitespace, a letter or underscore, a digit, or punctuation. It reads the recurrent module's source locally. Each window contains 13 characters and supplies 12 input and target pairs. Training uses the first 128 windows. Evaluation uses the last 32, with no shared characters between the two sections.

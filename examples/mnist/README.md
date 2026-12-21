@@ -35,6 +35,33 @@ print(restored.predict_proba(test[0][:1])[0])
 
 Use the same encoded images when replaying. Each image is 784 unsigned bytes. Rattle divides each pixel by 255 in binary64. The hidden layer uses ReLU and the output layer produces ten logits. The seed is 12345. Every epoch visits each row once. Each of the 12 epochs has 468 full batches of 128 and a final batch of 96.
 
+## Read a digit one row at a time
+
+How much of the image does a classifier need? A [GRU with 32 hidden units](rows.py) reads each 28-pixel row in sequence, from the top down. A shared linear layer predicts the digit at four points. We trained it on all 60,000 training images for three epochs with AdamW and the mean cross-entropy across the four predictions. Every row below uses the same 10,000 test images and the same weights.
+
+| Rows visible | Predictions correct | Accuracy |
+| ---: | ---: | ---: |
+| 7 | 5,833 | 58.33% |
+| 14 | 9,067 | **90.67%** |
+| 21 | 9,609 | 96.09% |
+| 28 | 9,633 | **96.33%** |
+
+The network runs in one direction. As a separate check, [PyTorch](rows_torch.py) loaded the saved Boros weights and received **only the visible rows** at each cutoff. It matched all 40,000 predicted classes. Matching classes is weaker than matching floating-point scores.
+
+Boros replayed every one of the 1,407 updates. A second instance started from the checkpoint at update 469. It rebuilt the requests for the remaining 938 updates, checked the results and ended with a byte-identical model and optimizer checkpoint. The [record](rows.json) includes the loss digest, the predictions at each cutoff as SHA-256 digests, both checkpoint digests and a digest over the ordered request and result hashes. Data splitting, architecture, graph construction and accuracy measurement are host code.
+
+Use a fresh private directory and the checked CPU runtime. This version needs NumPy. The final command also needs PyTorch and `safetensors`. Omit `--download` to reuse local data.
+
+```sh
+run=$(mktemp -d)
+python3 -B -m examples.mnist.rows --data "$run/data" --download --out "$run/reader"
+cmp "$run/reader/rows.json" examples/mnist/rows.json
+cmp "$run/reader/model.safetensors" "$run/reader/continued.safetensors"
+python3 -B -m examples.mnist.rows_torch --data "$run/data" --run "$run/reader"
+```
+
+The program processes up to four updates per request. It keeps the checkpoints, the final replay window and 40,000 predicted labels. Earlier windows are checked in memory and discarded. Treat `last.bgraph` as training data. For a smaller example without external packages, [train a GRU on local text](../../docs/recurrent.md).
+
 ## What the experiment tests
 
 1. Save after four epochs. Reload, replay and resume for eight more.

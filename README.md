@@ -12,7 +12,8 @@
   <a href="docs/walkthrough.md">Rattle</a> ·
   <a href="examples/README.md">Examples</a> ·
   <a href="docs/verification.md">Proofs</a> ·
-  <a href="benchmark/overview.md">Benchmarks</a>
+  <a href="benchmark/overview.md">Benchmarks</a> ·
+  <a href="docs/comparison.md">Compare frameworks</a>
 </p>
 
 Train a model, pass the checkpoint to another machine and replay the updates to check every byte. Boros uses Rattle for the numerical work and Python for building models, preparing data and running experiments.
@@ -69,6 +70,7 @@ For custom models, use [`boros.nn` and autograd](docs/autograd.md). Try a [spira
 | Model | Held-out result | Independent check |
 | --- | --- | --- |
 | [MNIST](examples/mnist/README.md) | 9,800 of 10,000 images | Replay found [one flipped momentum bit](examples/mnist/evidence.json) even though all 100,000 scores stayed identical. |
+| [Row-by-row GRU](examples/mnist/README.md#read-a-digit-one-row-at-a-time) | 9,067 of 10,000 digits with half the image, 9,633 with all rows | PyTorch matched all 40,000 predictions across four cutoffs. Reloading at step 469 reproduced the final checkpoint exactly. |
 | [Convolutional classifier](examples/cnn/README.md) | 1,748 of 1,797 Optdigits images | Restarting mid-epoch reproduced 343 losses and the full checkpoint byte for byte. |
 | [Causal Transformer](examples/sequence/README.md) | 512 of 512 six-digit reversals | [PyTorch](examples/sequence/check_torch.py) loaded the same weights and generated all 3,072 digits identically. |
 
