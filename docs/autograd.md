@@ -69,6 +69,8 @@ assert x.grad is None
 | Shapes | Up to eight axes. `reshape`, `view`, `transpose`, `permute`, `T`, `squeeze`, `unsqueeze`, `flatten`, `expand` and singleton broadcasting |
 | Indexing | Integers, slices, ellipses, new axes and row lists. `index_select`, `gather`, `scatter_add`, `cat`, `stack` |
 | Arithmetic | `+`, `-`, `*`, `/`, `@`, `bmm`, square, integer powers from −64 to 64, `sum`, `mean`, `var`, `max`, `sqrt`, `exp`, `log` |
+| Masks | `Mask`, `dtype=b.bool`, `eq`, `ne`, ordered comparisons, boolean indexing, `tril`, `triu`, `masked_fill` |
+| Sequences | `nn.functional.scaled_dot_product_attention` with causal, grouped-query and custom masks |
 | Images | `Conv2d`, `MaxPool2d`, `AvgPool2d`, `AdaptiveAvgPool2d`, `Unfold`, `Fold` |
 | Layers | `Linear`, `Embedding`, `LayerNorm` over trailing axes, `BatchNorm1d`, `BatchNorm2d`, `GroupNorm`, `Dropout`, `Flatten`, `Identity`, `ReLU`, `Tanh`, `Sigmoid`, `SiLU`, tanh-approximate `GELU`, `Softmax`, `LogSoftmax` |
 | Losses | `MSELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss` with indices or dense targets and optional label smoothing. Reductions are `mean`, `sum` and `none` |
@@ -111,6 +113,25 @@ for x, y in loader:
 Each new iterator advances the epoch. To reconstruct a saved position directly, call `loader.iter_epoch(epoch, start_batch=offset)` with zero-based indices. Save the next cursor with [the training snapshot](weights.md#resume-between-updates) and keep the same dataset, batch size, seed and `drop_last` setting. Iterating from a cursor does not advance the automatic counter. The single-process loader also accepts custom datasets with `__len__` and `__getitem__`, a custom `collate_fn`, `Subset` and integer-length `random_split`.
 
 The [Optdigits CNN](../examples/cnn/README.md) uses (batch, channels, height, width) images and (output channels, input channels per group, height, width) filters. `Conv2d` accepts stride, dilation, groups and zero padding. `padding="same"` requires unit stride. Filter and pooling windows support up to 4,096 elements per row. Convolution materializes patches, so the total graph limit can require smaller batches. `MaxPool2d` ignores padding and returns the first tied pixel. Its optional indices are detached offsets within the channel. `BatchNorm1d` and `BatchNorm2d` use population variance for training and update the running variance with the sample correction. Use `model.eval()` for inference.
+
+## Attend to a sequence
+
+```python
+from boros.nn import functional as F
+
+q = b.randn(2, 4, 16, 8, requires_grad=True)
+k = b.randn(2, 2, 16, 8, requires_grad=True)
+v = b.randn(2, 2, 16, 8, requires_grad=True)
+context = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=True)
+assert context.shape == (2, 4, 16, 8)
+context.square().mean().backward()
+```
+
+The final two axes hold sequence positions and features. The head axis precedes them. Grouped-query attention repeats key and value heads in adjacent groups. The query head count must be a multiple of the key head count. Default scaling divides by the square root of the query width. Pass `scale=` to override it. Always pass `dropout_p=0` during evaluation.
+
+For explicit visibility, replace `is_causal=True` with `attn_mask=b.ones(16, 16, dtype=b.bool).tril()`. A boolean `True` **includes** a position in this function. Numeric masks add a finite bias to the scores. Boolean masks are detached host values. The [masked softmax](../attention/specs/Lib.antt) excludes hidden values from the maximum and normalization. A row with no visible keys has zero output and zero score gradient. PyTorch comparisons cover dense, causal, grouped, broadcast and masked inputs, including gradients of numeric biases.
+
+The [batch product benchmark](../benchmark/graph/README.md) compares the old per-head graph, the grouped graph and PyTorch on one CPU. It includes the cost of exchanging input and gradient bytes with the executable.
 
 ## Scope and limits
 

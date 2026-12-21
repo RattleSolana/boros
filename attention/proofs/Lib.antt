@@ -1,0 +1,45 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.attention.crate.needs use peak-loop-i-preserved-goal,
+    weights-loop-i-preserved-goal,
+    row-loop-i-preserved-goal
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.linalg.specs use zero_f
+from Prim.Native.Nat use ℕ, suc
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append, length
+from std.List use List
+from std.Option use some, some-injective
+from std.Path use refl, sym, ◌∙◌, ◌≡◌, ap, subst
+
+found : {A : Type 0} (xs : List A) (i : ℕ) (v blank : A)
+    → get_elem? xs i ≡ some v → get_or xs i blank ≡ v
+found xs i v blank at = some-injective _ _
+    (sym (get_elem?-eq-get_or xs blank (at_bound xs i at)) ∙ at)
+
+pub peak-loop-i-preserved {𝓁} : peak-loop-i-preserved-goal {𝓁}
+peak-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let x = found known.args.xs.now old.i _ zero_f known.element-xs.is in
+    let mask = found known.args.mask.now old.i _ zero_f known.element-mask.is in
+    (grind_qf, rw next grind_qf)
+
+pub weights-loop-i-preserved {𝓁} : weights-loop-i-preserved-goal {𝓁}
+weights-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let x = found known.args.xs.now old.i _ zero_f known.element-xs.is in
+    let mask = found known.args.mask.now old.i _ zero_f known.element-mask.is in
+    let v = known.weight-v.ensures.sound _ known.in-Some.is in
+    (grind_qf, rw next grind_qf, rw (known.push.ensures.value, length-append, old.invariant.2, known.i.is))
+
+pub row-loop-i-preserved {𝓁} : row-loop-i-preserved-goal {𝓁}
+row-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let w = found known.deref-3.result.now old.i _ zero_f known.element-value.is in
+    let v = known.scale-v.ensures.sound _ known.in-Some-scale.is in
+    (grind_qf, rw next grind_qf)

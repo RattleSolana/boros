@@ -3,7 +3,6 @@
 
 from array import array
 from collections import namedtuple
-from itertools import product
 import math
 import random
 import struct
@@ -12,6 +11,7 @@ from boros_run.records import require
 from . import _layout as layout
 from ._graph import Node, Op, is_grad_enabled
 from ._layout import axis as _axis, matrix, shape as _shape
+from ._mask import Mask, boolean, is_boolean, triangular
 from .data import integer, number
 
 _RNG = random.Random(0)
@@ -68,7 +68,7 @@ def _read(data):
 
 def _indices(index, size, *, negative=False):
     idx = as_tensor(index)
-    require(not idx.requires_grad, "indices cannot require gradients")
+    require(isinstance(idx, Tensor) and not idx.requires_grad, "expected numeric indices without gradients")
     result = []
     for v in memoryview(idx._node.read()).cast("d"):
         require(v.is_integer() and (-size if negative else 0) <= v < size, "index out of bounds")
@@ -88,6 +88,7 @@ def _result(op, shape, *inputs, offsets=b""):
 
 def _pair(x, y):
     other = as_tensor(y)
+    require(isinstance(other, Tensor), "arithmetic requires a numeric tensor")
     shape = layout.broadcast(x.shape, other.shape)
     return x.expand(shape), other.expand(shape)
 
@@ -266,7 +267,63 @@ class Tensor:
         op = Op.SCATTER if reduce else Op.GATHER
         return _result(op, shape, self, offsets=positions)
 
+    def _compare(self, other, op):
+        left, right = _pair(self, other)
+        x = memoryview(left._node.read()).cast("d")
+        y = memoryview(right._node.read()).cast("d")
+        return Mask._make(left.shape, bytes(map(op, x, y)))
+
+    def eq(self, other):
+        return self._compare(other, float.__eq__)
+
+    def ne(self, other):
+        return self._compare(other, float.__ne__)
+
+    def __lt__(self, other):
+        return self._compare(other, float.__lt__)
+
+    def __le__(self, other):
+        return self._compare(other, float.__le__)
+
+    def __gt__(self, other):
+        return self._compare(other, float.__gt__)
+
+    def __ge__(self, other):
+        return self._compare(other, float.__ge__)
+
+    lt, le, gt, ge = __lt__, __le__, __gt__, __ge__
+
+    def masked_fill(self, mask, value):
+        require(isinstance(mask, Mask), "expected a boolean mask")
+        bits = mask.expand(self.shape)._bits
+        offsets = array("I", (layout.PADDING if v else i for i, v in enumerate(bits)))
+        out = self._route(self.shape, offsets.tobytes())
+        value = number("fill value", value)
+        if not value:
+            return out
+        raw = array("d", (value if v else 0.0 for v in bits)).tobytes()
+        return out + Tensor._leaf(self.shape, raw)
+
+    def tril(self, diagonal=0):
+        require(self.ndim >= 2 and type(diagonal) is int, "expected a matrix and integer diagonal")
+        return self.masked_fill(~triangular(*self.shape[-2:], diagonal), 0.0)
+
+    def triu(self, diagonal=0):
+        require(self.ndim >= 2 and type(diagonal) is int, "expected a matrix and integer diagonal")
+        return self.masked_fill(triangular(*self.shape[-2:], diagonal-1), 0.0)
+
     def __getitem__(self, key):
+        if isinstance(key, Mask):
+            require(key.ndim and key.shape == self.shape[:key.ndim], "mask must match leading axes")
+            tail = self.shape[key.ndim:]
+            size = math.prod(tail)
+            count = sum(key._bits)
+            shape = _shape((count, *tail))
+            offsets = array("I")
+            for i, bit in enumerate(key._bits):
+                if bit:
+                    offsets.extend(range(i*size, (i+1)*size))
+            return self._route(shape, offsets.tobytes())
         if isinstance(key, (list, Tensor, range)):
             require(self.ndim, "cannot select rows of a scalar")
             dims, indices = _indices(key, self.shape[0], negative=True)
@@ -408,16 +465,34 @@ class Tensor:
         m, k, n = a.shape[-2], a.shape[-1], b.shape[-1]
         shape = batch + (() if self.ndim == 1 else (m,)) + (() if other.ndim == 1 else (n,))
         _shape(shape)
-        # A single shared projection can consume all leading axes in one GEMM.
-        if b.ndim == 2 and a.numel()//k <= 4096:
-            rows = a.numel()//k
-            return _result(Op.MATMUL, (rows, n), a.reshape(rows, k), b).reshape(shape)
+        # A shared projection needs one GEMM per row block, without expanding
+        # a copy of the weights for every item in the batch.
+        if b.ndim == 2:
+            rows = a.numel() // k
+            pieces = []
+            for start in range(0, rows, 4096):
+                size = min(4096, rows-start)
+                tile = _matrix_block(a, start, size, k)
+                pieces.append(_result(Op.MATMUL, (size, n), tile, b))
+            return _join(pieces, shape)
+
+        # Batch planes are stacked along the physical row axis. For each
+        # block the checked program infers the plane count from B.rows/K.
         left = a.expand(batch + (m, k))
         right = b.expand(batch + (k, n))
-        products = []
-        for index in product(*(range(d) for d in batch)):
-            products.append(_result(Op.MATMUL, (m, n), left[index], right[index]))
-        return _join(products, shape)
+        planes = math.prod(batch)
+        limit = 4096 // max(m, k)
+        require(planes <= limit * 1024, "batched product exceeds graph node limit")
+        if planes <= limit:
+            z = _result(Op.BATCH_MATMUL, batch + (m, n), left, right)
+            return z.reshape(shape)
+        pieces = []
+        for start in range(0, planes, limit):
+            size = min(limit, planes-start)
+            x = _matrix_block(left, start*m, size*m, k)
+            y = _matrix_block(right, start*k, size*k, n)
+            pieces.append(_result(Op.BATCH_MATMUL, (size*m, n), x, y))
+        return _join(pieces, shape)
 
     matmul = __matmul__
 
@@ -516,6 +591,13 @@ class Tensor:
         return best.reshape((1,)*self.ndim if keepdim else ())
 
 
+def _matrix_block(t, start, rows, cols):
+    if not start and rows*cols == t.numel():
+        return t.reshape(rows, cols)
+    mapping = array("I", range(start*cols, (start+rows)*cols)).tobytes()
+    return t._route((rows, cols), mapping)
+
+
 def _join(parts, shape):
     """Balanced binary concatenation of flat storage, then the logical view."""
     shape = _shape(shape)
@@ -555,10 +637,16 @@ def bmm(x, y):
 
 
 def tensor(data, *, requires_grad=False, dtype=None, device=None):
+    if dtype in (boolean, bool) or (dtype is None and is_boolean(data)):
+        _options(None, device)
+        require(requires_grad is False, "boolean masks cannot require gradients")
+        return data if isinstance(data, Mask) else Mask(data)
     return Tensor(data, requires_grad=requires_grad, dtype=dtype, device=device)
 
 
 def as_tensor(data, *, dtype=None, device=None):
+    if dtype in (boolean, bool) or (dtype is None and is_boolean(data)):
+        return tensor(data, dtype=dtype, device=device)
     _options(dtype, device)
     return data if isinstance(data, Tensor) else Tensor(data)
 
@@ -569,8 +657,13 @@ def from_numpy(array):
 
 
 def full(size, fill_value, *, requires_grad=False, dtype=None, device=None):
-    _options(dtype, device)
     shape = _shape((size,) if type(size) is int else size)
+    if dtype in (boolean, bool) or (type(fill_value) is bool and dtype is None):
+        _options(None, device)
+        require(requires_grad is False, "boolean masks cannot require gradients")
+        value = fill_value if type(fill_value) is bool else bool(number("mask", fill_value))
+        return Mask._make(shape, bytes([value])*math.prod(shape))
+    _options(dtype, device)
     raw = struct.pack("<d", number("fill value", fill_value)) * math.prod(shape)
     return Tensor._leaf(shape, raw, requires_grad)
 

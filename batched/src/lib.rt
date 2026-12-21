@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Batched products on stacked, contiguous matrices. Each plane uses the
+//! ordered binary64 product, including when a pullback transposes an operand.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::Tensor;
+
+fn plane(x: &Tensor, count: usize, i: usize, flip: bool) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.plane x.now count i flip
+    }
+{
+    if count == 0 || count > 4096 || i >= count { return None; }
+    let m = x.rows() / count;
+    let n = x.cols();
+    if m == 0 || m > 4096 || n == 0 || n > 4096 || m * count != x.rows() { return None; }
+    let size = m * n;
+    let start = i * size;
+    let xs = x.values();
+    if start > xs.len() || size > xs.len() - start { return None; }
+    let row = xs.split_at(start).1.split_at(size).0;
+    let Some(value) = Tensor::cpu(row, m, n) else { return None; };
+    if flip { return Some(value.transpose()); }
+    Some(value)
+}
+
+fn products(
+    x: &Tensor, y: &Tensor, count: usize, tx: bool, ty: bool,
+) -> Option<Vec<f64>>
+    ensures sound {
+        (out : List specs.Float) → result ≡ Some out →
+            out ≡ specs.products x.now y.now count tx ty count
+    }
+{
+    if count > 4096 { return None; }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < count {
+        let Some(a) = plane(x, count, i, tx) else { return None; };
+        let Some(b) = plane(y, count, i, ty) else { return None; };
+        let Some(c) = a.matmul(&b) else { return None; };
+        out.extend_from_slice(c.values());
+        i += 1;
+    }
+    Some(out)
+}
+
+/// Forward uses X and Y, left uses G and Y^T, right uses X^T and G.
+/// Keep the original inner dimension and stacked Y height for all three.
+pub fn batch(
+    x: &Tensor, y: &Tensor, inner: usize, height: usize, tx: bool, ty: bool,
+) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+            out ≡ specs.batch x.now y.now inner height tx ty
+    }
+{
+    if inner == 0 || inner > 4096 || height == 0 || height > 4096 { return None; }
+    let count = height / inner;
+    if count == 0 || count > 4096 || count * inner != height { return None; }
+    let rows = if tx { x.cols() } else { x.rows() / count };
+    let cols = if ty { y.rows() / count } else { y.cols() };
+    if rows == 0 || rows > 4096 || cols == 0 || cols > 4096 { return None; }
+    if rows * count > 4096 { return None; }
+    let Some(out) = products(x, y, count, tx, ty) else { return None; };
+    Tensor::from_vec(out, rows * count, cols)
+}

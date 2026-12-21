@@ -68,6 +68,8 @@ pub fn forward(op: u8, x: &Tensor, y: &Tensor, m: usize, n: usize) -> Option<Ten
         (z : specs.Matrix) → result ≡ Some z → z ≡ specs.forward op x.now y.now m n
     }
 {
+    if op == 26 { return attention::softmax(x, y); }
+    if op == 25 { return batched::batch(x, y, x.cols(), y.rows(), false, false); }
     if op == 22 { return routing::join(x, y, m, n); }
     if op == 23 { return routing::peak(x, false); }
     if op == 24 { return routing::peak(x, true); }
@@ -139,6 +141,8 @@ pub fn left(op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<Te
             out ≡ specs.left op x.now y.now z.now g.now
     }
 {
+    if op == 26 { return softmax_vjp(z, g); }
+    if op == 25 { return batched::batch(g, y, x.cols(), y.rows(), false, true); }
     if op == 22 { return routing::split(x, y, g, false); }
     if op == 23 { return routing::peak_vjp(x, g); }
     if op == 1 || op == 2 { return copy(g); }
@@ -174,6 +178,8 @@ pub fn right(op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<T
             out ≡ specs.right op x.now y.now z.now g.now
     }
 {
+    if op == 26 { return fill(y, 0.0); }
+    if op == 25 { return batched::batch(x, g, x.cols(), y.rows(), true, false); }
     if op == 22 { return routing::split(x, y, g, true); }
     if op == 1 { return copy(g); }
     if op == 2 { return pointwise(19, g, g); }

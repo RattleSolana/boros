@@ -16,7 +16,7 @@ LIBRARIES = ["linalg", "checkpoint", "boros", "backward", "parallel", "sequentia
              "examples/sequential_fit/net_packet", "examples/indexed_fit/indexed_packet",
              "examples/permutation/epoch_order", "classification", "objective", "optim",
              "dense", "dense_codec", "examples/dense_net/wide_packet",
-             "graph_math", "tape", "optim_packet", "graph_packet", "routing"]
+             "graph_math", "tape", "optim_packet", "graph_packet", "routing", "batched", "attention"]
 PROGRAMS = [
     "examples/graph",
     "examples/products",
@@ -45,6 +45,34 @@ PROGRAMS = [
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
+    (
+        "batched/src/lib.rt",
+        "plane(y, count, i, ty)",
+        "plane(y, count, 0, ty)",
+        "goal fails, where it asks for `known.borrow-extend_from_slice.new ≡ products",
+        "using the first right plane for every product",
+    ),
+    (
+        "graph_math/src/lib.rt",
+        "x, g, x.cols(), y.rows(), true, false",
+        "x, g, x.cols(), y.rows(), false, false",
+        "goal returns-then-op-eq25-clause-sound",
+        "skipping the left transpose in a batched pullback",
+    ),
+    (
+        "attention/src/lib.rt",
+        "if 0.0 < flag { return objective::weight(x, high); }",
+        "if 0.0 <= flag { return objective::weight(x, high); }",
+        "goal returns-then-flag-clause-sound",
+        "including hidden scores in the attention denominator",
+    ),
+    (
+        "tape/src/lib.rt",
+        "if op == 26 && y.active { return None; }",
+        "if op == 26 && x.active { return None; }",
+        "goal fails, where it asks for `(Rattle.tape.specs.at known.args.nodes.now known.args.b).4 ≡ false`",
+        "accepting a tracked attention mask",
+    ),
     (
         "routing/src/lib.rt",
         "choose(values, index)",

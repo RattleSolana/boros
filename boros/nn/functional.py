@@ -7,6 +7,7 @@ import math
 from boros_run.records import require
 from .._graph import evaluate
 from ..data import classes, integer, number
+from ._attention import scaled_dot_product_attention as scaled_dot_product_attention
 from ._spatial import (
     adaptive_avg_pool2d as adaptive_avg_pool2d,
     avg_pool2d as avg_pool2d,

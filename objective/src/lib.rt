@@ -49,7 +49,7 @@ fn peak(xs: &[f64]) -> f64
     high
 }
 
-fn weight(x: f64, high: f64) -> Option<f64>
+pub fn weight(x: f64, high: f64) -> Option<f64>
     ensures sound { (v : specs.Float) → result ≡ Some v → v ≡ specs.weight x high }
 {
     let Some(shift) = number(maybe(x) - maybe(high)) else { return None; };

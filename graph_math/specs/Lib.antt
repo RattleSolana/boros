@@ -3,6 +3,8 @@
 from Prim.Native.Nat use ℕ, suc, zero, ◌*◌
 pub from Rattle.boros.specs use Matrix, Float
 from Rattle.boros.specs use product
+from Rattle.attention.specs use masked
+from Rattle.batched.specs use batch
 from Rattle.routing.specs use join, split, peak, peak_vjp
 from Rattle.backward.specs use row_sum, relu_grad
 from Rattle.objective.specs use normalized
@@ -63,6 +65,8 @@ negative x = pointwise 19 x x
 
 abbrev pub forward : ℕ → Matrix → Matrix → ℕ → ℕ → Matrix
 forward op x y m n =
+    cond (eqb op 26) (masked x y) (
+    cond (eqb op 25) (batch x y x.1 y.0 false false) (
     cond (eqb op 22) (join x y m n) (
     cond (eqb op 23) (peak x false) (
     cond (eqb op 24) (peak x true) (
@@ -78,7 +82,7 @@ forward op x y m n =
     cond (eqb op 10) (expand x m) (
     cond (eqb op 11) (row_sum x) (
     cond (eqb op 12) (normalized x false) (
-    cond (eqb op 13) (normalized x true) (pointwise op x x))))))))))))))))
+    cond (eqb op 13) (normalized x true) (pointwise op x x))))))))))))))))))
 
 abbrev pub repeated : Matrix → Matrix
 repeated x = flip (expand (row_sum (flip x)) x.1)
@@ -95,6 +99,8 @@ activation_vjp z g false = times g (minus (fill z one) (times z z))
 
 abbrev pub left : ℕ → Matrix → Matrix → Matrix → Matrix → Matrix
 left op x y z g =
+    cond (eqb op 26) (softmax_vjp z g) (
+    cond (eqb op 25) (batch g y x.1 y.0 false true) (
     cond (eqb op 22) (split x y g false) (
     cond (eqb op 23) (peak_vjp x g) (
     cond (eqb op 1) g (
@@ -114,12 +120,14 @@ left op x y z g =
     cond (eqb op 15) (pointwise 5 g x) (
     cond (eqb op 16) (pointwise 5 g (plus z z)) (
     cond (eqb op 17) (activation_vjp z g false) (
-    cond (eqb op 18) (activation_vjp z g true) (negative g))))))))))))))))))))
+    cond (eqb op 18) (activation_vjp z g true) (negative g))))))))))))))))))))))
 
 abbrev pub right : ℕ → Matrix → Matrix → Matrix → Matrix → Matrix
 right op x y z g =
+    cond (eqb op 26) (fill y zero_f) (
+    cond (eqb op 25) (batch x g x.1 y.0 true false) (
     cond (eqb op 22) (split x y g true) (
     cond (eqb op 1) g (
     cond (eqb op 2) (negative g) (
     cond (eqb op 3) (times g x) (
-    cond (eqb op 4) (mm (flip x) g) (negative (times (pointwise 5 g y) z))))))
+    cond (eqb op 4) (mm (flip x) g) (negative (times (pointwise 5 g y) z))))))))

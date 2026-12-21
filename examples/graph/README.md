@@ -48,6 +48,12 @@ All multi-byte fields are little-endian. Dimensions are 1 through 4,096. Each te
 | 20, 21 | Gather, scatter-add |
 | 22 | Concatenate both inputs in flat order, then reshape |
 | 23, 24 | Maximum value and first maximum index per row |
+| 25 | Multiply corresponding stacked matrices |
+| 26 | Row softmax over positive entries of a detached mask |
+
+For opcode 25, stack the rows of all left planes to make a `(B*M, K)` matrix and all right planes to make a `(B*K, N)` matrix. The result has shape `(B*M, N)`. Both stacked heights must be divisible by the inferred batch count `B = right.rows / left.cols`. The right height must also divide exactly by the inner extent. Each plane uses its own operands and cotangents.
+
+Opcode 26 takes equal-shaped scores and flags. A flag greater than zero includes that entry in the maximum and normalization. The remaining probabilities are zero. A completely hidden row returns all zeros. The right operand must have no requested gradient in its ancestry. The left pullback uses the returned probabilities in the ordinary softmax formula.
 
 For a gather, supply one little-endian u32 source offset per output element. For a scatter-add, supply one destination offset per input element. Offsets start at zero in row-major order. The reserved offset `0xffffffff` yields positive zero in a gather and discards a contribution in a scatter. All other offsets must be in bounds. [The scatter recurrence](../../routing/specs/Lib.antt) starts from positive zero and adds in source order. Backward exchanges gather and scatter. The maximum pullback sends the gradient to the first winning column. Indices are discrete and cannot request gradients.
 

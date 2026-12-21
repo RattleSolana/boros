@@ -41,3 +41,4 @@ done
 )
 python3 -B "$root/benchmark/replay/audit.py"
 python3 -B "$root/benchmark/mnist/audit.py"
+python3 -B "$root/benchmark/graph/audit.py"

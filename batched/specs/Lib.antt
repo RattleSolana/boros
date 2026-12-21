@@ -1,0 +1,27 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc, ◌*◌, ◌/◌
+pub from Rattle.boros.specs use Matrix, Float
+from Rattle.boros.specs use product, transpose
+from native.List use drop, take
+from std.List use List, [], ◌++◌
+from std.Bool use Bool, cond
+
+abbrev pub plane : Matrix → ℕ → ℕ → Bool → Matrix
+plane x count i flip =
+    let m = x.0 / count in
+    let n = x.1 in
+    let size = m * n in
+    let values = take size (drop (i * size) x.2) in
+    cond flip (n, m, transpose m n values) (m, n, values)
+
+mod _ (x y : Matrix) (count : ℕ) (tx ty : Bool) where
+  abbrev pub products : ℕ → List Float
+  products zero = []
+  products (suc i) = products i ++ product (plane x count i tx) (plane y count i ty)
+
+abbrev pub batch : Matrix → Matrix → ℕ → ℕ → Bool → Bool → Matrix
+batch x y inner height tx ty =
+    let count = height / inner in
+    let rows = cond tx x.1 (x.0 / count) in
+    let cols = cond ty (y.0 / count) y.1 in
+    (rows * count, cols, products x y count tx ty count)

@@ -26,15 +26,16 @@ abbrev pub at : List Node → ℕ → Node
 at nodes i = get_or nodes i (input empty 0)
 
 abbrev pub binary : ℕ → Bool
-binary op = ltb op 6 || eqb op 22
+binary op = ltb op 6 || eqb op 22 || eqb op 25 || eqb op 26
 
 abbrev pub Applied : List Node → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Node → Type 0
 Applied nodes op a b m n flags z =
-    (0 < op) × (op ≤ 24) × ((ltb op 20 || ltb 21 op) ≡ true) × (a < length nodes) × (b < length nodes)
-    × (binary op ≡ false → b ≡ a) × (op ≡ 24 → flags < 2) × (flags ≤ 3) × (z.5.0 ≡ m) × (z.5.1 ≡ n)
+    (0 < op) × (op ≤ 26) × ((ltb op 20 || ltb 21 op) ≡ true) × (a < length nodes) × (b < length nodes)
+    × (binary op ≡ false → b ≡ a) × (op ≡ 24 → flags < 2) × (op ≡ 26 → (at nodes b).4 ≡ false)
+    × (flags ≤ 3) × (z.5.0 ≡ m) × (z.5.1 ≡ n)
     × (let x = at nodes a in
        let y = at nodes b in
-       let active = ltb op 24 && (ltb 1 flags || x.4 || (binary op && y.4)) in
+       let active = cond (eqb op 24) false true && (ltb 1 flags || x.4 || (binary op && y.4)) in
        z ≡ (op, a, b, flags, active, forward op x.5 y.5 m n, []))
 
 abbrev pub Routed : List Node → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Node → ℕ → Type 0

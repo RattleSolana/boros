@@ -64,6 +64,12 @@ def main():
     for pad in (None, 1, -1):
         test("embedding", [torch.randn(5, 9)],
              lambda t, v, p=pad: t.nn.functional.embedding(t.tensor([[0, 0, 1], [2, 4, 0]]), v, p))
+    test("batched row tiling", [torch.randn(3, 37, 49, 7), torch.randn(1, 37, 7, 4)],
+         lambda _, x, y: x @ y)
+    test("batched inner tiling", [torch.randn(72, 4, 61), torch.randn(72, 61, 5)],
+         lambda _, x, y: x @ y)
+    test("shared row tiling", [torch.randn(70, 61, 4), torch.randn(4, 5)],
+         lambda _, x, y: x @ y)
     test("row tiling", [torch.randn(68, 63, 7)], lambda _, v: v.softmax(-1))
     for left, right in (((5,), (2, 3, 5, 7)), ((2, 3, 7, 5), (5,)),
                         ((2, 1, 3, 4), (1, 5, 4, 2)), ((3, 5, 9), (3, 9, 4)),

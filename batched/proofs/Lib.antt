@@ -1,0 +1,19 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.batched.crate.needs use products-loop-i-preserved-goal
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Prim.Native.Nat use suc
+from std.Path use ◌≡◌
+
+pub products-loop-i-preserved {𝓁} : products-loop-i-preserved-goal {𝓁}
+products-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let a = known.plane-a.ensures.sound _ known.in-Some.is in
+    let b = known.plane-b.ensures.sound _ known.in-Some-plane.is in
+    let c = known.matmul-c.ensures.accepts (known.matmul-c.ensures.valid _ known.in-Some-matmul.is) in
+    let stored = equal_appends known.extend_from_slice.ensures.value in
+    (omega only (known.i.is, known.loop-i-test.is), rw next grind_qf)

@@ -79,17 +79,19 @@ def check(binary):
         17: lambda v: list(map(math.tanh, v)),
         18: lambda v: [1/(1+math.exp(-a)) for a in v],
         19: lambda v: [-a for a in v],
+        25: lambda v: [sum(v[i*3+k] * v[6+i*3+k] for k in range(3)) for i in range(2)],
     }
     shape = (2, 3)
-    shapes = {4: (2, 2), 7: (3, 2), 8: (3, 2), 9: (1, 1), 10: (4, 3), 11: (1, 3)}
+    shapes = {4: (2, 2), 7: (3, 2), 8: (3, 2), 9: (1, 1), 10: (4, 3), 11: (1, 3), 25: (2, 1)}
     errors = []
     for op, f in functions.items():
         values = list(map(abs, x)) if op in (15, 16) else x.copy()
         if op == 10:
             values = values[:3]
         nodes = [leaf(values, (1, 3) if op == 10 else shape)]
-        if op <= 5:
-            nodes.append(leaf(y, (3, 2) if op == 4 else shape))
+        if op <= 5 or op == 25:
+            rhs = {4: (3, 2), 25: (6, 1)}.get(op, shape)
+            nodes.append(leaf(y, rhs))
             values.extend(y)
         nodes.append(frame(op, 1, shapes.get(op, shape), 0, len(nodes)-1))
         expected = f(values)
@@ -110,6 +112,28 @@ def check(binary):
             errors.append(abs(grad - fd))
             assert math.isclose(grad, fd, abs_tol=3e-9, rel_tol=3e-9), (op, i, grad, fd)
 
+    # Two 2 by 3 planes times two 3 by 2 planes. Neither values nor
+    # cotangents can read across a batch boundary.
+    lhs = leaf(list(range(1, 13)), (4, 3))
+    rhs = leaf(list(range(1, 13)), (6, 2))
+    bmm = frame(25, 1, (4, 2), 0, 1)
+    expected = [3, 7, 11]*2 + [15, 19, 23]*2
+    expected += [5, 5, 7, 7, 9, 9, 17, 17, 19, 19, 21, 21]
+    expected += [22, 28, 49, 64, 220, 244, 301, 334]
+    assert run(graph(lhs, rhs, bmm, seed=[1]*8)) == numbers(expected)
+    run(graph(lhs, leaf([1]*10, (5, 2)), bmm, seed=[1]*8), True)
+    run(graph(leaf([1]*9, (3, 3)), rhs, bmm, seed=[1]*8), True)
+    run(graph(lhs, rhs, frame(25, 1, (2, 4), 0, 1), seed=[1]*8), True)
+    # A huge hidden peak, an empty mask and a tied visible peak.
+    scores = leaf([9999, -1000, -1000, 1, 2, 3, 10, -8, 10], (3, 3))
+    visible = [0, 1, 1, 0, 0, 0, 1, 0, 1]
+    mask = leaf(visible, (3, 3), 0)
+    masked = frame(26, 1, (3, 3), 0, 1)
+    data = graph(scores, mask, masked, seed=list(range(9)))
+    out = struct.unpack("<18d", run(data))
+    assert out == (0, -.25, .25, 0, 0, 0, -.5, 0, .5, 0, .5, .5, 0, 0, 0, .5, 0, .5)
+    run(graph(scores, leaf(visible, (3, 3)), masked, seed=list(range(9))), True)
+    run(graph(scores, leaf(visible, (1, 9), 0), masked, seed=list(range(9))), True)
     # A repeated operand, two branches, a disconnected constant and an
     # intermediate cotangent all coexist. The last node is x*x + x.
     s = (1, 1)

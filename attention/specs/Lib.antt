@@ -1,0 +1,50 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌
+pub from Rattle.boros.specs use Matrix, Float
+from Rattle.linalg.specs use sum, zero_f
+from Rattle.objective.specs use weight as exponential, larger, canon
+from RattleIeee.Float use binary64, fin
+from RattleIeee.Arithmetic use div
+from RattleIeee.Compare use lt
+from RattleIntegers.Integer use pos
+from native.List use length, get_or, take, drop
+from std.Bool use true, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub higher : Float → Float → Float → Float
+higher high x flag = cond (lt zero_f flag) (larger high x) high
+
+abbrev pub weight : Float → Float → Float → Float
+weight x high flag = cond (lt zero_f flag) (exponential x high) zero_f
+
+mod _ (xs mask : List Float) where
+  abbrev pub peak : ℕ → Float
+  peak zero = fin true 1 (pos 500)
+  peak (suc i) = higher (peak i) (get_or xs i zero_f) (get_or mask i zero_f)
+
+  mod _ (high : Float) where
+    abbrev pub weights : ℕ → List Float
+    weights zero = []
+    weights (suc i) = weights i ++ [ weight (get_or xs i zero_f) high (get_or mask i zero_f) ]
+
+abbrev pub scale : Float → Float → Float
+scale w total = cond (lt zero_f total) (div binary64 (canon w) (canon total)) zero_f
+
+mod _ (ws : List Float) (total : Float) where
+  abbrev pub outputs : ℕ → List Float
+  outputs zero = []
+  outputs (suc i) = outputs i ++ [ scale (get_or ws i zero_f) total ]
+
+abbrev pub row : List Float → List Float → List Float
+row xs mask =
+    let high = peak xs mask (length xs) in
+    let ws = weights xs mask high (length xs) in
+    outputs ws (sum ws) (length xs)
+
+mod _ (xs mask : List Float) (n : ℕ) where
+  abbrev pub rows : ℕ → List Float
+  rows zero = []
+  rows (suc i) = rows i ++ row (take n (drop (i * n) xs)) (take n (drop (i * n) mask))
+
+abbrev pub masked : Matrix → Matrix → Matrix
+masked p flags = (p.0, p.1, rows p.2 flags.2 p.1 p.0)

@@ -1,0 +1,14 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.batched.crate.given use products-given
+from std.Path use ◌≡◌
+use Rattle.batched.specs
+
+abbrev pub products {𝓁} : products-given {𝓁, _}
+products = record {
+  loop-i = λ now. (now.i ≤ now.count)
+      × (now.out ≡ specs.products now.x.now now.y.now now.count now.tx now.ty now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}

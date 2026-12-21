@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Row softmax over positive mask entries. Excluded scores never enter
+//! the maximum or the exponentials. An empty row produces zeros.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::Tensor;
+use objective::{maybe, number};
+
+fn higher(high: f64, score: f64, flag: f64) -> f64
+    ensures { result ≡ specs.higher high score flag }
+{
+    if 0.0 < flag && high < score { score } else { high }
+}
+
+fn peak(xs: &[f64], mask: &[f64]) -> f64
+    requires same { length xs.now ≡ length mask.now }
+    ensures { result ≡ specs.peak xs.now mask.now (length xs.now) }
+{
+    let mut high = -3.273390607896142e150;
+    let mut i = 0;
+    while i < xs.len() {
+        high = higher(high, xs[i], mask[i]);
+        i += 1;
+    }
+    high
+}
+
+fn weight(x: f64, high: f64, flag: f64) -> Option<f64>
+    ensures sound { (v : specs.Float) → result ≡ Some v → v ≡ specs.weight x high flag }
+{
+    if 0.0 < flag { return objective::weight(x, high); }
+    Some(0.0)
+}
+
+fn weights(xs: &[f64], mask: &[f64], high: f64) -> Option<Vec<f64>>
+    requires size { length xs.now ≤ 4096 }
+    requires same { length xs.now ≡ length mask.now }
+    ensures sound {
+        (out : List specs.Float) → result ≡ Some out →
+            (out ≡ specs.weights xs.now mask.now high (length xs.now)) × (length out ≡ length xs.now)
+    }
+{
+    let mut out = Vec::with_capacity(xs.len());
+    let mut i = 0;
+    while i < xs.len() {
+        let Some(v) = weight(xs[i], high, mask[i]) else { return None; };
+        out.push(v);
+        i += 1;
+    }
+    Some(out)
+}
+
+fn scale(w: f64, total: f64) -> Option<f64>
+    ensures sound { (v : specs.Float) → result ≡ Some v → v ≡ specs.scale w total }
+{
+    if 0.0 < total { return number(maybe(w) / maybe(total)); }
+    Some(0.0)
+}
+
+fn row(xs: &[f64], mask: &[f64]) -> Option<Vec<f64>>
+    requires size { length xs.now ≤ 4096 }
+    requires same { length xs.now ≡ length mask.now }
+    ensures sound {
+        (out : List specs.Float) → result ≡ Some out → out ≡ specs.row xs.now mask.now
+    }
+{
+    let high = peak(xs, mask);
+    let Some(ws) = weights(xs, mask, high) else { return None; };
+    if !linalg::all_moderate(&ws) { return None; }
+    let total = linalg::sum(&ws);
+    let mut out = Vec::with_capacity(xs.len());
+    let mut i = 0;
+    while i < xs.len() {
+        let Some(v) = scale(ws[i], total) else { return None; };
+        out.push(v);
+        i += 1;
+    }
+    Some(out)
+}
+
+fn normalize(xs: &[f64], mask: &[f64], m: usize, n: usize) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+            out ≡ (m, n, specs.rows xs.now mask.now n m)
+    }
+{
+    if m > 4096 || n == 0 || n > 4096 || xs.len() != m * n { return None; }
+    if mask.len() != xs.len() { return None; }
+    let mut out = Vec::with_capacity(xs.len());
+    let mut i = 0;
+    while i < m {
+        let input = xs.split_at(i * n).1.split_at(n).0;
+        let flags = mask.split_at(i * n).1.split_at(n).0;
+        let Some(values) = row(input, flags) else { return None; };
+        out.extend_from_slice(&values);
+        i += 1;
+    }
+    Tensor::from_vec(out, m, n)
+}
+
+pub fn softmax(scores: &Tensor, mask: &Tensor) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.masked scores.now mask.now
+    }
+{
+    if scores.rows() != mask.rows() || scores.cols() != mask.cols() { return None; }
+    normalize(scores.values(), mask.values(), scores.rows(), scores.cols())
+}

@@ -42,6 +42,8 @@ class Op(IntEnum):
     JOIN = 22
     MAX = 23
     ARGMAX = 24
+    BATCH_MATMUL = 25
+    MASKED_SOFTMAX = 26
 
 
 def is_grad_enabled():
