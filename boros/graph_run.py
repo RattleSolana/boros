@@ -183,7 +183,8 @@ def train(optimizer, losses, max_grad_norm, verify):
     """Bind a fixed set of optimizer leaves to successive graphs, then commit once."""
     require(verify is None or isinstance(verify, GraphRun), "verify expects a GraphRun")
     limit = -1.0 if max_grad_norm is None else number("maximum norm", max_grad_norm, 0, 2.0**200)
-    config = optimizer._settings()
+    configs = optimizer._settings()
+    config = configs[0]  # All groups share the packet slot layout.
     leaves = tuple(p._node for p in optimizer._params)
     before = optimizer._states.copy()
     steps = 0
@@ -210,8 +211,9 @@ def train(optimizer, losses, max_grad_norm, verify):
                 frame(packet, ids, node, 0)
         for i, (p, state) in enumerate(zip(active, states, strict=True)):
             require(state.count < MAX_UPDATES, "optimizer step limit reached")
-            powers, args = optim._advance(config, state)
-            packet.extend(struct.pack("<HH8d", *matrix(p.shape), config.lr, 1.0, *args))
+            rule = configs[optimizer._group_for[p]]
+            powers, args = optim._advance(rule, state)
+            packet.extend(struct.pack("<HH8d", *matrix(p.shape), rule.lr, 1.0, *args))
             states[i] = optim._State(state.count+1, (), powers)
         steps += 1
         require(len(packet)+8+size+8*steps <= _LIMIT, "graph replay exceeds 512 MiB")
@@ -225,7 +227,7 @@ def train(optimizer, losses, max_grad_norm, verify):
         require(request == verify.request, "graph training assignment differs")
         verify.verify()
         run = verify
-    require(config == optimizer._settings() and leaves == tuple(p._node for p in optimizer._params)
+    require(configs == optimizer._settings() and leaves == tuple(p._node for p in optimizer._params)
             and before == optimizer._states, "optimizer changed while preparing the graph run")
     prepared = [(p, state.count, state.powers) for p, state in zip(active, states, strict=True)]
     optimizer._commit(prepared, config, run.result[8*steps:], clear=True)

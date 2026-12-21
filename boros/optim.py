@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Optimizer settings for fit() and checked steps for arbitrary leaf tensors."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Set
 from dataclasses import asdict, dataclass
+from itertools import islice
 import struct
 import sys
 
@@ -172,40 +173,91 @@ def _advance(config, state):
     return powers, (first, second, config.eps, decay, 1.0-powers[0], 1.0-powers[1])
 
 
+def _parameters(values, limit=MAX_NODES):
+    require(isinstance(values, Iterable) and not isinstance(values, (Tensor, Mapping, Set, str, bytes)),
+            "expected an ordered iterable of optimizer parameters")
+    items = tuple(islice(values, limit + 1))
+    require(0 < len(items) <= limit, "expected 1 to 4,096 parameters in nonempty groups")
+    return items
+
+
+def _check_slots(settings):
+    slots = settings[0].slots
+    require(all(s.slots == slots for s in settings),
+            "all SGD groups must use momentum or all must omit it")
+
+
 class Optimizer:
-    """One parameter group with per-leaf counters and an atomic checked step."""
+    """Fixed, ordered parameter groups with per-leaf counters and one atomic step."""
 
     def __init__(self, params, config):
         require(type(config) in (SGD, Adam, AdamW), "expected SGD, Adam or AdamW")
-        self._params = tuple(params)
-        require(0 < len(self._params) <= MAX_NODES, "expected 1 to 4,096 parameters")
-        require(all(isinstance(p, Tensor) and p.is_leaf for p in self._params),
-                "the optimizer expects leaf tensors")
-        require(len(set(self._params)) == len(self._params), "duplicate optimizer parameter")
-        self._config = config
-        self._states = {}
-        self.param_groups = [dict(asdict(config), params=list(self._params))]
+        values = _parameters(params)
+        if not isinstance(values[0], Mapping):
+            values = ({"params": values},)
+        defaults = asdict(config)
+        self._keys = tuple(defaults)
+        groups, settings = [], []
+        remaining = MAX_NODES
+        for group in values:
+            require(type(group) is dict and "params" in group, "expected parameter group dictionaries")
+            require(group.keys() <= defaults.keys() | {"params"}, "unknown optimizer group option")
+            members = group["params"]
+            if isinstance(members, Tensor):
+                members = [members]
+            members = _parameters(members, remaining)
+            require(all(isinstance(p, Tensor) and p.is_leaf for p in members),
+                    "the optimizer expects leaf tensors")
+            groups.append(members)
+            remaining -= len(members)
+            settings.append(type(config)(**{k: group.get(k, v) for k, v in defaults.items()}))
+        _check_slots(settings)
+        self._groups = tuple(groups)
+        self._params = tuple(p for group in groups for p in group)
+        self._group_for = {p: i for i, group in enumerate(groups) for p in group}
+        require(len(self._group_for) == len(self._params), "duplicate optimizer parameter")
+        self._configs, self._states, self.param_groups = self._prepared(tuple(settings), {})
+
+    def _prepared(self, configs, states):
+        groups = [dict(asdict(c), params=list(members))
+                  for c, members in zip(configs, self._groups, strict=True)]
+        return configs, states, groups
 
     @property
     def lr(self):
+        require(len(self._groups) == 1, "use param_groups[i]['lr'] for multiple groups")
         return self.param_groups[0]["lr"]
 
     @lr.setter
     def lr(self, value):
+        require(len(self._groups) == 1, "use param_groups[i]['lr'] for multiple groups")
         self.param_groups[0]["lr"] = _bounded(value, "learning rate")
 
+    def _check_groups(self):
+        require(type(self.param_groups) is list and len(self.param_groups) == len(self._groups),
+                "optimizer group count changed")
+        for group, params in zip(self.param_groups, self._groups, strict=True):
+            fields(group, "params", *self._keys)
+            live = group["params"]
+            require(type(live) in (list, tuple) and len(live) == len(params)
+                    and all(p is q for p, q in zip(live, params, strict=True)),
+                    "optimizer parameters changed")
+
     def _settings(self):
-        require(len(self.param_groups) == 1, "expected one parameter group")
-        group = self.param_groups[0]
-        require(tuple(group["params"]) == self._params, "optimizer parameters changed")
-        settings = type(self._config)(**{k: v for k, v in group.items() if k != "params"})
-        require(settings.slots == self._config.slots, "changing the slot count needs a new optimizer")
-        if isinstance(settings, Adam):
-            require(settings.betas == self._config.betas, "changing betas needs a new optimizer")
-        return settings
+        """Validate every live group, including those currently missing gradients."""
+        self._check_groups()
+        result = []
+        for group, original in zip(self.param_groups, self._configs, strict=True):
+            config = type(original)(**{k: group[k] for k in self._keys})
+            require(config.slots == original.slots, "changing the slot count needs a new optimizer")
+            if isinstance(config, Adam):
+                require(config.betas == original.betas, "changing betas needs a new optimizer")
+            result.append(config)
+        return tuple(result)
 
     def zero_grad(self, set_to_none=True):
         from .nn import _zero_grad
+        self._check_groups()
         _zero_grad(self._params, set_to_none)
 
     def step(self, closure=None):
@@ -217,31 +269,34 @@ class Optimizer:
         loss = None
         if closure is not None:
             require(callable(closure), "expected a callable closure")
+            self._settings()
             with enable_grad():
                 loss = closure()
-        config = self._settings()
+        configs = self._settings()
+        slots = configs[0].slots
         active = [p for p in self._params if p.grad is not None]
         if not active:
             return loss
         size = sum(8*p.numel() for p in active)
-        require(size*(2+config.slots) + 68*len(active) + 8 <= 512 << 20,
+        require(size*(2+slots) + 68*len(active) + 8 <= 512 << 20,
                 "optimizer request exceeds 512 MiB")
-        packet = bytearray(struct.pack("<4sHBB", b"OPT1", len(active), config.slots, 0))
+        packet = bytearray(struct.pack("<4sHBB", b"OPT1", len(active), slots, 0))
         prepared = []
         for p in active:
+            config = configs[self._group_for[p]]
             state = self._states.get(p, _State())
             require(state.count < MAX_UPDATES, "optimizer step limit reached")
             powers, args = _advance(config, state)
             packet.extend(struct.pack("<HH8d", *matrix(p.shape), config.lr, 1.0, *args))
             packet.extend(p._node.read())
             if not state.buffers:
-                packet.extend(bytes(8*p.numel()*config.slots))
+                packet.extend(bytes(8*p.numel()*slots))
             for slot in state.buffers:
                 packet.extend(slot)
             packet.extend(p.grad._node.read())
             prepared.append((p, state.count+1, powers))
-        payload = invoke(packet, size * (1+config.slots))
-        self._commit(prepared, config, payload)
+        payload = invoke(packet, size * (1+slots))
+        self._commit(prepared, configs[0], payload)
         return loss
 
     def run(self, losses, *, max_grad_norm=None, verify=None):
@@ -275,33 +330,47 @@ class Optimizer:
     @property
     def state(self):
         """Detached snapshots of step numbers, velocities and moments."""
-        names = _names(self._config)
+        names = _names(self._configs[0])
         return {p: dict(step=s.count, **{k: Tensor._leaf(p.shape, v)
                                         for k, v in zip(names, s.buffers, strict=True)})
                 for p, s in self._states.items()}
+
+    def _indices(self):
+        """Canonical positional IDs for state dictionaries and persisted group boundaries."""
+        start = 0
+        for group in self._groups:
+            yield list(range(start, start + len(group)))
+            start += len(group)
 
     def state_dict(self):
         ids = {p: i for i, p in enumerate(self._params)}
         return {
             "state": {ids[p]: s for p, s in self.state.items()},
-            "param_groups": [dict(asdict(self._settings()), params=list(ids.values()))],
+            "param_groups": [dict(asdict(config), params=indices)
+                             for config, indices in zip(self._settings(), self._indices(), strict=True)],
         }
 
     def _checked_state(self, state_dict):
-        require(type(state_dict) is dict and set(state_dict) == {"state", "param_groups"},
-                "invalid optimizer state")
+        self._check_groups()
+        fields(state_dict, "state", "param_groups")
         groups, states = state_dict["param_groups"], state_dict["state"]
-        require(type(groups) is list and len(groups) == 1 and type(groups[0]) is dict,
-                "expected one optimizer parameter group")
-        group = groups[0]
-        require(set(group) == set(asdict(self._config)) | {"params"}, "optimizer type mismatch")
-        require(group["params"] == list(range(len(self._params))), "optimizer parameter order mismatch")
-        config = type(self._config)(**{k: v for k, v in group.items() if k != "params"})
-        names = _names(config)
+        require(type(groups) is list and len(groups) == len(self._groups),
+                "optimizer group count mismatch")
+        configs = []
+        for group, expected in zip(groups, self._indices(), strict=True):
+            require(type(group) is dict and set(group) == set(self._keys) | {"params"},
+                    "optimizer type mismatch")
+            ids = group["params"]
+            require(type(ids) is list and all(type(i) is int for i in ids) and ids == expected,
+                    "optimizer parameter order mismatch")
+            configs.append(type(self._configs[0])(**{k: group[k] for k in self._keys}))
+        _check_slots(configs)
+        names = _names(configs[0])
         require(type(states) is dict, "invalid optimizer buffers")
-        updates = []
+        updates = {}
         for i, s in states.items():
             p = self._params[integer("parameter index", i, 0, len(self._params)-1)]
+            config = configs[self._group_for[p]]
             require(type(s) is dict and set(s) == set(names) | {"step"}, "missing optimizer field")
             count = integer("step", s["step"], 1, MAX_UPDATES)
             buffers = []
@@ -313,21 +382,22 @@ class Optimizer:
                 if key == "exp_avg_sq":
                     require(all(x >= 0 for x in memoryview(raw).cast("d")), "negative second moment")
                 buffers.append(raw)
-            updates.append((count, i, tuple(buffers)))
-        # Derive divisors in the same order as an uninterrupted fit. Iterate
-        # once up to the highest count even when many leaves were skipped.
+            betas = config.betas if isinstance(config, Adam) else None
+            updates.setdefault(betas, []).append((count, i, tuple(buffers)))
+        # Reconstruct each distinct pair of Adam powers in the uninterrupted
+        # multiplication order, sharing work across groups and skipped leaves.
         new = {}
-        done = 0
-        a = b = 1.0
-        for count, i, buffers in sorted(updates):
-            if isinstance(config, Adam):
-                for _ in range(done, count):
-                    a *= config.betas[0]
-                    b *= config.betas[1]
-                done = count
-            new[self._params[i]] = _State(count, buffers, (a, b))
-        return config, new
+        for betas, entries in updates.items():
+            done = 0
+            a = b = 1.0
+            for count, i, buffers in sorted(entries):
+                if betas is not None:
+                    for _ in range(done, count):
+                        a *= betas[0]
+                        b *= betas[1]
+                    done = count
+                new[self._params[i]] = _State(count, buffers, (a, b))
+        return self._prepared(tuple(configs), new)
 
     def load_state_dict(self, state_dict):
-        self._config, self._states = self._checked_state(state_dict)
-        self.param_groups = [dict(asdict(self._config), params=list(self._params))]
+        self._configs, self._states, self.param_groups = self._checked_state(state_dict)

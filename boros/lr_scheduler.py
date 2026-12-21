@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Host-side learning-rate schedules for bound, single-group optimizers."""
+"""Host-side learning-rate schedules for ordered optimizer parameter groups."""
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Mapping
@@ -53,9 +53,15 @@ def _choice(*allowed):
     return check
 
 
-def _rate_list(name, values):
-    require(type(values) is list and len(values) == 1, f"expected one {name}")
-    return _nonnegative(name, values[0])
+def _rate_list(name, values, count):
+    require(type(values) is list and len(values) == count, f"expected {count} {name} values")
+    return tuple(_nonnegative(name, v) for v in values)
+
+
+def _minimum(name, value):
+    if type(value) in (tuple, list):
+        return tuple(_nonnegative(name, v) for v in value)
+    return _nonnegative(name, value)
 
 
 def _milestones(name, values):
@@ -69,7 +75,7 @@ def _milestones(name, values):
 
 
 class LRScheduler:
-    """Common single-group interface. Save the optimizer and scheduler together."""
+    """Schedule all groups together. Save the optimizer and scheduler together."""
 
     _options = {}
 
@@ -79,19 +85,25 @@ class LRScheduler:
         require(isinstance(optimizer, Optimizer), "expected a bound optimizer")
         self.optimizer = optimizer
         self.last_epoch = 0
-        self._last_lr = optimizer._settings().lr
+        self._last_lr = self._rates()
         for name, check in self._options.items():
             setattr(self, name, check(name, options[name]))
 
-    def _publish(self, epoch, rate):
-        # The optimizer validates the new rate before either object advances.
-        self.optimizer.lr = rate
+    def _rates(self):
+        return tuple(config.lr for config in self.optimizer._settings())
+
+    def _publish(self, epoch, rates):
+        # Validate the entire vector before changing any live group.
+        values = tuple(_nonnegative("learning rate", rate) for rate in rates)
+        require(len(values) == len(self.optimizer.param_groups), "optimizer group count changed")
+        for group, rate in zip(self.optimizer.param_groups, values, strict=True):
+            group["lr"] = rate
         self.last_epoch = epoch
-        self._last_lr = self.optimizer.lr
+        self._last_lr = values
 
     def get_last_lr(self):
         """Return a snapshot of the rate set by the most recent step."""
-        return [self._last_lr]
+        return list(self._last_lr)
 
     def state_dict(self):
         """Return detached JSON data without the optimizer or executable code."""
@@ -104,11 +116,12 @@ class LRScheduler:
 
     def _read(self, state, *extra, inactive=False):
         fields(state, "name", "last_epoch", "_last_lr", *self._options, *extra)
+        count = len(self.optimizer._settings())
         require(type(state["name"]) is str and state["name"] == type(self).__name__,
                 "scheduler type mismatch")
         values = {"last_epoch": integer("last epoch", state["last_epoch"],
                                         -1 if inactive else 0, MAX_UPDATES),
-                  "_last_lr": _rate_list("last learning rate", state["_last_lr"])}
+                  "_last_lr": _rate_list("last learning rate", state["_last_lr"], count)}
         for name, check in self._options.items():
             if name == "milestones":
                 require(type(state[name]) is list, "expected a list of milestones")
@@ -119,8 +132,8 @@ class LRScheduler:
         """Restore validated scheduler state. Load the optimizer's rate separately."""
         values = self._checked_state(state_dict)
         self.__dict__.update(values)
-        if "_base_lr" in values:
-            self.optimizer._initial_lr = self._base_lr
+        if "_base_lrs" in values:
+            self.optimizer._initial_lrs = self._base_lrs
 
 
 class _EpochLR(LRScheduler):
@@ -129,38 +142,41 @@ class _EpochLR(LRScheduler):
         epoch = integer("last epoch", last_epoch, -1, MAX_UPDATES - 1) + 1
         # Keep the shared starting rate out of the optimizer group and its
         # checkpoint schema, including while assembling a SequentialLR.
-        require(epoch == 0 or hasattr(optimizer, "_initial_lr"),
+        require(epoch == 0 or hasattr(optimizer, "_initial_lrs"),
                 "resuming requires an initial rate, use load_state_dict")
-        self._base_lr = getattr(optimizer, "_initial_lr", self._last_lr)
+        self._base_lrs = getattr(optimizer, "_initial_lrs", self._last_lr)
         self._publish(epoch, self._compute(epoch, self._last_lr, initial=True))
-        optimizer._initial_lr = self._base_lr
+        optimizer._initial_lrs = self._base_lrs
 
     @property
     def base_lrs(self):
-        return [self._base_lr]
+        return list(self._base_lrs)
 
     def state_dict(self):
         return dict(super().state_dict(), base_lrs=self.base_lrs)
 
     def _checked_state(self, state, *, inactive=False):
         values = self._read(state, "base_lrs", inactive=inactive)
-        values["_base_lr"] = _rate_list("base learning rate", state["base_lrs"])
+        values["_base_lrs"] = _rate_list("base learning rate", state["base_lrs"], len(self._last_lr))
         return values
 
     def _compute(self, epoch, current, *, initial=False):
+        if current is None:
+            current = (None,) * len(self._base_lrs)
         try:
-            return self._rate(epoch, current, initial)
+            return tuple(self._rate(epoch, rate, initial, base)
+                         for rate, base in zip(current, self._base_lrs, strict=True))
         except ArithmeticError as exc:
             raise ValueError("cannot represent scheduled learning rate") from exc
 
     def get_lr(self):
         """Evaluate the current epoch's multiplier again. Use get_last_lr to inspect."""
-        value = self._compute(self.last_epoch, self.optimizer._settings().lr)
-        return [_nonnegative("learning rate", value)]
+        values = self._compute(self.last_epoch, self._rates())
+        return [_nonnegative("learning rate", v) for v in values]
 
     def step(self, epoch=None):
         """Advance once from the live rate or select an epoch from the base rate."""
-        current = self.optimizer._settings().lr
+        current = self._rates()
         if epoch is None:
             epoch = self.last_epoch + 1
         else:
@@ -177,9 +193,9 @@ class StepLR(_EpochLR):
     def __init__(self, optimizer, step_size, gamma=0.1, last_epoch=-1):
         super().__init__(optimizer, last_epoch, step_size=step_size, gamma=gamma)
 
-    def _rate(self, epoch, current, initial):
+    def _rate(self, epoch, current, initial, base):
         if current is None:
-            return self._base_lr * self.gamma ** (epoch // self.step_size)
+            return base * self.gamma ** (epoch // self.step_size)
         return current * self.gamma if epoch and epoch % self.step_size == 0 else current
 
 
@@ -191,10 +207,10 @@ class MultiStepLR(_EpochLR):
     def __init__(self, optimizer, milestones, gamma=0.1, last_epoch=-1):
         super().__init__(optimizer, last_epoch, milestones=milestones, gamma=gamma)
 
-    def _rate(self, epoch, current, initial):
+    def _rate(self, epoch, current, initial, base):
         end = bisect_right(self.milestones, epoch)
         if current is None:
-            return self._base_lr * self.gamma ** end
+            return base * self.gamma ** end
         return current * self.gamma ** (end - bisect_left(self.milestones, epoch))
 
 
@@ -206,9 +222,9 @@ class ExponentialLR(_EpochLR):
     def __init__(self, optimizer, gamma, last_epoch=-1):
         super().__init__(optimizer, last_epoch, gamma=gamma)
 
-    def _rate(self, epoch, current, initial):
+    def _rate(self, epoch, current, initial, base):
         if current is None:
-            return self._base_lr * self.gamma ** epoch
+            return base * self.gamma ** epoch
         return current if initial else current * self.gamma
 
 
@@ -221,7 +237,7 @@ class LinearLR(_EpochLR):
         super().__init__(optimizer, last_epoch, start_factor=start_factor,
                          end_factor=end_factor, total_iters=total_iters)
 
-    def _rate(self, epoch, current, initial):
+    def _rate(self, epoch, current, initial, base):
         if current is not None:
             if epoch == 0:
                 return current * self.start_factor
@@ -233,7 +249,7 @@ class LinearLR(_EpochLR):
         delta = self.end_factor - self.start_factor
         if current is None:
             fraction = delta * min(epoch, self.total_iters) / self.total_iters
-            return self._base_lr * (self.start_factor + fraction)
+            return base * (self.start_factor + fraction)
         prior = self.total_iters * self.start_factor + (epoch - 1) * delta
         return current * (1 + delta / prior)
 
@@ -246,9 +262,9 @@ class ConstantLR(_EpochLR):
     def __init__(self, optimizer, factor=1.0/3, total_iters=5, last_epoch=-1):
         super().__init__(optimizer, last_epoch, factor=factor, total_iters=total_iters)
 
-    def _rate(self, epoch, current, initial):
+    def _rate(self, epoch, current, initial, base):
         if current is None:
-            return self._base_lr * self.factor if epoch < self.total_iters else self._base_lr
+            return base * self.factor if epoch < self.total_iters else base
         if epoch == 0:
             return current * self.factor
         return current * (1.0 / self.factor) if epoch == self.total_iters else current
@@ -262,11 +278,11 @@ class CosineAnnealingLR(_EpochLR):
     def __init__(self, optimizer, T_max, eta_min=0.0, last_epoch=-1):
         super().__init__(optimizer, last_epoch, T_max=T_max, eta_min=eta_min)
 
-    def _rate(self, epoch, current, initial):
+    def _rate(self, epoch, current, initial, base):
         if initial:
             return current
         scale = 1 + math.cos(math.pi * epoch / self.T_max)
-        span = self._base_lr - self.eta_min
+        span = base - self.eta_min
         if current is None:
             return self.eta_min + span * scale / 2
         # The recursive denominator vanishes just after a minimum.
@@ -288,12 +304,12 @@ class SequentialLR(LRScheduler):
         require(all(isinstance(s, _EpochLR) and s.optimizer is optimizer and s.last_epoch == 0
                     for s in schedulers), "expected fresh epoch schedulers on the same optimizer")
         require(len(set(schedulers)) == len(schedulers), "duplicate scheduler")
-        require(all(s._base_lr == schedulers[0]._base_lr for s in schedulers),
+        require(all(s._base_lrs == schedulers[0]._base_lrs for s in schedulers),
                 "inconsistent base rate")
         self._schedulers = tuple(schedulers)
         self._milestones = self._boundaries(milestones)
         first = schedulers[0]
-        first._publish(0, first._compute(0, first._base_lr, initial=True))
+        first._publish(0, first._compute(0, first._base_lrs, initial=True))
         for scheduler in schedulers[1:]:
             scheduler.last_epoch = -1
         self._last_lr = first._last_lr
@@ -334,13 +350,13 @@ class SequentialLR(LRScheduler):
             if start <= epoch < end:
                 require(record["_last_lr"] == values["_last_lr"], "inconsistent phase rate")
             if checked:
-                require(record["_base_lr"] == checked[0]["_base_lr"], "inconsistent base rate")
+                require(record["_base_lrs"] == checked[0]["_base_lrs"], "inconsistent base rate")
             checked.append(record)
             start = end
         # All child records must pass before updating any live scheduler.
         for child, record in zip(self._schedulers, checked, strict=True):
             child.__dict__.update(record)
-        self.optimizer._initial_lr = checked[0]["_base_lr"]
+        self.optimizer._initial_lrs = checked[0]["_base_lrs"]
         self._milestones = milestones
         self.__dict__.update(values)
 
@@ -350,21 +366,24 @@ class ReduceLROnPlateau(LRScheduler):
 
     _options = {"mode": _choice("min", "max"), "factor": _reduction, "patience": _count,
                 "threshold": _nonnegative, "threshold_mode": _choice("rel", "abs"),
-                "cooldown": _count, "min_lr": _nonnegative, "eps": _nonnegative}
+                "cooldown": _count, "min_lr": _minimum, "eps": _nonnegative}
 
     def __init__(self, optimizer, mode="min", factor=0.1, patience=10, threshold=1e-4,
                  threshold_mode="rel", cooldown=0, min_lr=0, eps=1e-8):
-        if isinstance(min_lr, (list, tuple)):
-            require(len(min_lr) == 1, "expected one minimum rate")
-            min_lr = min_lr[0]
         self._bind(optimizer, mode=mode, factor=factor, patience=patience, threshold=threshold,
                    threshold_mode=threshold_mode, cooldown=cooldown, min_lr=min_lr, eps=eps)
+        if isinstance(self.min_lr, tuple):
+            require(len(self.min_lr) == len(self._last_lr), "expected one minimum rate per group")
+            if len(self.min_lr) == 1:
+                self.min_lr = self.min_lr[0]
         self.best = math.inf if self.mode == "min" else -math.inf
         self.cooldown_counter = self.num_bad_epochs = 0
 
     @property
     def min_lrs(self):
-        return [self.min_lr]
+        if isinstance(self.min_lr, tuple):
+            return list(self.min_lr)
+        return [self.min_lr] * len(self._last_lr)
 
     @property
     def in_cooldown(self):
@@ -382,18 +401,20 @@ class ReduceLROnPlateau(LRScheduler):
         require(not isinstance(metrics, (str, bytes)), "expected a numeric metric")
         metric = number("metric", metrics)
         epoch = _count("epoch", self.last_epoch + 1 if epoch is None else epoch)
-        rate = self.optimizer._settings().lr
+        rates = self._rates()
         best, bad = (metric, 0) if self._better(metric) else (self.best, self.num_bad_epochs + 1)
         cooldown = self.cooldown_counter
         if cooldown:
             cooldown -= 1
             bad = 0
         if bad > self.patience:
-            reduced = max(rate * self.factor, self.min_lr)
-            if rate - reduced > self.eps:
-                rate = reduced
+            next_rates = []
+            for rate, minimum in zip(rates, self.min_lrs, strict=True):
+                reduced = max(rate * self.factor, minimum)
+                next_rates.append(reduced if rate - reduced > self.eps else rate)
+            rates = next_rates
             cooldown, bad = self.cooldown, 0
-        self._publish(epoch, rate)
+        self._publish(epoch, rates)
         self.best, self.num_bad_epochs, self.cooldown_counter = best, bad, cooldown
 
     def state_dict(self):
@@ -403,6 +424,8 @@ class ReduceLROnPlateau(LRScheduler):
 
     def _checked_state(self, state):
         values = self._read(state, "best", "num_bad_epochs", "cooldown_counter")
+        if isinstance(values["min_lr"], tuple):
+            require(len(values["min_lr"]) == len(self._last_lr), "expected one minimum rate per group")
         bad = integer("bad epochs", state["num_bad_epochs"], 0, values["patience"])
         cooldown = integer("cooldown counter", state["cooldown_counter"], 0, values["cooldown"])
         require(not (bad and cooldown), "bad epochs during cooldown")

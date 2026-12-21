@@ -1,6 +1,6 @@
 # Schedule the learning rate
 
-In a [custom training loop](autograd.md), call `scheduler.step()` **after** the updates that use the current rate. Call it once per batch for a batch schedule or once per epoch for an epoch schedule. Construction sets the rate for interval zero. Read `optimizer.lr` before each update to see what that update will use.
+In a [custom training loop](autograd.md), call `scheduler.step()` **after** the updates that use the current rate. Call it once per batch for a batch schedule or once per epoch for an epoch schedule. Construction sets the rate for interval zero. Read `optimizer.lr` for a single group or `optimizer.param_groups[i]["lr"]` for a specific group.
 
 ## Warm up and decay
 
@@ -33,7 +33,7 @@ for _ in range(5):
 print(schedule.last_epoch, schedule.get_last_lr())
 ```
 
-`get_last_lr()` returns the most recent scheduled rate in a one-element list. Boros supports one parameter group on a bound `SGD`, `Adam` or `AdamW` optimizer. The [dense trainer](runtime.md#dense-v2) takes a rate in each `fit` call.
+`get_last_lr()` returns the most recent scheduled rates in [parameter group](parameter-groups.md) order. `ReduceLROnPlateau` accepts a common `min_lr` or one minimum per group. The [dense trainer](runtime.md#dense-v2) takes a rate in each `fit` call.
 
 | Scheduler | Rate for the next interval |
 |---|---|
@@ -46,7 +46,7 @@ print(schedule.last_epoch, schedule.get_last_lr())
 | `SequentialLR(opt, [warm, decay], milestones=[3])` | Start a new phase at interval 3 using the original base rate |
 | `ReduceLROnPlateau(opt, patience=2)` | Reduce after three validation misses |
 
-The first six schedulers use the current rate, so a change to `opt.lr` between steps affects later updates. Passing an explicit integer to `step(epoch)` computes the rate from the base instead. For `SequentialLR` use distinct, fresh instances of those six schedulers on the same optimizer. Give one positive, strictly increasing milestone per transition and step only the sequence.
+The first six schedulers use the current rate, so a change to a group's rate between steps affects later updates. Passing an explicit integer to `step(epoch)` computes the rate from the base instead. For `SequentialLR` use distinct, fresh instances of those six schedulers on the same optimizer. Give one positive, strictly increasing milestone per transition and step only the sequence.
 
 ## React to validation loss
 
@@ -103,6 +103,6 @@ Use the same scheduler type and phase types when loading. The state dictionary c
 
 Use finite, nonnegative rates up to `2**200` and integer intervals through `2**22`. Step sizes and durations must be positive. Linear and constant starting factors lie in `(0, 1]`. A linear end factor may be zero and Boros sets that endpoint exactly to zero. Plateau accepts a finite number or a single-element tensor within the Boros tensor bounds. Its reduction factor lies in `[0, 1)`.
 
-A [graph run](autograd.md#replay-custom-training) uses one rate throughout `optimizer.run(losses)`. Split the work at rate changes and advance the scheduler only after a successful run. Replay checks the supplied rate and numerical updates. The schedule, metric selection and closure side effects happen in Python, outside the verified computation. Saving scheduler state enables continuation without proving the earlier decisions.
+A [graph run](autograd.md#replay-custom-training) uses one rate per group throughout `optimizer.run(losses)`. Split the work at rate changes and advance the scheduler only after a successful run. Replay checks the supplied rate and numerical updates. The schedule, metric selection and closure side effects happen in Python, outside the verified computation. Saving scheduler state enables continuation without proving the earlier decisions.
 
 Run [the native checks](../check/schedulers.py) with `python3 -B check/schedulers.py`. With PyTorch installed, `python3 -B check/schedulers_torch.py` also compares rates, resumed updates and plateau counters [at every step](../check/schedulers_torch.py).

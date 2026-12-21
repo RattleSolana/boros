@@ -15,6 +15,7 @@ from .safetensors import _deserialize, _metadata, _read, _serialize
 from .tensor import _RNG
 
 _FORMAT = "BOROS-GRAPH-1"
+_GROUPED = "BOROS-GRAPH-2"
 _KIND = "graph-checkpoint"
 
 
@@ -103,16 +104,22 @@ def save_checkpoint(path, model, optimizer, *, metadata=None, sign_with=None):
     _metadata(metadata)
     tensors = {"model." + name: value for name, value in model.state_dict().items()}
     counts = [0]*len(optimizer._params)
-    config = optimizer._settings()
+    configs = optimizer._settings()
+    if len(configs) == 1:
+        # Preserve the exact v1 payload, including signed checkpoint heads.
+        settings = optim.describe(configs[0])
+    else:
+        settings = [{"params": ids, "settings": optim.describe(config)}
+                    for config, ids in zip(configs, optimizer._indices(), strict=True)]
     for i, state in optimizer.state_dict()["state"].items():
         counts[i] = state["step"]
-        for name in optim._names(config):
+        for name in optim._names(configs[0]):
             tensors[f"optimizer.{i}.{name}"] = state[name]
     body = {
-        "format": _FORMAT,
+        "format": _FORMAT if len(configs) == 1 else _GROUPED,
         "structure": _structure(model),
         "binding": _binding(tensors),
-        "optimizer": optim.describe(config),
+        "optimizer": settings,
         "parameters": _parameters(model, optimizer),
         "steps": counts,
         "training": {k: m.training for k, m in model.named_modules()},
@@ -130,8 +137,20 @@ def save_checkpoint(path, model, optimizer, *, metadata=None, sign_with=None):
 
 
 def _restore_optimizer(optimizer, body, tensors):
-    config = optim.restore(body["optimizer"])
-    require(type(config) is type(optimizer._config), "optimizer type mismatch")
+    records = body["optimizer"]
+    if body["format"] == _FORMAT:
+        records = [{"params": list(range(len(optimizer._params))), "settings": records}]
+    require(type(records) is list and len(records) == len(optimizer._groups),
+            "optimizer group count mismatch")
+    configs = []
+    for record in records:
+        fields(record, "params", "settings")
+        config = optim.restore(record["settings"])
+        require(type(config) is type(optimizer._configs[0]), "optimizer type mismatch")
+        configs.append(config)
+    optim._check_slots(configs)
+    groups = [dict(asdict(config), params=record["params"])
+              for config, record in zip(configs, records, strict=True)]
     counts = body["steps"]
     require(type(counts) is list and len(counts) == len(optimizer._params),
             "invalid optimizer step counts")
@@ -140,12 +159,11 @@ def _restore_optimizer(optimizer, body, tensors):
         integer("step", count, 0, optim.MAX_UPDATES)
         if count:
             state[i] = {"step": count}
-            for name in optim._names(config):
+            for name in optim._names(configs[0]):
                 key = f"optimizer.{i}.{name}"
                 require(key in tensors, f"missing optimizer buffer {key}")
                 state[i][name] = tensors.pop(key)
-    group = dict(asdict(config), params=list(range(len(counts))))
-    return optimizer._checked_state({"state": state, "param_groups": [group]})
+    return optimizer._checked_state({"state": state, "param_groups": groups})
 
 
 def _flags(values, target):
@@ -171,7 +189,8 @@ def load_checkpoint(path, model, optimizer, *, expect=None, owner=None, restore_
         body = record["body"]
     fields(body, "format", "structure", "binding", "optimizer", "parameters", "steps", "training",
            "trainable", "random", "metadata")
-    require(body["format"] == _FORMAT, "unsupported graph snapshot")
+    expected = _FORMAT if len(optimizer._groups) == 1 else _GROUPED
+    require(body["format"] == expected, "unsupported graph snapshot or optimizer group count")
     require(body["structure"] == _structure(model), "model structure or settings differ")
     unhex(body["binding"], 32)
     require(body["binding"] == _binding(tensors), "tensor data differs from snapshot")
@@ -182,19 +201,16 @@ def load_checkpoint(path, model, optimizer, *, expect=None, owner=None, restore_
     _flags(body["trainable"], params)
     _metadata(body["metadata"])
     rng = _checked_rng(body["random"])
-    config, states = _restore_optimizer(optimizer, body, tensors)
+    prepared = _restore_optimizer(optimizer, body, tensors)
     require(all(k.startswith("model.") for k in tensors), "unexpected snapshot tensor")
     changes, _ = model._checked_state({k[6:]: v for k, v in tensors.items()}, True)
     trainable = {p: body["trainable"][name] for name, p in params.items()}
-    group = dict(asdict(config), params=list(optimizer._params))
     for dest, raw in changes:
         dest._replace(raw, trainable.get(dest))
         dest.grad = None
     for name, child in modules.items():
         child.training = body["training"][name]
-    optimizer._config = config
-    optimizer._states = states
-    optimizer.param_groups = [group]
+    optimizer._configs, optimizer._states, optimizer.param_groups = prepared
     model._signed_snapshot = signed
     if restore_rng:
         _RNG.setstate(rng)

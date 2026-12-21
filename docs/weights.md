@@ -38,7 +38,7 @@ Load `from-torch.safetensors` with `boros.safetensors.load_model`. For individua
 
 ## Resume between updates
 
-Save after `step()`. Recreate the same module and pass its parameters to the same optimizer type in the same order. Loading restores the saved hyperparameters, momentum or moments and per-parameter step counts. Supply any dataset cursor as text metadata.
+Save after `step()`. Recreate the same module and pass its parameters to the same optimizer type in the same order. For [parameter groups](parameter-groups.md), preserve the group boundaries as well. The checkpoint checks each parameter name in order. Loading restores the saved hyperparameters, momentum or moments and per-parameter step counts. Supply any dataset cursor as text metadata.
 
 ```python
 import boros as b
