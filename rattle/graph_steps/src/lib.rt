@@ -246,6 +246,63 @@ fn schedule(raw: &[u8], initial: Vec<Parameter>, steps: usize, slots: usize, lim
     encode(log, &ps)
 }
 
+// GTR2 stores one graph. Recompute its value and its entire reverse pass
+// against the new parameters each time, with a distinct block of rules.
+fn repeat_step(graph: &[u8], rules: &[u8], ps: Vec<Parameter>, slots: usize, limit: f64, log: Vec<u8>)
+    -> Option<(Vec<Parameter>, Vec<u8>)>
+    ensures sound {
+        (qs : List specs.Parameter) (out : specs.Bytes) → result ≡ Some (qs, out) →
+            specs.Reevaluated graph.now rules.now ps slots limit log qs out
+    }
+{
+    let Some((nodes, remaining)) = inputs(&ps) else { return None; };
+    let Some((gs, out, unused)) = compute(graph, nodes, remaining, log) else { return None; };
+    if unused.len() != 0 { return None; }
+    let Some(scale) = factor(&gs, ps.len(), limit) else { return None; };
+    let Some(qs) = updates(rules, &ps, &gs, slots, scale) else { return None; };
+    Some((qs, out))
+}
+
+fn repeated(raw: &[u8], initial: Vec<Parameter>, steps: usize, slots: usize, limit: f64)
+    -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Repeated raw.now initial slots limit steps out
+    }
+{
+    if initial.len() == 0 || initial.len() > 4095 || steps == 0 || steps > 65535 { return None; }
+    let width = initial.len() * 68;
+    let size = width * steps;
+    if raw.len() < size { return None; }
+    let (settings, graph) = raw.split_at(size);
+    let mut tail = settings;
+    let mut ps = initial;
+    let mut log = Vec::new();
+    let mut i = 0;
+    while i < steps {
+        if tail.len() < width { return None; }
+        let (rules, rest) = tail.split_at(width);
+        let Some((qs, out)) = repeat_step(graph, rules, ps, slots, limit, log) else { return None; };
+        ps = qs;
+        log = out;
+        tail = rest;
+        i += 1;
+    }
+    if tail.len() > 0 { return None; }
+    encode(log, &ps)
+}
+
+fn execute(version: usize, raw: &[u8], ps: Vec<Parameter>, steps: usize, slots: usize, limit: f64)
+    -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out →
+            specs.Executed version raw.now ps slots limit steps out
+    }
+{
+    if version == 49 { return schedule(raw, ps, steps, slots, limit); }
+    if version == 50 { return repeated(raw, ps, steps, slots, limit); }
+    None
+}
+
 pub fn train(packet: &[u8]) -> Option<Vec<u8>>
     ensures sound {
         (out : specs.Bytes) → result ≡ Some out → specs.Trained packet.now out
@@ -253,12 +310,12 @@ pub fn train(packet: &[u8]) -> Option<Vec<u8>>
 {
     if packet.len() < 18 { return None; }
     let [g, t, r, v, a, b, c, d, slots, reserved] = copy_chunk_at(packet, 0);
-    if g != b'G' || t != b'T' || r != b'R' || v != b'1' { return None; }
+    if g != b'G' || t != b'T' || r != b'R' { return None; }
     let count = a as usize + b as usize * 256;
     let steps = c as usize + d as usize * 256;
     if count == 0 || count > 4095 || steps == 0 || slots > 2 || reserved != 0 { return None; }
     let limit = f64::from_le_bytes(copy_chunk_at(packet, 10));
     if limit != -1.0 && !(0.0 <= limit && limit <= 1.6069380442589903e60) { return None; }
     let Some((ps, tail)) = read(packet.split_at(18).1, count, slots as usize) else { return None; };
-    schedule(tail, ps, steps, slots as usize, limit)
+    execute(v as usize, tail, ps, steps, slots as usize, limit)
 }

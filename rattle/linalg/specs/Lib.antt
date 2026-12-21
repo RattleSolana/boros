@@ -6,13 +6,13 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌≤◌
 from RattleIeee.Arithmetic use add, mul, sub
-from RattleIeee.Compare use le, lt
+from RattleIeee.Compare use eq, le, lt
 pub from RattleIeee.Float use Float
 from RattleIeee.Float use binary64, fin, with_sign
 from RattleIntegers.Integer use pos
 from native.List use get_or, length, get_elem?, take, drop, replicate
 from std.Option use some
-from std.Bool use cond, false, true
+from std.Bool use Bool, cond, false, not, true
 from std.List use List, [], ◌++◌, ◌∷◌, zip_with
 from std.Path use ◌≡◌
 
@@ -263,6 +263,9 @@ fit_inputs m k n x w b y lr =
 -- An entry stores the row offset in the right-hand matrix and the left
 -- coefficient. Packing must preserve the ordinary one_row specification
 -- for every right-hand matrix, not just the one we are about to multiply.
+abbrev pub nonzero : Float → Bool
+nonzero x = not (eq x zero_f)
+
 abbrev pub Entry : Type 0
 Entry = ℕ × Float
 
@@ -286,3 +289,37 @@ Packed n t a entries =
     × ((col : ℕ) (b : List Float) → col + 16 ≤ n → t * n ≤ length b → all_moderate b →
         (compacted col b entries ≡ one_row t n 16 a (skip col b))
         × bounded (fin false t (pos 1000)) (one_row t n 16 a (skip col b)))
+
+-- A tile holds a contiguous K by 16 slice of the right-hand matrix.
+abbrev pub Tile : ℕ → ℕ → ℕ → List Float → List Float → Type 0
+Tile k n col b tile =
+    (length tile ≡ k * 16) × all_moderate tile
+    × ((i : ℕ) → suc i ≤ k →
+        take 16 (drop (i * 16) tile) ≡ take 16 (drop (i * n + col) b))
+
+-- A write retains every earlier slice and every later suffix. A slice
+-- ending at the write position gains exactly the new block of values.
+abbrev pub Put : ℕ → ℕ → List Float → List Float → List Float → Type 0
+Put position width old values new =
+    (length new ≡ length old)
+    × ((i w : ℕ) → i + w ≤ position → take w (drop i new) ≡ take w (drop i old))
+    × ((i w : ℕ) → i + w ≡ position →
+        take (w + width) (drop i new) ≡ take w (drop i old) ++ values)
+    × ((i : ℕ) → position + width ≤ i → drop i new ≡ drop i old)
+
+-- The first 'col' outputs of every row in [lo, hi) are complete.
+abbrev pub Region : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List Float → List Float → List Float → Type 0
+Region lo hi k n base col a b out =
+    (i : ℕ) → lo ≤ i → suc i ≤ hi →
+    let row = one_row k n col (skip (i * k) a) b in
+    (take col (drop (base + i * n) out) ≡ row) × all_summed row
+
+abbrev pub Panel : ℕ → ℕ → ℕ → ℕ → ℕ → List Float → List Float → List Float → Type 0
+Panel m k n base col a b out =
+    (length out ≡ base + m * n) × Region 0 m k n base col a b out
+
+abbrev pub Progress : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List Float → List Float → List Float → Type 0
+Progress m k n base col width row a b out =
+    (length out ≡ base + m * n)
+    × Region 0 row k n base (col + width) a b out
+    × Region row m k n base col a b out

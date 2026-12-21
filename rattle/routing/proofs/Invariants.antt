@@ -3,7 +3,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌≤◌, ◌-◌, ◌*◌
 from native.List use length
-from Rattle.routing.crate.given use gather-given, scatter-given, peaks-given, distribute-given
+from Rattle.routing.crate.given use gather-given, scatter-given, windows-given, add_row-given, spread-given,
+    peaks-given, distribute-given
 from std.Path use ◌≡◌
 use Rattle.routing.specs
 
@@ -19,6 +20,27 @@ scatter = record {
   loop-i = λ now. (now.i ≤ now.count)
       × (now.out ≡ specs.scatter now.values.now now.map.now now.size now.i);
   loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub windows {𝓁} : windows-given {𝓁, _}
+windows = record {
+  loop-i = λ now. (now.i ≤ now.rows)
+      × (now.xs ≡ specs.windows now.values.now now.cols now.base now.stride now.i);
+  loop-i-measure = λ now. now.rows - now.i;
+}
+
+abbrev pub add_row {𝓁} : add_row-given {𝓁, _}
+add_row = record {
+  loop-i = λ now. (now.i ≤ now.cols)
+      × (now.out ≡ specs.add_row now.args.old now.start now.values.now now.i);
+  loop-i-measure = λ now. now.cols - now.i;
+}
+
+abbrev pub spread {𝓁} : spread-given {𝓁, _}
+spread = record {
+  loop-i = λ now. (now.i ≤ now.rows)
+      × (now.out ≡ specs.spread now.values.now now.cols now.base now.stride now.size now.i);
+  loop-i-measure = λ now. now.rows - now.i;
 }
 
 abbrev pub peaks {𝓁} : peaks-given {𝓁, _}

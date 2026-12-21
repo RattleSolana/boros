@@ -16,6 +16,25 @@ from boros.nn import functional as F
 
 
 class Tensors(TestCase):
+    def test_row_windows_match_explicit_maps(self):
+        from itertools import product
+
+        from boros import _layout as plan
+
+        kept = 0
+        for dims in ((4,), (3, 1), (3, 4), (2, 3, 4), (2, 1, 2, 1, 3)):
+            for steps in product((0, 1, 2, 3, 4, 6, 12, -1), repeat=len(dims)):
+                stride = plan.row_window(dims, steps)
+                if stride is None:
+                    continue
+                kept += 1
+                expanded = plan.offsets(plan.matrix(dims), (stride, 1), start=42)
+                self.assertEqual(expanded, plan.offsets(dims, steps, start=42))
+        self.assertGreater(kept, 100)
+        self.assertEqual(plan.row_window((65, 64, 3), (192, 3, 1)), 192)
+        self.assertIsNone(plan.row_window((65, 64, 3), (256, 3, 1)))
+        self.assertIsNone(plan.row_window((3, 4), (-4, 1)))
+
     def test_broadcast(self):
         a = b.tensor([[1], [2], [3]], requires_grad=True)
         v = b.tensor([0, 1, 2, 3], requires_grad=True)

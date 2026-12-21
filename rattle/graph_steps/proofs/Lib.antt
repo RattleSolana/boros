@@ -71,8 +71,8 @@ encode-loop-i-preserved known =
 pub train-returns-clause-sound {𝓁} : train-returns-clause-sound-goal {𝓁}
 train-returns-clause-sound known out ok =
     let parsed = known.read-ps.ensures.sound _ _ known.in-Some.is in
-    let finished = known.schedule.ensures.sound _ ok in
-    (known.element-value-5.value, known.element-value-6.value, known.element-value-7.value,
+    let finished = known.execute.ensures.sound _ ok in
+    (known.element-value-4.value, known.element-value-5.value, known.element-value-6.value, known.element-value-7.value,
      known.element-value-8.value, known.element-value-9.value, grind_qf,
      (grind_qf, grind_qf, grind_qf, grind_qf,
       known.in-Some.field-0.0, known.in-Some.field-0.1.now,

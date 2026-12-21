@@ -69,6 +69,38 @@ class Raw(TestCase):
             self.assertEqual((run.returncode, run.stdout, run.stderr), (1, b"", b""), i)
         print(f"Rejected {len(bad)} malformed training or replay requests", flush=True)
 
+    def test_compact_packet(self):
+        # Derive a compact two-step trace from the independently specified
+        # scalar GTR1 fixture. Both ordinary graphs and both rules are equal.
+        full = sample("examples/graph_train")
+        frame = full[30:42]
+        rule = full[42:110]
+        self.assertEqual(full[110:], frame + rule)
+        request = b"GTR2" + full[4:30] + rule*2 + frame
+        result = output("examples/graph_train")
+        exe = runtime.executable("graph_train")
+        self.assertEqual(runtime.invoke(exe, request), result)
+        # A different learning rate in the second rule must be applied.
+        changed = bytearray(request)
+        struct.pack_into("<d", changed, 30+68+4, .125)
+        self.assertEqual(struct.unpack("<3d", runtime.invoke(exe, bytes(changed))), (9., 2.25, 1.125))
+        p, opt = task()
+        run = opt.run(p*p, repeat=2)
+        self.assertEqual((run.request, run.result), (request, result))
+        self.assertEqual(run.difference(toggle(run.result, 13)).step, 2)
+        self.assertEqual(run.difference(toggle(run.result, 23)).field, "value")
+
+        bad = [request[:i] for i in range(len(request))]
+        bad.extend((request + b"\0", request + frame, request[:30] + rule + frame,
+                    request[:30] + frame + rule*2, request[:30] + rule*2 + b"\0\0",
+                    b"GTR3" + request[4:], b"GTR1" + request[4:],
+                    b"GTR2" + full[4:], toggle(request, 9), toggle(request, 30),
+                    toggle(request, 98), toggle(request, 6, 2)))
+        for i, packet in enumerate(bad):
+            process = subprocess.run([exe], input=packet, capture_output=True, timeout=5)
+            self.assertEqual((process.returncode, process.stdout, process.stderr), (1, b"", b""), i)
+        print(f"Rejected {len(bad)} malformed shared-graph schedules", flush=True)
+
 
 class Closed(TestCase):
     def setUp(self):
@@ -95,6 +127,70 @@ class Closed(TestCase):
             run.verify(request_sha256="00"*32)
         self.assertEqual(run.difference(toggle(run.result, 13)).step, 2)
         self.assertEqual(run.difference(toggle(run.result, 23)).field, "value")
+
+    def test_repeated_graph(self):
+        for config in (optim.SGD(.07), optim.SGD(.03, .8), optim.Adam(), optim.AdamW(.004)):
+            for limit in (None, 0., .05):
+                model = nn.Linear(5, 3)
+                other = nn.Linear(5, 3)
+                other.load_state_dict(model.state_dict())
+                opt = config.bind(model.parameters())
+                old = config.bind(other.parameters())
+                x = b.randn(20, 5)
+                y = b.randn(20, 3)
+                for count in (1, 7):
+                    trace = opt.run(F.mse_loss(model(x), y), repeat=count, max_grad_norm=limit)
+                    legacy = old.run([F.mse_loss(other(x), y)]*count, max_grad_norm=limit)
+                    self.assertEqual(trace.request[:4], b"GTR2")
+                    self.assertEqual(legacy.request[:4], b"GTR1")
+                    self.assertEqual(trace.result, legacy.result)
+                    self.assertEqual(snapshot(opt), snapshot(old))
+                    self.assertTrue(trace.verify())
+                    if count > 1:
+                        self.assertLess(len(trace.request), len(legacy.request)//2)
+
+    def test_repeated_groups_and_resume(self):
+        def train(model):
+            return optim.AdamW([
+                {"params": [model.weight], "betas": (.75, .93)},
+                {"params": [model.bias], "lr": .005, "weight_decay": 0.}
+            ], lr=.01, weight_decay=.1)
+
+        model = nn.Linear(3, 2)
+        other = nn.Linear(3, 2)
+        old, compact = train(other), train(model)
+        other.load_state_dict(model.state_dict())
+        x = b.randn(8, 3)
+        for steps in (3, 5):
+            trace = compact.run(model(x).square().mean(), repeat=steps, max_grad_norm=.8)
+            legacy = old.run([other(x).square().mean()]*steps, max_grad_norm=.8)
+            self.assertEqual(legacy.result, trace.result)
+            self.assertEqual(snapshot(old), snapshot(compact))
+            path = self.path.with_name(f"update-{steps}.safetensors")
+            head = b.save_checkpoint(path, model, compact)
+            model = nn.Linear(3, 2)
+            compact = train(model)
+            b.load_checkpoint(path, model, compact, expect=head)
+            self.assertEqual(snapshot(old), snapshot(compact))
+
+    def test_repeated_assignment(self):
+        p, opt = task()
+        trace = opt.run(p*p, repeat=6)
+        head = trace.save(self.path)
+        verified = b.GraphRun.load(self.path, expect=head, request_sha256=trace.request_sha256)
+        q, other = task()
+        start = snapshot(other)
+        for count in (0, -1, 1., True, 65536, 5):
+            with self.assertRaises(ValueError):
+                other.run(q*q, repeat=count, verify=verified)
+            self.assertEqual(snapshot(other), start)
+        with self.assertRaises(ValueError):
+            other.run([q*q], repeat=6)
+        with self.assertRaises(ValueError):
+            other.run(q+q, repeat=6, verify=verified)
+        self.assertEqual(snapshot(other), start)
+        self.assertEqual(other.run(q*q, repeat=6, verify=verified), trace)
+        self.assertEqual(snapshot(other), snapshot(opt))
 
     def test_eager_agreement(self):
         for config in (optim.SGD(.07), optim.SGD(.03, .8), optim.Adam(), optim.AdamW(.004)):
@@ -240,6 +336,25 @@ class Closed(TestCase):
         self.assertEqual(run.losses, (8., 3., 1.25))
         self.assertEqual(table.weight.tolist(), [[.25], [3.]])
         self.assertTrue(run.verify())
+
+    def test_compact_slices_and_legacy_assignment(self):
+        def job(verify=None):
+            p = nn.Parameter(b.arange(32).reshape(1, 1, 32))
+            rule = optim.SGD([p], lr=.02, momentum=.9)
+            x = p.expand(5, 3, 32)[:, :, 4:20]
+            loss = x.sum(dim=(0, 1)).square().mean()
+            return rule.run([loss, loss, loss], verify=verify)
+
+        with patch("boros._layout.row_window", return_value=None):
+            legacy = job()
+        current = job()
+        self.assertLess(len(current.request), len(legacy.request)//2)
+        self.assertEqual(current.result, legacy.result)
+        self.assertEqual(job(current), current)
+        self.assertEqual(job(legacy), legacy)
+        changed = b.GraphRun(toggle(legacy.request, 23), legacy.result)
+        with self.assertRaisesRegex(ValueError, "assignment differs"):
+            job(changed)
 
     def test_no_partial_publish(self):
         p, q = nn.Parameter(2.), nn.Parameter(4.)

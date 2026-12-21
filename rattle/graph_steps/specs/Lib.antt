@@ -23,6 +23,7 @@ from native.List use length, take, get_or
 from std.Bool use false, cond
 from std.List use List, ◌∷◌, [], ◌++◌
 from std.Path use ◌≡◌
+from std.Logic use ◌⊎◌
 
 abbrev pub Init : ℕ → Bytes → Parameter → Bytes → Type 0
 Init slots raw p tail =
@@ -136,13 +137,42 @@ mod _ (raw : Bytes) (initial : List Parameter) (slots : ℕ) (limit : Float) whe
       × Trace steps ps log tail × (length tail ≡ 0)
       × (out ≡ response log ps (length ps))
 
+-- A shared graph still computes fresh values, gradients, clipping and updates.
+abbrev pub Reevaluated : Bytes → Bytes → List Parameter → ℕ → Float → Bytes → List Parameter → Bytes → Type 0
+Reevaluated graph rules ps slots limit log qs out =
+    (gs : List Matrix) × (unused : Bytes)
+    × Computed graph (prefix ps (length ps)) log gs out unused × (length unused ≡ 0)
+    × Updates rules ps gs slots (factor gs (length ps) limit) (length ps) qs
+
+mod _ (graph settings : Bytes) (initial : List Parameter) (slots : ℕ) (limit : Float) where
+  abbrev pub RepeatedTrace : ℕ → List Parameter → Bytes → Bytes → Type 0
+  RepeatedTrace zero ps log tail = (ps ≡ initial) × (log ≡ []) × (tail ≡ settings)
+  RepeatedTrace (suc i) ps log tail =
+      (prev : List Parameter) × (losses : Bytes) × (rest : Bytes)
+      × RepeatedTrace i prev losses rest
+      × (let width = length initial * 68 in
+         (width ≤ length rest) × (tail ≡ drop width rest)
+         × Reevaluated graph (take width rest) prev slots limit losses ps log)
+
+abbrev pub Repeated : Bytes → List Parameter → ℕ → Float → ℕ → Bytes → Type 0
+Repeated raw initial slots limit steps out =
+    let size = length initial * 68 * steps in
+    (size ≤ length raw) × (ps : List Parameter) × (log : Bytes) × (tail : Bytes)
+    × RepeatedTrace (drop size raw) (take size raw) initial slots limit steps ps log tail
+    × (length tail ≡ 0) × (out ≡ response log ps (length ps))
+
+abbrev pub Executed : ℕ → Bytes → List Parameter → ℕ → Float → ℕ → Bytes → Type 0
+Executed version raw ps slots limit steps out =
+    ((version ≡ 49) × Finished raw ps slots limit steps out)
+    ⊎ ((version ≡ 50) × Repeated raw ps slots limit steps out)
+
 abbrev pub Trained : Bytes → Bytes → Type 0
 Trained packet out =
-    (a : ℕ) × (b : ℕ) × (c : ℕ) × (d : ℕ) × (slots : ℕ)
-    × (take 10 packet ≡ [ 71, 84, 82, 49, a, b, c, d, slots, 0 ])
+    (version : ℕ) × (a : ℕ) × (b : ℕ) × (c : ℕ) × (d : ℕ) × (slots : ℕ)
+    × (take 10 packet ≡ [ 71, 84, 82, version, a, b, c, d, slots, 0 ])
     × (let count = a + b * 256 in
        let steps = c + d * 256 in
        (1 ≤ count) × (count ≤ 4095) × (1 ≤ steps) × (slots ≤ 2)
        × (ps : List Parameter) × (tail : Bytes) × (length ps ≡ count)
        × (18 ≤ length packet) × Initial (drop 18 packet) slots count ps tail
-       × Finished tail ps slots (read_word (drop 10 packet)) steps out)
+       × Executed version tail ps slots (read_word (drop 10 packet)) steps out)

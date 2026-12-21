@@ -5,12 +5,11 @@ mod Layout ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌
 from Rattle.linalg.crate.needs use
     layout-full-loop-i-preserved-goal, layout-transpose-loop-row-init-goal,
-    layout-transpose-loop-row-preserved-goal, layout-broadcast_rows-loop-col-init-goal,
-    layout-broadcast_rows-loop-col-preserved-goal, layout-broadcast_rows-loop-row-preserved-goal
-from Rattle.linalg.crate.proofs.Bounds use moderate-at, moderate-snoc
-from Rattle.linalg.crate.proofs.Steps use extend-take
+    layout-transpose-loop-row-preserved-goal, layout-broadcast_rows-loop-row-preserved-goal
+from Rattle.linalg.crate.proofs.Bounds use moderate-at, moderate-snoc, bounded-append
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from RattleIeee.Float use Float
-from native.List use get_elem?, get_or, length, length-append, take_of_length-le
+from native.List use get_elem?, get_or, length, length-append
 from native.Nat use suc-mul
 from std.List use List, [], append-nil, append_assoc, ◌∷◌
 from std.Option use none-ne-some, some, some-injective
@@ -50,32 +49,12 @@ layout-transpose-loop-row-preserved known =
      rw known.push.ensures.value (moderate-snoc known.loop-row.out known.element-xs.value
          known.loop-row.invariant.3 ok))
 
-pub layout-broadcast_rows-loop-col-init {𝓁} : layout-broadcast_rows-loop-col-init-goal {𝓁}
-layout-broadcast_rows-loop-col-init known =
-    (omega, sym (append-nil known.loop-row.out),
-     omega only known.loop-row.invariant.2, known.loop-row.invariant.3)
-
-pub layout-broadcast_rows-loop-col-preserved {𝓁} : layout-broadcast_rows-loop-col-preserved-goal {𝓁}
-layout-broadcast_rows-loop-col-preserved known =
-    let next : known.col.result ≡ suc known.loop-col.col = omega only known.col.is in
-    let step = extend-take known.args.xs.now known.loop-col.col _
-        (omega only (known.len-count.ensures.value, known.loop-col-test.is)) known.element-xs.is in
-    let ok = moderate-at known.args.xs.now known.loop-col.col _
-        known.requires.finite known.element-xs.is in
-    (omega only (known.col.is, known.loop-col-test.is, known.len-count.ensures.value),
-     rw (next, step, known.push.ensures.value, known.loop-col.invariant.1, append_assoc),
-     rw (known.push.ensures.value, length-append)
-        (omega only (known.loop-col.invariant.2, known.col.is)),
-     rw known.push.ensures.value (moderate-snoc known.loop-col.out known.element-xs.value
-         known.loop-col.invariant.3 ok))
-
 pub layout-broadcast_rows-loop-row-preserved {𝓁} : layout-broadcast_rows-loop-row-preserved-goal {𝓁}
 layout-broadcast_rows-loop-row-preserved known =
     let next : known.row.result ≡ suc known.loop-row.row = omega only known.row.is in
-    let done = take_of_length-le known.args.xs.now {i = known.loop-col.col}
-        (omega only (known.len-count.ensures.value, known.loop-col-test.is)) in
+    let copied = equal_appends known.extend_from_slice.ensures.value in
     (omega only (known.row.is, known.loop-row-test.is),
-     rw (next, known.loop-col.invariant.1, known.loop-row.invariant.1, done),
-     rw (next, suc-mul) (omega only (known.loop-col.invariant.2, known.loop-col.invariant.0,
-         known.len-count.ensures.value, known.loop-col-test.is)),
-     known.loop-col.invariant.3)
+     rw (next, copied, known.loop-row.invariant.1),
+     rw (next, copied, length-append, known.loop-row.invariant.2, suc-mul),
+     rw copied (bounded-append specs.bound known.loop-row.out known.args.xs.now
+         known.loop-row.invariant.3 known.requires.finite))

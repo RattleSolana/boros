@@ -43,7 +43,7 @@ pub(super) fn within_group(xs: &[f64], i: usize, limit: f64) -> bool
     row.abs().simd_le(Simd::splat(limit)).all()
 }
 
-/// Two short rows share one right-hand load. Each accumulator still executes
+/// Two rows share each right-hand load. Each accumulator still executes
 /// the same ordered operations as a single call to group.
 #[inline(always)]
 #[total]
@@ -64,11 +64,13 @@ where
     let mut t = 0;
     while t < k {
         let x = Simd::<f64, WIDTH>::splat(a[base + t]);
-        let z = Simd::<f64, WIDTH>::splat(a[base + k + t]);
         let y = Simd::<f64, WIDTH>::from_array(copy_chunk_at(b, t * WIDTH));
         let p = x * y;
-        let q = z * y;
+        // Finish the first update before broadcasting the second input.
+        // At width 16 this keeps all eight accumulators in registers.
         first = first + p;
+        let z = Simd::<f64, WIDTH>::splat(a[base + k + t]);
+        let q = z * y;
         second = second + q;
         t += 1;
     }

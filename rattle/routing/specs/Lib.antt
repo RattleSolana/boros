@@ -40,6 +40,25 @@ abbrev pub route : Matrix → List ℕ → ℕ → ℕ → Bool → Matrix
 route x map m n true = (m, n, scatter x.2 map (m * n) (length x.2))
 route x map m n false = (m, n, gather x.2 map (m * n))
 
+mod _ (values : List Float) (cols base stride : ℕ) where
+  abbrev pub windows : ℕ → List Float
+  windows zero = []
+  windows (suc i) = windows i ++ take cols (drop (base + i * stride) values)
+
+mod _ (old : List Float) (start : ℕ) (values : List Float) where
+  abbrev pub add_row : ℕ → List Float
+  add_row zero = old
+  add_row (suc i) = add_at (add_row i) (start + i) (get_or values i zero_f)
+
+mod _ (values : List Float) (cols base stride size : ℕ) where
+  abbrev pub spread : ℕ → List Float
+  spread zero = filled size zero_f
+  spread (suc i) = add_row (spread i) (base + i * stride) (drop (i * cols) values) cols
+
+abbrev pub window : Matrix → List ℕ → ℕ → ℕ → Bool → Matrix
+window x map m n false = (m, n, windows x.2 n (index map 0) (index map 1) m)
+window x map m n true = (m, n, spread x.2 x.1 (index map 0) (index map 1) (m * n) x.0)
+
 abbrev pub join : Matrix → Matrix → ℕ → ℕ → Matrix
 join x y m n = (m, n, x.2 ++ y.2)
 

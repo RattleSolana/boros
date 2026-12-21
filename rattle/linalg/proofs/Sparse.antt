@@ -7,32 +7,71 @@ mod Sparse ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
 from Rattle.linalg.crate.proofs.Lanes use
     advance, drop-safe, finish, limit, products-safe, restore, row-step, take-safe, zeros, zeros-small
+from Rattle.core.specs.Numbers.Simd use floats
 from Rattle.linalg.crate.proofs.Zero use initial, regular-dot, skip-product
 from Rattle.linalg.crate.proofs.Bounds use moderate-at
 from Rattle.linalg.crate.proofs.Steps use drop-skip, lookup-skip
 from RattleSep.Proofs.Ieee.Compare use finite_abs_le
-from RattleSep.Proofs.Ieee.Class use is_finite
+from RattleSep.Proofs.Ieee.Class use is_finite, fits, zero_exp
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits
+from RattleSep.Proofs.Ieee.Fits use with_sign-fits, up_pos, down_pos
+from RattleIeee.Bits use to_bits, of_bits
+from RattleIntegers.Integer use pos
 from RattleTriples.Tests use T
 from RattleIeee.Arithmetic use add, mul
 from RattleIeee.Compare use eq
-from RattleIeee.Float use Float, binary64
+from RattleIeee.Float use Float, binary64, fin, inf, nan, up, down, with_sign
 from native.List use drop, drop-drop, get_elem?, get_elem?-eq-get_or, length, length-append,
-    length-drop, length-take, replicate, take, take-suc
-from native.Nat use add_comm, suc-mul
-from std.Bool use false, true
+    length-drop, length-take, replicate, take, take-suc, set, length-set, take-set_of_le
+from native.Nat use add_comm, suc-mul, mul-pos
+from std.Bool use Bool, false, true
 from std.List use List, [], zip_with, ◌∷◌, ◌++◌
 from std.Option use none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
 use Rattle.linalg.specs
 from Rattle.linalg.specs use Entry, Packed, apply_entry, compacted, fold_entries
 from Rattle.linalg.crate.needs use
+    sparse-adjacent-loop-i-init-goal,
+    sparse-adjacent-loop-i-preserved-goal,
+    sparse-adjacent-returns-clause-first-goal,
+    sparse-adjacent-returns-clause-second-goal,
+    sparse-adjacent-returns-clause-magnitude-goal,
+    sparse-nonzero-returns-goal,
     sparse-collect-loop-t-init-goal,
-    sparse-collect-loop-t-preserved-goal,
-    sparse-collect-loop-t-preserved-2-goal,
+    sparse-record-returns-goal,
     sparse-group-loop-i-init-goal,
     sparse-group-loop-i-preserved-goal,
     sparse-group-returns-goal,
     sparse-group-returns-clause-magnitude-goal
+
+-- On represented doubles the only two zeros have the same magnitude.
+magnitude-zero : (x : Float) → T (fits binary64 x) → eq x specs.zero_f ≡ true
+    → with_sign false x ≡ specs.zero_f
+magnitude-zero (fin s zero e) fit _ = rw (zero_exp binary64 s e fit)
+magnitude-zero (fin s (suc i) e) _ same =
+    let small : suc i * up e * down (pos 0) ≡ 0 = grind_qf only same in
+    let positive : 0 < suc i = omega only in
+    absurd (omega only (small, mul-pos (mul-pos positive (up_pos e)) (down_pos (pos 0))))
+magnitude-zero (inf _) _ same = absurd (grind_qf only same)
+magnitude-zero (nan _ _ _) _ same = absurd (grind_qf only same)
+
+zero-magnitude : (x : Float) → with_sign false x ≡ specs.zero_f → eq x specs.zero_f ≡ true
+zero-magnitude (fin false zero e) _ = grind_qf
+zero-magnitude (fin true zero e) _ = grind_qf
+zero-magnitude (fin _ (suc _) _) impossible = grind_qf only impossible
+zero-magnitude (inf _) impossible = grind_qf only impossible
+zero-magnitude (nan _ _ _) impossible = grind_qf only impossible
+
+pub sparse-nonzero-returns {𝓁} : sparse-nonzero-returns-goal {𝓁}
+sparse-nonzero-returns known =
+    let x = known.args.value in
+    let fit = known.ranges.value.0 in
+    let n = to_bits binary64 (with_sign false x) in
+    let same : eq x specs.zero_f ≡ true → n ≡ 0 = λ z. rw (magnitude-zero x fit z) in
+    let back = of_bits-to_bits binary64 (with_sign false x) (with_sign-fits binary64 false x fit) in
+    let other : n ≡ 0 → eq x specs.zero_f ≡ true = λ bits.
+        zero-magnitude x (sym back ∙ ap (of_bits binary64) bits) in
+    grind_qf only (known.abs.ensures.value, known.to_bits.ensures.value, same, other)
 
 fold-snoc : (col : ℕ) (b acc : List Float) (xs : List Entry) (item : Entry)
     → fold_entries col b acc (xs ++ [ item ]) ≡ apply_entry col b (fold_entries col b acc xs) item
@@ -143,36 +182,77 @@ retain n t a xs x short before found safe =
 
 pub sparse-collect-loop-t-init {𝓁} : sparse-collect-loop-t-init-goal {𝓁}
 sparse-collect-loop-t-init known =
-    (omega only, rw known.with_capacity-entries.ensures.value
-        (empty known.args.n (specs.skip known.args.base known.args.a.now)))
+    (omega only, grind_qf, omega only,
+     empty known.args.n (specs.skip known.args.base known.args.a.now))
 
-pub sparse-collect-loop-t-preserved {𝓁} : sparse-collect-loop-t-preserved-goal {𝓁}
-sparse-collect-loop-t-preserved known =
-    let t = known.loop-t.t in
-    let base = known.args.base in
-    let a = known.args.a.now in
-    let next : known.t.result ≡ suc t = omega only known.t.is in
+wrote-next : (xs : List Entry) (i : ℕ) (x : Entry) → i < length xs →
+    take (suc i) (set xs i x) ≡ take i xs ++ [ x ]
+wrote-next [] _ _ inside = absurd (omega only inside)
+wrote-next (_ ∷ _) zero _ _ = refl
+wrote-next (head ∷ xs) (suc i) x inside =
+    ap (head ∷◌) (wrote-next xs i x (omega only inside))
+
+-- Only the prefix before the cursor participates in a product. Overwriting
+-- its successor leaves the prefix alone on either sign of zero.
+advance-cursor : (n t : ℕ) (a : List Float) (xs : List Entry) (i j : ℕ) (x : Float)
+    → t < 4096 → i < length xs → Packed n t a (take i xs) → get_elem? a t ≡ some x
+    → specs.moderate x
+    → (eq x specs.zero_f ≡ true → j ≡ i)
+    → (eq x specs.zero_f ≡ false → j ≡ i + 1)
+    → (z : Bool) → eq x specs.zero_f ≡ z → Packed n (suc t) a (take j (set xs i (t * n, x)))
+advance-cursor n t a xs i j x short inside before found safe stop keep true is-zero =
+    rw (stop is-zero, take-set_of_le i xs i (t * n, x) (omega only))
+        (omit n t a (take i xs) x short before found safe is-zero)
+advance-cursor n t a xs i j x short inside before found safe stop keep false nonzero =
+    let more : j ≡ suc i = omega only (keep nonzero) in
+    rw (more, wrote-next xs i (t * n, x) inside)
+        (retain n t a (take i xs) x short before found safe)
+
+pub sparse-record-returns {𝓁} : sparse-record-returns-goal {𝓁}
+sparse-record-returns known =
+    let old = known.args in
+    let t = old.t in
+    let i = old.used in
+    let j = known.cursor.result in
+    let selected = known.nonzero.ensures.value in
+    let base = old.base in
+    let a = old.a.now in
     let x = known.element-a.value in
     let at = known.element-a.is in
-    (omega only (known.t.is, known.loop-t-test.is),
-     rw next (omit known.args.n t (specs.skip base a) known.loop-t.entries x
-        (omega only (known.loop-t-test.is, known.requires.bounds))
-        known.loop-t.invariant.1 (lookup-skip base t a ∙ at)
-        (moderate-at a (base + t) x known.requires.finite at) known.if-val-eq0.is))
+    let next : t + 1 ≡ suc t = omega only in
+    let bound : j ≤ suc t = grind_qf only (known.requires.prior.1, known.cursor.is, selected) in
+    let wrote : known.borrow-deref_mut.new ≡ set old.entries i (t * old.n, x) =
+        rw (← known.deref_mut.ensures.after, known.end-value, known.deref_mut.ensures.before) in
+    (rw (wrote, length-set, known.requires.prior.0), rw next bound,
+     rw (next, wrote) (advance-cursor old.n t (specs.skip base a) old.entries i j x
+        (omega only known.requires.bounds)
+        (omega only (known.requires.prior, known.requires.bounds))
+        known.requires.prior.2 (lookup-skip base t a ∙ at)
+        (moderate-at a (base + t) x known.requires.finite at)
+        (λ z. grind_qf only (known.cursor.is, selected, z))
+        (λ nz. grind_qf only (known.cursor.is, selected, nz))
+        (eq x specs.zero_f) refl))
 
-pub sparse-collect-loop-t-preserved-2 {𝓁} : sparse-collect-loop-t-preserved-2-goal {𝓁}
-sparse-collect-loop-t-preserved-2 known =
-    let t = known.loop-t.t in
-    let base = known.args.base in
-    let a = known.args.a.now in
-    let next : known.t.result ≡ suc t = omega only known.t.is in
-    let x = known.element-a.value in
-    let at = known.element-a.is in
-    (omega only (known.t.is, known.loop-t-test.is),
-     rw (next, known.push.ensures.value) (retain known.args.n t (specs.skip base a) known.loop-t.entries x
-        (omega only (known.loop-t-test.is, known.requires.bounds))
-        known.loop-t.invariant.1 (lookup-skip base t a ∙ at)
-        (moderate-at a (base + t) x known.requires.finite at)))
+-- One ordered SIMD accumulation step. The adjacent blocks share the
+-- coefficient and apply this induction at two distinct column offsets.
+apply-next : (i col : ℕ) (b : List Float) (xs : List Entry) (item : Entry)
+    (prior term out : List Float) → i < length xs → i < 4096 → get_elem? xs i ≡ some item
+    → specs.moderate item.1 → specs.all_moderate b
+    → prior ≡ compacted col b (take i xs) → specs.bounded (limit i) prior
+    → floats term ≡ zip_with (mul binary64) (replicate 16 item.1) (take 16 (drop (item.0 + col) b))
+    → floats out ≡ zip_with (add binary64) prior term
+    → (out ≡ compacted col b (take (suc i) xs)) × specs.bounded (limit (suc i)) out
+apply-next i col b xs item prior term out active short found safe ok before bound multiplied added =
+    let j = item.0 + col in
+    let products = zip_with (mul binary64) (replicate 16 item.1) (take 16 (drop j b)) in
+    let size = products-safe 16 item.1 (take 16 (drop j b)) safe
+        (take-safe specs.bound 16 (drop j b) (drop-safe specs.bound j b ok)) in
+    let exact = restore (limit 1) term products multiplied size in
+    let small = advance i prior products short bound size in
+    let calculated = restore (limit (suc i)) out (zip_with (add binary64) prior products)
+        (rw exact at added) small in
+    let step = fold-snoc col b (replicate 16 specs.zero_f) (take i xs) item in
+    (rw (take-step xs i item active found, calculated, before) (sym step), rw calculated small)
 
 pub sparse-group-loop-i-init {𝓁} : sparse-group-loop-i-init-goal {𝓁}
 sparse-group-loop-i-init known =
@@ -185,29 +265,18 @@ sparse-group-loop-i-preserved known =
     let b = known.args.b.now in
     let col = known.args.col in
     let i = known.loop-i.i in
-    let prior = known.loop-i.acc in
     let item = known.element-entries.value in
     let found = known.element-entries.is in
     let safe = (info.1 i item found).1 in
-    let j = known.j.result in
-    let products = zip_with (mul binary64) (replicate 16 item.1) (take 16 (drop j b)) in
-    let size = products-safe 16 item.1 (take 16 (drop j b)) safe
-        (take-safe specs.bound 16 (drop j b) (drop-safe specs.bound j b known.requires.finite.1)) in
-    let exact = restore (limit 1) known.mul-term.result products
-        (rw (known.splat-x.ensures.value, known.from_array-y.ensures.value, known.copy_chunk_at.ensures.value)
-          at known.mul-term.ensures.value) size in
     let active : i < length xs = omega only (known.loop-i-test.is, known.len.ensures.value) in
     let short : i < 4096 = omega only (active, info.0, known.requires.bounds) in
-    let sums = zip_with (add binary64) prior products in
-    let small = advance i prior products short known.loop-i.invariant.2 size in
-    let calculated = restore (limit (suc i)) known.add-acc.result sums
-        (rw exact at known.add-acc.ensures.value) small in
-    let step = fold-snoc col b (replicate 16 specs.zero_f) (take i xs) item in
+    let block = apply-next i col b xs item known.loop-i.acc known.mul-term.result known.add-acc.result
+        active short found safe known.requires.finite.1 known.loop-i.invariant.1 known.loop-i.invariant.2
+        (rw (known.splat-x.ensures.value, known.from_array-y.ensures.value,
+             known.copy_chunk_at.ensures.value, known.j.is) at known.mul-term.ensures.value)
+        known.add-acc.ensures.value in
     let next : known.i.result ≡ suc i = omega only known.i.is in
-    (omega only (next, active),
-     rw (next, take-step xs i item active found, calculated, known.j.is, known.loop-i.invariant.1)
-         (sym step),
-     rw (next, calculated) small)
+    (omega only (next, active), rw next block.0, rw next block.1)
 
 pub sparse-group-returns {𝓁} : sparse-group-returns-goal {𝓁}
 sparse-group-returns known =
@@ -224,3 +293,60 @@ sparse-group-returns-clause-magnitude known =
     let info = known.requires.chosen known.if-not-packed.is in
     rw known.to_array.ensures.value (finish known.loop-i.i known.loop-i.acc
         (omega only (known.loop-i.invariant.0, info.0, known.requires.bounds)) known.loop-i.invariant.2)
+
+pub sparse-adjacent-loop-i-init {𝓁} : sparse-adjacent-loop-i-init-goal {𝓁}
+sparse-adjacent-loop-i-init known =
+    (omega only, known.splat-left.ensures.value, known.splat-right.ensures.value,
+     rw known.splat-left.ensures.value (zeros-small 16), rw known.splat-right.ensures.value (zeros-small 16))
+
+pub sparse-adjacent-loop-i-preserved {𝓁} : sparse-adjacent-loop-i-preserved-goal {𝓁}
+sparse-adjacent-loop-i-preserved known =
+    let info = known.requires.chosen in
+    let xs = known.args.entries.now in
+    let b = known.args.b.now in
+    let col = known.args.col in
+    let i = known.loop-i.i in
+    let old = known.loop-i.invariant in
+    let item = known.element-entries.value in
+    let found = known.element-entries.is in
+    let safe = (info.1 i item found).1 in
+    let active : i < length xs = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    let short : i < 4096 = omega only (active, info.0, known.requires.bounds) in
+    let left = apply-next i col b xs item known.loop-i.left known.mul-u.result known.add-left.result
+        active short found safe known.requires.finite.1 old.1 old.3
+        (rw (known.splat-x.ensures.value, known.from_array-y.ensures.value,
+             known.copy_chunk_at.ensures.value, known.j.is) at known.mul-u.ensures.value)
+        known.add-left.ensures.value in
+    let right = apply-next i (col + 16) b xs item known.loop-i.right known.mul-v.result known.add-right.result
+        active short found safe known.requires.finite.1 old.2 old.4
+        (rw (known.splat-x.ensures.value, known.from_array-z.ensures.value,
+             known.copy_chunk_at-2.ensures.value, known.next.is) at known.mul-v.ensures.value)
+        known.add-right.ensures.value in
+    let next : known.i.result ≡ suc i = omega only known.i.is in
+    (omega only (next, active), rw next left.0, rw next right.0, rw next left.1, rw next right.1)
+
+pub sparse-adjacent-returns-clause-first {𝓁} : sparse-adjacent-returns-clause-first-goal {𝓁}
+sparse-adjacent-returns-clause-first known =
+    let xs = known.args.entries.now in
+    let done : known.loop-i.i ≡ length xs =
+        omega only (known.loop-i.invariant.0, known.loop-i-test.is, known.len.ensures.value) in
+    let agrees = known.requires.chosen.2 known.args.col known.args.b.now
+        (omega only known.requires.bounds) (omega only known.requires.shape) known.requires.finite.1 in
+    rw (known.to_array.ensures.value, known.loop-i.invariant.1, done, take-whole xs) agrees.0
+
+pub sparse-adjacent-returns-clause-second {𝓁} : sparse-adjacent-returns-clause-second-goal {𝓁}
+sparse-adjacent-returns-clause-second known =
+    let xs = known.args.entries.now in
+    let done : known.loop-i.i ≡ length xs =
+        omega only (known.loop-i.invariant.0, known.loop-i-test.is, known.len.ensures.value) in
+    let agrees = known.requires.chosen.2 (known.args.col + 16) known.args.b.now
+        (omega only known.requires.bounds) (omega only known.requires.shape) known.requires.finite.1 in
+    rw (known.to_array-2.ensures.value, known.loop-i.invariant.2, done, take-whole xs) agrees.0
+
+pub sparse-adjacent-returns-clause-magnitude {𝓁} : sparse-adjacent-returns-clause-magnitude-goal {𝓁}
+sparse-adjacent-returns-clause-magnitude known =
+    let i = known.loop-i.i in
+    let short : i ≤ 4096 = omega only (known.loop-i.invariant.0, known.requires.chosen.0, known.requires.bounds) in
+    rw (known.to_array.ensures.value, known.to_array-2.ensures.value)
+        (finish i known.loop-i.left short known.loop-i.invariant.3,
+         finish i known.loop-i.right short known.loop-i.invariant.4)

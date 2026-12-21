@@ -38,6 +38,17 @@ fn detached(op: u8) -> bool
     op == 24 || op == 27
 }
 
+fn move_data(x: &Tensor, data: &[u8], m: usize, n: usize, op: u8) -> Option<Tensor>
+    ensures sound {
+        (v : specs.Matrix) → result ≡ Some v →
+            (length data.now ≡ specs.route_size x.now m n op)
+            × (v ≡ specs.move_data x.now data.now m n op)
+    }
+{
+    if op > 21 { return routing::window(x, data, m, n, op == 29); }
+    routing::route(x, data, m, n, op == 21)
+}
+
 impl Node {
     pub fn input(value: Tensor, flags: u8) -> Self
         ensures { result ≡ specs.input value flags }
@@ -57,7 +68,7 @@ impl Node {
         self.flags
     }
 
-    /// The prefix of raw contains exactly one u32 for each selected edge.
+    /// Explicit offsets use one word per edge. Regular windows use two words total.
     pub fn route(
         nodes: &[Node], op: u8, a: usize, b: usize, m: usize, n: usize, flags: u8, raw: &[u8],
     ) -> Option<(Self, usize)>
@@ -67,14 +78,15 @@ impl Node {
                 × specs.Routed nodes.now op a b m n flags raw.now out used
         }
     {
-        if op < 20 || op > 21 || flags > 3 || a != b || a >= nodes.len() { return None; }
+        if op < 20 || op > 29 || (op > 21 && op < 28) { return None; }
+        if flags > 3 || a != b || a >= nodes.len() { return None; }
         if m > 4096 || n > 4096 { return None; }
         let x = &nodes[a];
-        let count = if op == 20 { m * n } else { x.value.values().len() };
+        let count = if op > 21 { 2 } else if op == 20 { m * n } else { x.value.values().len() };
         if count > 16777216 || count * 4 > raw.len() { return None; }
         let used = count * 4;
         let data = raw.split_at(used).0;
-        let Some(value) = routing::route(&x.value, data, m, n, op == 21) else { return None; };
+        let Some(value) = move_data(&x.value, data, m, n, op) else { return None; };
         let mut map = Vec::with_capacity(used);
         map.extend_from_slice(data);
         let active = flags >= 2 || x.active;
@@ -126,6 +138,9 @@ fn contribution(
     if detached(node.op) || !x.active { return empty(); }
     if node.op == 20 || node.op == 21 {
         return routing::route(g, &node.map, x.value.rows(), x.value.cols(), node.op == 20);
+    }
+    if node.op == 28 || node.op == 29 {
+        return routing::window(g, &node.map, x.value.rows(), x.value.cols(), node.op == 28);
     }
     graph_math::left(node.op, &x.value, &y.value, &node.value, g)
 }

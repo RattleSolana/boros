@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Execute a GTR1 training schedule or compare a DGT1 claim against replay.
+//! Execute a GTR1 or GTR2 training schedule or compare a DGT1 claim against replay.
 //! Accept the output only when the executable exits successfully.
 
 #![targets("x86_64-linux")]

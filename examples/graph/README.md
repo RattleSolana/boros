@@ -51,8 +51,11 @@ All multi-byte fields are little-endian. Dimensions are 1 through 4,096. Each te
 | 25 | Multiply corresponding stacked matrices |
 | 26 | Row softmax over positive entries of a detached mask |
 | 27 | Stop gradient. Copy the live input without a reverse edge |
+| 28, 29 | Read contiguous row windows, spread and sum row windows |
 
 For opcode 25, stack the rows of all left planes to make a `(B*M, K)` matrix and all right planes to make a `(B*K, N)` matrix. The result has shape `(B*M, N)`. Both stacked heights must be divisible by the inferred batch count `B = right.rows / left.cols`. The right height must also divide exactly by the inner extent. Each plane uses its own operands and cotangents.
+
+Opcodes 28 and 29 carry two little-endian u32 words `(base, stride)` in element units. Opcode 28 copies each output row `r` from the flat input starting at `base + r * stride`. Opcode 29 adds each input row `r` to a zero-filled output at that offset. The base and stride are at most 16,777,216. Every window must fit. Zero stride and overlapping rows are valid. Contributions arrive in row-major order. The reverse operation interchanges 28 and 29. The Python builder also accepts older assignments by regenerating explicit offsets for these operations before comparing all the request bytes.
 
 Opcode 27 keeps the input shape and rejects a request for its own gradient. This lets an embedding lookup read the current padding row even when another use of the weight updates that row.
 

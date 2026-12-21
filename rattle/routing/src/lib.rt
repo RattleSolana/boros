@@ -87,6 +87,86 @@ pub fn route(x: &Tensor, map: &[u8], m: usize, n: usize, reduce: bool) -> Option
     Tensor::from_vec(xs, m, n)
 }
 
+// A regular selection needs just two u32 words. Row r starts at
+// base + r*stride. A zero stride reads the same row each time.
+fn windows(values: &[f64], rows: usize, cols: usize, base: usize, stride: usize) -> Option<Vec<f64>>
+    ensures sound {
+        (xs : List specs.Float) → result ≡ Some xs →
+            xs ≡ specs.windows values.now cols base stride rows
+    }
+{
+    if rows > 4096 || cols > 4096 || base > 16777216 || stride > 16777216 { return None; }
+    let mut xs = Vec::with_capacity(rows * cols);
+    let mut i = 0;
+    while i < rows {
+        let start = base + i * stride;
+        if start + cols > values.len() { return None; }
+        xs.extend_from_slice(values.split_at(start).1.split_at(cols).0);
+        i += 1;
+    }
+    Some(xs)
+}
+
+fn add_row(old: Vec<f64>, start: usize, values: &[f64], cols: usize) -> Option<Vec<f64>>
+    ensures sound {
+        (xs : List specs.Float) → result ≡ Some xs →
+            xs ≡ specs.add_row old start values.now cols
+    }
+{
+    if cols > 4096 || start > 16777216 || start + cols > old.len() || cols > values.len() {
+        return None;
+    }
+    let mut out = old;
+    let mut i = 0;
+    while i < cols {
+        let Some(next) = add_at(out, start + i, values[i]) else { return None; };
+        out = next;
+        i += 1;
+    }
+    Some(out)
+}
+
+// Rows may overlap. Add the cotangents in their original row-major order.
+fn spread(values: &[f64], rows: usize, cols: usize, base: usize, stride: usize, size: usize)
+    -> Option<Vec<f64>>
+    ensures sound {
+        (xs : List specs.Float) → result ≡ Some xs →
+            xs ≡ specs.spread values.now cols base stride size rows
+    }
+{
+    if rows > 4096 || cols > 4096 || size > 16777216 || base > 16777216 || stride > 16777216 {
+        return None;
+    }
+    let mut out = linalg::full(size, 0.0);
+    let mut i = 0;
+    while i < rows {
+        if i * cols > values.len() { return None; }
+        let row = values.split_at(i * cols).1;
+        let Some(next) = add_row(out, base + i * stride, row, cols) else { return None; };
+        out = next;
+        i += 1;
+    }
+    Some(out)
+}
+
+pub fn window(x: &Tensor, map: &[u8], m: usize, n: usize, reduce: bool) -> Option<Tensor>
+    ensures sound {
+        (y : specs.Matrix) → result ≡ Some y →
+            (length map.now ≡ 8) × (y ≡ specs.window x.now map.now m n reduce)
+    }
+{
+    if m == 0 || n == 0 || m > 4096 || n > 4096 || map.len() != 8 { return None; }
+    let base = u32::from_le_bytes(copy_chunk_at(map, 0)) as usize;
+    let stride = u32::from_le_bytes(copy_chunk_at(map, 4)) as usize;
+    if reduce {
+        let Some(xs) = spread(x.values(), x.rows(), x.cols(), base, stride, m * n)
+            else { return None; };
+        return Tensor::from_vec(xs, m, n);
+    }
+    let Some(xs) = windows(x.values(), m, n, base, stride) else { return None; };
+    Tensor::from_vec(xs, m, n)
+}
+
 /// Copy two contiguous buffers. The caller chooses a compatible output view.
 pub fn join(x: &Tensor, y: &Tensor, m: usize, n: usize) -> Option<Tensor>
     ensures sound {

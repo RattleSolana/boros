@@ -7,8 +7,8 @@ from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from native.List use length, take
 from std.List use ◌++◌
 from std.Path use ◌≡◌
-from Rattle.linalg.crate.given use sparse-collect-given, sparse-group-given
-from Rattle.linalg.crate.given use bounded-given, checked_matrix-given, dot-given, product-given, lanes-group-given, lanes-pair-given
+from Rattle.linalg.crate.given use sparse-collect-given, sparse-group-given, sparse-adjacent-given
+from Rattle.linalg.crate.given use bounded-given, dot-given, product-given, lanes-group-given, lanes-pair-given
 from RattleIeee.Float use fin
 from RattleIntegers.Integer use pos
 from std.Bool use false
@@ -19,6 +19,9 @@ from Rattle.linalg.crate.given use
     layout-full-given, layout-transpose-given, layout-broadcast_rows-given,
     pointwise-add-given, pointwise-sub-given, pointwise-mul-given, pointwise-sgd-given,
     pointwise-relu-given, pointwise-sum-given
+
+from Rattle.linalg.crate.given use tiled-dense-given, tiled-eligible-given, tiled-pack-given,
+    tiled-space-given, tiled-strip-given, tiled-tail-given, tiled-run-given
 
 abbrev pub linear-fit {𝓁} : linear-fit-given {𝓁, _}
 linear-fit = record {
@@ -56,10 +59,6 @@ layout-broadcast_rows = record {
       × (now.out ≡ specs.broadcast_rows now.row now.xs.now)
       × (length now.out ≡ now.row * length now.xs.now) × specs.all_moderate now.out;
   loop-row-measure = λ now. now.m - now.row;
-  loop-col = λ now. (now.col ≤ length now.xs.now)
-      × (now.out ≡ now.out-initial ++ take now.col now.xs.now)
-      × (length now.out ≡ now.row * length now.xs.now + now.col) × specs.all_moderate now.out;
-  loop-col-measure = λ now. length now.xs - now.col;
 }
 
 abbrev pub bounded {𝓁} : bounded-given {𝓁, _}
@@ -69,13 +68,6 @@ bounded = record {
   loop-xs-measure = λ now. length now.xs - now.base;
   loop-i = λ now. (now.i ≤ length now.xs.now)
       × specs.bounded now.limit (take now.i now.xs.now);
-  loop-i-measure = λ now. length now.xs - now.i;
-}
-
-abbrev pub checked_matrix {𝓁} : checked_matrix-given {𝓁, _}
-checked_matrix = record {
-  loop-i = λ now. (now.i ≤ length now.xs.now)
-      × (now.out ≡ take now.i now.xs.now);
   loop-i-measure = λ now. length now.xs - now.i;
 }
 
@@ -179,7 +171,8 @@ pointwise-sgd = record {
 abbrev pub sparse-collect {𝓁} : sparse-collect-given {𝓁, _}
 sparse-collect = record {
   loop-t = λ now. (now.t ≤ now.k)
-      × specs.Packed now.n now.t (specs.skip now.base now.a.now) now.entries;
+      × (length now.entries ≡ now.k) × (now.used ≤ now.t)
+      × specs.Packed now.n now.t (specs.skip now.base now.a.now) (take now.used now.entries);
   loop-t-measure = λ now. now.k - now.t;
 }
 
@@ -188,5 +181,65 @@ sparse-group = record {
   loop-i = λ now. (now.i ≤ length now.entries.now)
       × (now.acc ≡ specs.compacted now.col now.b.now (take now.i now.entries.now))
       × specs.bounded (fin false now.i (pos 1000)) now.acc;
+  loop-i-measure = λ now. length now.entries - now.i;
+}
+
+abbrev pub tiled-eligible {𝓁} : tiled-eligible-given {𝓁, _}
+tiled-eligible = record {
+  loop-row = λ now. now.row ≤ now.m;
+  loop-row-measure = λ now. now.m - now.row;
+}
+
+abbrev pub tiled-dense {𝓁} : tiled-dense-given {𝓁, _}
+tiled-dense = record {
+  loop-t = λ now. (now.t ≤ now.k) × (now.count ≤ now.t);
+  loop-t-measure = λ now. now.k - now.t;
+}
+
+abbrev pub tiled-pack {𝓁} : tiled-pack-given {𝓁, _}
+tiled-pack = record {
+  loop-t = λ now. (now.t ≤ now.k) × specs.Tile now.t now.n now.col now.b.now now.tile;
+  loop-t-measure = λ now. now.k - now.t;
+}
+
+abbrev pub tiled-space {𝓁} : tiled-space-given {𝓁, _}
+tiled-space = record {
+  loop-i = λ now. (now.i ≤ now.count)
+      × (length now.out ≡ length now.args.prefix + now.i)
+      × (take (length now.args.prefix) now.out ≡ now.args.prefix);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub tiled-strip {𝓁} : tiled-strip-given {𝓁, _}
+tiled-strip = record {
+  loop-row = λ now. (now.row ≤ now.m)
+      × (take now.base now.filled ≡ take now.base now.args.out)
+      × specs.Progress now.m now.k now.n now.base now.col 16 now.row now.a.now now.b.now now.filled;
+  loop-row-measure = λ now. now.m - now.row;
+}
+
+abbrev pub tiled-tail {𝓁} : (generics : _) → tiled-tail-given {𝓁, _} generics
+tiled-tail generics = record {
+  loop-row = λ now. (now.row ≤ now.m)
+      × (take now.base now.filled ≡ take now.base now.args.out)
+      × specs.Progress now.m now.k now.n now.base now.col generics.WIDTH now.row now.a.now now.b.now now.filled;
+  loop-row-measure = λ now. now.m - now.row;
+}
+
+abbrev pub tiled-run {𝓁} : tiled-run-given {𝓁, _}
+tiled-run = record {
+  loop-col = λ now. (now.col ≤ now.n)
+      × (take now.base now.out ≡ now.args.prefix)
+      × specs.Panel now.m now.k now.n now.base now.col now.a.now now.b.now now.out;
+  loop-col-measure = λ now. now.n - now.col;
+}
+
+abbrev pub sparse-adjacent {𝓁} : sparse-adjacent-given {𝓁, _}
+sparse-adjacent = record {
+  loop-i = λ now. (now.i ≤ length now.entries.now)
+      × (now.left ≡ specs.compacted now.col now.b.now (take now.i now.entries.now))
+      × (now.right ≡ specs.compacted (now.col + 16) now.b.now (take now.i now.entries.now))
+      × specs.bounded (fin false now.i (pos 1000)) now.left
+      × specs.bounded (fin false now.i (pos 1000)) now.right;
   loop-i-measure = λ now. length now.entries - now.i;
 }

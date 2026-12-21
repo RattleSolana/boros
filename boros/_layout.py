@@ -119,14 +119,38 @@ def offsets(dims, steps, start=0):
     return fn(tuple(dims), tuple(steps), start)
 
 
-def expanded(src, out):
+def row_window(dims, steps):
+    """Return the physical row stride only when every row is contiguous."""
+    rows, cols = matrix(dims)
+    if rows * cols <= 2:
+        return None
+    if cols != dims[-1]:
+        return cols if all(d == 1 or s == r
+                           for d, s, r in zip(dims, steps, strides(dims), strict=True)) else None
+    if cols > 1 and steps[-1] != 1:
+        return None
+    width = 1
+    stride = None
+    for dim, step in zip(reversed(dims[:-1]), reversed(steps[:-1]), strict=True):
+        if dim == 1:
+            continue
+        if stride is None:
+            if not 0 <= step <= MAX_CELLS:
+                return None
+            stride = step
+        if step != width * stride:
+            return None
+        width *= dim
+    return cols if stride is None else stride
+
+
+def expanded_steps(src, out):
     src = (1,) * (len(out)-len(src)) + src
-    return offsets(out, [s if d != 1 else 0 for d, s in zip(src, strides(src), strict=True)])
+    return [s if d != 1 else 0 for d, s in zip(src, strides(src), strict=True)]
 
 
-def reduction(src, reduced):
-    keep = tuple(1 if i in reduced else n for i, n in enumerate(src))
-    return expanded(keep, src)
+def expanded(src, out):
+    return offsets(out, expanded_steps(src, out))
 
 
 def basic(dims, key):

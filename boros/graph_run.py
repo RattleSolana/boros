@@ -31,7 +31,8 @@ def _layout(request, result):
     require(len(request) + len(result) + 8 <= _LIMIT, "graph replay exceeds 512 MiB")
     require(len(request) >= 18, "truncated graph run")
     magic, count, steps, slots, reserved = struct.unpack_from("<4sHHBB", request)
-    require(magic == b"GTR1" and 0 < count < MAX_NODES and steps and slots <= 2 and not reserved,
+    require(magic in (b"GTR1", b"GTR2") and 0 < count < MAX_NODES and steps
+            and slots <= 2 and not reserved,
             "invalid graph training header")
     pos = 18
     lengths = []
@@ -165,10 +166,10 @@ class GraphRun:
         return run
 
 
-def _initial(active, states, slots, limit):
+def _initial(active, states, slots, limit, magic):
     size = sum(p.numel()*8*(1+slots) for p in active)
     require(size*2 + 4*len(active) + 26 <= _LIMIT, "graph replay exceeds 512 MiB")
-    packet = bytearray(struct.pack("<4sHHBBd", b"GTR1", len(active), 0, slots, 0, limit))
+    packet = bytearray(struct.pack("<4sHHBBd", magic, len(active), 0, slots, 0, limit))
     for p, state in zip(active, states, strict=True):
         packet.extend(struct.pack("<HH", *matrix(p.shape)))
         packet.extend(p._node.read())
@@ -179,7 +180,25 @@ def _initial(active, states, slots, limit):
     return packet, size
 
 
-def train(optimizer, losses, max_grad_norm, verify):
+def _rules(packet, active, states, rules, copies):
+    # SGD rules do not depend on the update number. Adam's bias correction
+    # changes at each step, including when the loss graph is identical.
+    same = copies > 1 and isinstance(rules[0], optim.SGD)
+    start = len(packet)
+    for _ in range(1 if same else copies):
+        for i, (p, state, config) in enumerate(zip(active, states, rules, strict=True)):
+            count = state.count + (copies if same else 1)
+            require(count <= MAX_UPDATES, "optimizer step limit reached")
+            powers, args = optim._advance(config, state)
+            packet.extend(struct.pack("<HH8d", *matrix(p.shape), config.lr, 1.0, *args))
+            states[i] = optim._State(count, (), powers)
+    if same:
+        block = packet[start:]
+        for _ in range(copies-1):
+            packet.extend(block)
+
+
+def train(optimizer, losses, max_grad_norm, verify, repeat):
     """Bind a fixed set of optimizer leaves to successive graphs, then commit once."""
     require(verify is None or isinstance(verify, GraphRun), "verify expects a GraphRun")
     limit = -1.0 if max_grad_norm is None else number("maximum norm", max_grad_norm, 0, 2.0**200)
@@ -188,6 +207,10 @@ def train(optimizer, losses, max_grad_norm, verify):
     leaves = tuple(p._node for p in optimizer._params)
     before = optimizer._states.copy()
     steps = 0
+    copies = 1
+    if repeat is not None:
+        copies = integer("repeat", repeat, 1, 65535)
+        require(isinstance(losses, Tensor), "repeat requires a single loss tensor")
     if isinstance(losses, Tensor):
         losses = (losses,)
     for loss in losses:
@@ -200,22 +223,28 @@ def train(optimizer, losses, max_grad_norm, verify):
             active = [p for p in optimizer._params if p._node in participants]
             require(active and len(active) == len(participants),
                     "all differentiable inputs must belong to the optimizer")
+            rules = tuple(configs[optimizer._group_for[p]] for p in active)
             states = [before.get(p, optim._State()) for p in active]
-            packet, size = _initial(active, states, config.slots, limit)
+            magic = b"GTR2" if repeat is not None else b"GTR1"
+            packet, size = _initial(active, states, config.slots, limit, magic)
+            if repeat is not None:
+                require(len(packet)+8+size+(68*len(active)+8)*copies <= _LIMIT,
+                        "graph replay exceeds 512 MiB")
             prefix = {p._node: i for i, p in enumerate(active)}
         require(participants == prefix.keys(), "graph run requires the same active parameters at every step")
         ids = prefix.copy()
+        expected = verify.request if verify is not None and repeat is None else None
+        # GTR1 interleaves each graph with its rules. GTR2 puts the one
+        # graph after the rules so every step can borrow the same bytes.
+        if repeat is not None:
+            _rules(packet, active, states, rules, copies)
         packet.extend(struct.pack("<H", len(nodes)-len(prefix)))
         for node in nodes:
             if node not in prefix:
-                frame(packet, ids, node, 0)
-        for i, (p, state) in enumerate(zip(active, states, strict=True)):
-            require(state.count < MAX_UPDATES, "optimizer step limit reached")
-            rule = configs[optimizer._group_for[p]]
-            powers, args = optim._advance(rule, state)
-            packet.extend(struct.pack("<HH8d", *matrix(p.shape), rule.lr, 1.0, *args))
-            states[i] = optim._State(state.count+1, (), powers)
-        steps += 1
+                frame(packet, ids, node, 0, expected=expected)
+        if repeat is None:
+            _rules(packet, active, states, rules, 1)
+        steps += copies
         require(len(packet)+8+size+8*steps <= _LIMIT, "graph replay exceeds 512 MiB")
     require(steps, "expected at least one graph step")
     struct.pack_into("<H", packet, 6, steps)

@@ -32,7 +32,7 @@ pub fn frame(raw: &[u8], nodes: &[Node], remaining: usize) -> Option<(Node, usiz
         let Some(x) = dense_codec::matrix(data, m, n) else { return None; };
         return Some((Node::input(x, flags), size, cells));
     }
-    if op == 20 || op == 21 {
+    if op == 20 || op == 21 || op == 28 || op == 29 {
         let Some((node, used)) = Node::route(nodes, op, i, j, m, n, flags, raw.split_at(10).1)
             else { return None; };
         return Some((node, 10 + used, cells));

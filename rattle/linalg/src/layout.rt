@@ -55,11 +55,7 @@ pub fn broadcast_rows(xs: &[f64], m: usize) -> Vec<f64>
     let mut out: Vec<f64> = Vec::with_capacity(m * count);
     let mut row = 0;
     while row < m {
-        let mut col = 0;
-        while col < count {
-            out.push(xs[col]);
-            col += 1;
-        }
+        out.extend_from_slice(xs);
         row += 1;
     }
     out

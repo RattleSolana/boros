@@ -1,0 +1,294 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Tiled ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.linalg.crate.proofs.Bounds use bounded-append
+from Rattle.linalg.crate.proofs.Lanes use drop-safe, take-safe, row-step, zeros
+from Rattle.linalg.crate.proofs.Steps use drop-skip, extend-many, extend-row
+from Rattle.linalg.specs use Float, Tile, Put, Region, Progress, Panel, skip, rows, one_row, all_summed
+from native.List use drop, drop-drop, drop_left, drop-append_of_le, drop-take,
+    get_elem?-eq-get_or, get_or, length, length-append, length-drop, replicate,
+    length-take_of_le, take, take_left, take-add, take-append_of_le, take-length,
+    take-take, take_of_length-le
+from native.Nat use add_comm, add-zero, le-suc_iff, min-eq_left, mul-le-mul_right, suc-mul, zero-mul
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+use Rattle.linalg.specs
+from Rattle.linalg.crate.needs use
+    tiled-pack-loop-t-preserved-goal,
+    tiled-write-returns-goal,
+    tiled-space-loop-i-init-goal,
+    tiled-space-loop-i-preserved-goal,
+    tiled-space-loop-i-preserved-2-goal,
+    tiled-strip-loop-row-preserved-goal,
+    tiled-strip-loop-row-preserved-2-goal,
+    tiled-tail-loop-row-preserved-goal,
+    tiled-run-loop-col-init-goal,
+    tiled-run-returns-goal,
+    tiled-run-returns-clause-magnitude-goal
+
+-- Appending one group of 16 entries extends the packing invariant at t.
+extend-tile : (t n col : ℕ) (b tile : List Float)
+    → Tile t n col b tile → specs.all_moderate b → col + 16 ≤ n → suc t * n ≤ length b
+    → Tile (suc t) n col b (tile ++ take 16 (drop (t * n + col) b))
+extend-tile t n col b tile before ok wide room =
+    let j = t * n + col in
+    let next = take 16 (drop j b) in
+    let full : length next ≡ 16 = length-take_of_le 16 (drop j b)
+        (rw length-drop (omega only (wide, room, suc-mul t n))) in
+    let safe = take-safe specs.bound 16 (drop j b) (drop-safe specs.bound j b ok) in
+    (rw length-append (omega only (before.0, full, suc-mul t 16)),
+     bounded-append specs.bound tile next before.1 safe,
+     λ i active. elim (le-suc_iff.0 active)
+        [ inl earlier ↦
+            let rest = drop-append_of_le (i * 16) tile next (omega only (before.0, earlier)) in
+            let enough : 16 ≤ length (drop (i * 16) tile) =
+                rw length-drop (omega only (before.0, earlier)) in
+            rw (rest, take-append_of_le 16 (drop (i * 16) tile) next enough) (before.2 i earlier)
+        | inr final ↦
+            let equal : i ≡ t = omega only final in
+            let last : drop (t * 16) (tile ++ next) ≡ next = rw (← before.0, drop_left) in
+            rw (equal, last) (take_of_length-le next {i = 16} (omega only full)) ])
+
+-- The same 16 entries occur at each ordered multiplication. Reuse the
+-- original SIMD step, without a change of grouping in any accumulator.
+ordered : (k n col i : ℕ) (a b tile : List Float) → Tile k n col b tile
+    → col + 16 ≤ n → length b ≡ k * n → k ≤ length a → i ≤ k
+    → one_row i 16 16 a tile ≡ one_row i n 16 a (skip col b)
+ordered _ n col zero a b tile _ _ _ _ _ =
+    sym (zeros 16 16 a tile) ∙ zeros n 16 a (skip col b)
+ordered k n col (suc i) a b tile packed wide size enough active =
+    let prior = ordered k n col i a b tile packed wide size enough (omega only active) in
+    let x = get_or a i specs.zero_f in
+    let at = get_elem?-eq-get_or a specs.zero_f {n = i} (omega only (enough, active)) in
+    let first = row-step 16 i 16 a tile x at (omega only (active, packed.0)) in
+    let last = row-step n i 16 a (skip col b) x at
+        (rw (← drop-skip col b, length-drop)
+            (omega only (size, wide, suc-mul i n, mul-le-mul_right n active))) in
+    let offset : drop (i * n) (skip col b) ≡ drop (i * n + col) b =
+        rw (← drop-skip col b, drop-drop, add_comm col (i * n)) in
+    rw (first, last, prior, packed.2 i active, offset)
+
+block : (m k n col row : ℕ) (a b tile values : List Float)
+    → Tile k n col b tile → col + 16 ≤ n → length a ≡ m * k → length b ≡ k * n
+    → row < m → values ≡ one_row k 16 16 (skip (row * k) a) tile
+    → values ≡ one_row k n 16 (skip (row * k) a) (skip col b)
+block m k n col row a b tile values packed wide left right active exact =
+    let space : k ≤ length (skip (row * k) a) =
+        rw (← drop-skip (row * k) a, length-drop)
+            (omega only (left, suc-mul row k, mul-le-mul_right k active)) in
+    exact ∙ ordered k n col k (skip (row * k) a) b tile packed wide right space (omega only)
+
+-- Equal prefixes give equal subranges even when a subrange starts in
+-- the middle of a row, or the two prefixed lists have different tails.
+before : (position : ℕ) (old new : List Float) → take position new ≡ take position old
+    → (i w : ℕ) → i + w ≤ position → take w (drop i new) ≡ take w (drop i old)
+before position old new front i w early =
+    let within : w ≤ position - i = omega only early in
+    let enough : (xs : List Float) → take w (drop i (take position xs)) ≡ take w (drop i xs) =
+        λ xs. rw (drop-take, take-take, min-eq_left within) in
+    sym (enough new) ∙ ap (λ xs. take w (drop i xs)) front ∙ enough old
+
+put : (position width : ℕ) (old values new : List Float)
+    → position + width ≤ length old → length values ≡ width
+    → new ≡ take position old ++ (values ++ drop (position + width) old)
+    → Put position width old values new
+put position width old values new room size stored =
+    let front = take position old in
+    let back = drop (position + width) old in
+    let full = length-take_of_le position old (omega only room) in
+    let left : take position new ≡ front =
+        rw stored (ap (λ i. take i (front ++ (values ++ back))) (sym full)
+            ∙ take_left front (values ++ back)) in
+    let rest : drop position new ≡ values ++ back =
+        rw stored (ap (λ i. drop i (front ++ (values ++ back))) (sym full)
+            ∙ drop_left front (values ++ back)) in
+    let here : take width (drop position new) ≡ values =
+        rw rest (ap (λ w. take w (values ++ back)) (sym size) ∙ take_left values back) in
+    let later : drop (position + width) new ≡ back =
+        sym (drop-drop width position new) ∙ ap (drop width) rest
+        ∙ ap (λ w. drop w (values ++ back)) (sym size) ∙ drop_left values back in
+    let prior = before position old new left in
+    (rw (stored, length-append, length-append, length-drop) (omega only (room, size, full)),
+     prior,
+     λ i w exact. rw (take-add w width, drop-drop, exact, here, prior i w (omega only exact)),
+     λ i late.
+        let offset = i - (position + width) in
+        let equals : position + width + offset ≡ i = omega only late in
+        sym (ap (λ p. drop p new) equals) ∙ sym (drop-drop offset (position + width) new)
+        ∙ ap (drop offset) later ∙ drop-drop offset (position + width) old
+        ∙ ap (λ p. drop p old) equals)
+
+-- Advance one row of the active panel. The write preserves the prefix,
+-- all earlier rows of this panel and all as-yet unextended rows.
+advance : (m k n base col width row : ℕ) (a b old values new : List Float)
+    → col + width ≤ n → row < m → Progress m k n base col width row a b old
+    → Put (base + row * n + col) width old values new
+    → values ≡ one_row k n width (skip (row * k) a) (skip col b)
+    → all_summed values
+    → (take base new ≡ take base old)
+        × Progress m k n base col width (suc row) a b new
+advance m k n base col width row a b old values new wide active prior stored exact safe =
+    let now = prior.2 row (omega only) active in
+    let start = base + row * n in
+    let joined = extend-many k n col width (skip (row * k) a) b in
+    let line = stored.2 start col refl
+        ∙ ap (λ xs. xs ++ values) now.0
+        ∙ ap (λ xs. one_row k n col (skip (row * k) a) b ++ xs) exact
+        ∙ sym joined in
+    let bounded = subst all_summed (sym joined)
+        (bounded-append specs.summed_bound _ _ now.1 (subst all_summed exact safe)) in
+    (stored.1 0 base (omega only), (stored.0 ∙ prior.0,
+     λ i lo hi. elim (le-suc_iff.0 hi)
+        [ inl earlier ↦
+            let ready = prior.1 i lo earlier in
+            let room : base + i * n + (col + width) ≤ start + col =
+                omega only (wide, suc-mul i n, mul-le-mul_right n earlier) in
+            (stored.1 (base + i * n) (col + width) room ∙ ready.0, ready.1)
+        | inr last ↦
+            let equal : i ≡ row = omega only last in
+            rw equal (line, bounded) ],
+     λ i lo hi.
+        let ready = prior.2 i (omega only lo) hi in
+        let past : start + col + width ≤ base + i * n =
+            omega only (wide, suc-mul row n, mul-le-mul_right n lo) in
+        (ap (take col) (stored.3 (base + i * n) past) ∙ ready.0, ready.1)))
+
+-- Read the complete rows back from the output in specification order.
+recover : (m k n base : ℕ) (a b out : List Float)
+    → Region 0 m k n base n a b out
+    → (take (base + m * n) out ≡ take base out ++ rows m k n a b)
+      × all_summed (rows m k n a b)
+recover zero k n base a b out _ = (rw (zero-mul n, add-zero, append-nil), tt)
+recover (suc m) k n base a b out ready =
+    let prior = recover m k n base a b out (λ i lo hi. ready i lo (omega only hi)) in
+    let last = ready m (omega only) (omega only) in
+    let size : base + suc m * n ≡ base + m * n + n = omega only (suc-mul m n) in
+    (rw (size, take-add (base + m * n) n out, prior.0, last.0, extend-row, append_assoc),
+     rw extend-row (bounded-append specs.summed_bound _ _ prior.1 last.1))
+
+finish : (m k n base : ℕ) (a b out prefix : List Float)
+    → take base out ≡ prefix → all_summed prefix → Panel m k n base n a b out
+    → (out ≡ prefix ++ rows m k n a b) × all_summed out
+finish m k n base a b out prefix kept safe ready =
+    let complete = recover m k n base a b out ready.1 in
+    let exact = sym (take-length out) ∙ ap (λ i. take i out) ready.0 ∙ complete.0
+        ∙ ap (λ xs. xs ++ rows m k n a b) kept in
+    (exact, rw exact (bounded-append specs.summed_bound _ _ safe complete.1))
+
+pub tiled-pack-loop-t-preserved {𝓁} : tiled-pack-loop-t-preserved-goal {𝓁}
+tiled-pack-loop-t-preserved known =
+    let old = known.loop-t in
+    let next : known.t.result ≡ suc old.t = omega only known.t.is in
+    let stored = equal_appends known.extend_from_slice.ensures.value in
+    let more = extend-tile old.t known.args.n known.args.col known.args.b.now old.tile
+        old.invariant.1 known.requires.finite known.requires.bounds.2
+        (rw known.requires.shape (mul-le-mul_right known.args.n known.loop-t-test.is)) in
+    (omega only (known.loop-t-test.is, next), rw (next, stored) grind_qf)
+
+pub tiled-write-returns {𝓁} : tiled-write-returns-goal {𝓁}
+tiled-write-returns generics known =
+    let change = known.chunk_at_mut.ensures.after
+        (ap length known.end-value ∙ known.ranges.values-length) in
+    put known.args.position generics.WIDTH known.args.out known.args.values _
+        known.requires.space known.ranges.values-length
+        (grind (change, append_assoc (take known.args.position known.args.out) known.args.values
+            (drop (known.args.position + generics.WIDTH) known.args.out)))
+
+pub tiled-space-loop-i-init {𝓁} : tiled-space-loop-i-init-goal {𝓁}
+tiled-space-loop-i-init known = (omega, omega, take-length known.args.prefix)
+
+pub tiled-space-loop-i-preserved {𝓁} : tiled-space-loop-i-preserved-goal {𝓁}
+unfolding replicate
+tiled-space-loop-i-preserved known =
+    let old = known.loop-i in
+    let stored = equal_appends {old = old.out} {originals = replicate 16 specs.zero_f}
+        known.extend_from_slice.ensures.value in
+    let inside : length known.args.prefix ≤ length old.out = omega only old.invariant.1 in
+    (omega, rw (stored, length-append) omega,
+     rw stored (take-append_of_le (length known.args.prefix) old.out _ inside ∙ old.invariant.2))
+
+pub tiled-space-loop-i-preserved-2 {𝓁} : tiled-space-loop-i-preserved-2-goal {𝓁}
+tiled-space-loop-i-preserved-2 known =
+    let old = known.loop-i in
+    let stored = known.push.ensures.value in
+    let inside : length known.args.prefix ≤ length old.out = omega only old.invariant.1 in
+    (omega, rw (stored, length-append) omega,
+     rw stored (take-append_of_le (length known.args.prefix) old.out _ inside ∙ old.invariant.2))
+
+pub tiled-strip-loop-row-preserved {𝓁} : tiled-strip-loop-row-preserved-goal {𝓁}
+tiled-strip-loop-row-preserved known =
+    let args = known.args in
+    let old = known.loop-row in
+    let row = old.row in
+    let pair = known.pair-first in
+    let wide = known.requires.bounds.3 in
+    let active = known.loop-row-test.is in
+    let more : suc row < args.m = omega only known.if-row-m.is in
+    let next : known.row.result ≡ suc (suc row) = omega only known.row.is in
+    let first = block args.m args.k args.n args.col row args.a.now args.b.now
+        args.tile.now pair.result.0 known.requires.packed wide known.requires.shape.0 known.requires.shape.1
+        active (grind_qf) in
+    let second = block args.m args.k args.n args.col (suc row) args.a.now args.b.now
+        args.tile.now pair.result.1 known.requires.packed wide known.requires.shape.0 known.requires.shape.1
+        more (rw (suc-mul row args.k) grind_qf) in
+    let upper = advance args.m args.k args.n args.base args.col 16 row args.a.now args.b.now
+        old.filled pair.result.0 known.write-upper.result wide active old.invariant.2
+        known.write-upper.ensures.value first pair.ensures.magnitude.0 in
+    let lower = advance args.m args.k args.n args.base args.col 16 (suc row) args.a.now args.b.now
+        known.write-upper.result pair.result.1 known.write-lower.result wide more upper.1
+        (grind_qf only known.write-lower.ensures.value) second pair.ensures.magnitude.1 in
+    (omega only (more, next), lower.0 ∙ upper.0 ∙ old.invariant.1, rw next lower.1)
+
+pub tiled-strip-loop-row-preserved-2 {𝓁} : tiled-strip-loop-row-preserved-2-goal {𝓁}
+tiled-strip-loop-row-preserved-2 known =
+    let args = known.args in
+    let old = known.loop-row in
+    let last = known.group-last in
+    let wide = known.requires.bounds.3 in
+    let active = known.loop-row-test.is in
+    let next : known.row.result ≡ suc old.row = omega only known.row.is in
+    let exact = block args.m args.k args.n args.col old.row args.a.now args.b.now
+        args.tile.now last.result known.requires.packed wide known.requires.shape.0 known.requires.shape.1
+        active (grind_qf) in
+    let line = advance args.m args.k args.n args.base args.col 16 old.row args.a.now args.b.now
+        old.filled last.result known.write-single.result wide active old.invariant.2
+        known.write-single.ensures.value exact last.ensures.magnitude in
+    (omega only (active, next), line.0 ∙ old.invariant.1, rw next line.1)
+
+pub tiled-tail-loop-row-preserved {𝓁} : tiled-tail-loop-row-preserved-goal {𝓁}
+tiled-tail-loop-row-preserved generics known =
+    let args = known.args in
+    let old = known.loop-row in
+    let values = known.group-values in
+    let active = known.loop-row-test.is in
+    let next : known.row.result ≡ suc old.row = omega only known.row.is in
+    let line = advance args.m args.k args.n args.base args.col generics.WIDTH old.row args.a.now args.b.now
+        old.filled values.result known.write-single.result known.requires.bounds.3 active old.invariant.2
+        known.write-single.ensures.value values.ensures.value values.ensures.magnitude in
+    (omega only (active, next), line.0 ∙ old.invariant.1, rw next line.1)
+
+pub tiled-run-loop-col-init {𝓁} : tiled-run-loop-col-init-goal {𝓁}
+tiled-run-loop-col-init known =
+    let space = known.space-out in
+    let base = known.len-base.ensures.value in
+    (omega, rw base space.ensures.prior, (rw base space.ensures.size, λ _ _ _. (refl, tt)))
+
+pub tiled-run-returns {𝓁} : tiled-run-returns-goal {𝓁}
+tiled-run-returns known =
+    let args = known.args in
+    let old = known.loop-col in
+    let done : old.col ≡ args.n = omega only (old.invariant.0, known.loop-col-test.is) in
+    (finish args.m args.k args.n known.len-base.result args.a.now args.b.now old.out args.prefix
+        old.invariant.1 known.requires.prior (rw done at old.invariant.2)).0
+
+pub tiled-run-returns-clause-magnitude {𝓁} : tiled-run-returns-clause-magnitude-goal {𝓁}
+tiled-run-returns-clause-magnitude known =
+    let args = known.args in
+    let old = known.loop-col in
+    let done : old.col ≡ args.n = omega only (old.invariant.0, known.loop-col-test.is) in
+    (finish args.m args.k args.n known.len-base.result args.a.now args.b.now old.out args.prefix
+        old.invariant.1 known.requires.prior (rw done at old.invariant.2)).1

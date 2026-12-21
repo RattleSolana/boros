@@ -19,7 +19,7 @@ The [training script](replay.py) replays 48 windows of eight steps each. All 384
 Check either claim separately. Here the trusted digest identifies **the request**, including the state after step 376, batches, masks and optimizer rules. See the [recorded result](sequence.json).
 
 ```sh
-request=1897e842e8a0d53f42e83af3b95f763575ab860c730ed5c8f79865147dbc6939
+request=fa5b7cf76fbe47b7b7cf130d068cb6b16ee245cdbbee91b407cb007563352a21
 python3 -B -m examples.graph_train.one_bit "$run/test/last.gtr" \
   "$run/test/clean.safetensors" --expect "$request"
 python3 -B -m examples.graph_train.one_bit "$run/test/last.gtr" \
@@ -45,7 +45,7 @@ cmp examples/graph_train/cnn.json "$run/cnn/evidence.json"
 
 This fetches [UCI Optdigits](../cnn/README.md) or accepts an existing ZIP with `--archive PATH`. All 720 updates in 96 windows reproduce the CNN checkpoint. Both experiments also change one bit of an AdamW second moment and test that replay identifies it.
 
-Add `--keep` to retain every window as a `.bgraph` file. This writes about 1.8 GB for the Transformer. **Keep traces private.** They include training data, labels, model parameters and optimizer buffers. The sequence example always keeps its last request.
+Add `--keep` to retain every window as a `.bgraph` file. The Transformer requests alone total 1,224,912,096 bytes across the full run. **Keep traces private.** They include training data, labels, model parameters and optimizer buffers. The sequence example always keeps its last request.
 
 ## What is checked
 
@@ -58,10 +58,11 @@ The [Python verifier](one_bit.py) checks the request digest, reads SafeTensors a
 
 All numbers are little-endian. A request is limited to 512 MiB. Check the executable's exit status and expected output length before interpreting any output.
 
-- `GTR1` starts with `<4sHHBBd>` containing the magic, parameter count (1–4,095), steps (1–65,535), optimizer slots (0–2), reserved zero and global norm limit (−1 disables clipping).
+- `GTR1` and `GTR2` start with `<4sHHBBd>` containing the magic, parameter count (1–4,095), steps (1–65,535), optimizer slots (0–2), reserved zero and global norm limit (−1 disables clipping).
 - Each initial parameter has `<HH>` dimensions followed by row-major binary64 values and then each optimizer slot in the same shape.
-- Each step starts with a `<H>` count of extra [GRF1 frames](../graph/README.md). The current parameters are the implicit first nodes with flag 2. The extra nodes have flags zero. The last node is a scalar, and its reverse seed is 1. Each parameter then has the [OPT1 rule](../graph/README.md#opt1-optimizer-step) in a `<HH8d>` record.
+- In `GTR1` each step starts with a `<H>` count of extra [GRF1 frames](../graph/README.md). The current parameters are the implicit first nodes with flag 2. The extra nodes have flags zero. The last node is a scalar, and its reverse seed is 1. Each parameter then has the [OPT1 rule](../graph/README.md#opt1-optimizer-step) in a `<HH8d>` record.
+- In `GTR2` the initial parameters are followed by all `steps × parameter_count` rules in step-major order, then a single `<H>` frame count and a single set of frames. The runtime reevaluates this graph from the latest parameters on every step. It rejects trailing bytes. The caller supplies the per-update bias correction divisors, just as in `GTR1`.
 - The response holds every pre-update loss in order, followed by each final parameter and its slots, without dimension headers.
-- `DGT1` contains `<4sI>` magic and claim length, the proposed response, then the complete `GTR1` request. A successful comparison returns the full XOR mask. Only an all-zero mask indicates an exact numerical match.
+- `DGT1` contains `<4sI>` magic and claim length, the proposed response, then the complete `GTR1` or `GTR2` request. A successful comparison returns the full XOR mask. Only an all-zero mask indicates an exact numerical match.
 
 </details>

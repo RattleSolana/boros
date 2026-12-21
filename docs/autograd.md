@@ -188,7 +188,7 @@ import boros as b
 
 p = b.tensor(3.0, requires_grad=True)
 trainer = b.optim.SGD([p], lr=0.25)
-run = trainer.run([p*p] * 2)
+run = trainer.run(p*p, repeat=2)
 assert run.losses == (9.0, 2.25) and p.item() == 0.75
 assert run.verify()
 head = run.save("two.bgraph")
@@ -197,11 +197,13 @@ head = run.save("two.bgraph")
 q = b.tensor(3.0, requires_grad=True)
 receiver = b.optim.SGD([q], lr=0.25)
 claim = b.GraphRun.load("two.bgraph", expect=head)
-receiver.run([q*q] * 2, verify=claim)
+receiver.run(q*q, repeat=2, verify=claim)
 assert q.item() == 0.75
 ```
 
-For different mini-batches, pass an iterable. The loss can include a regularizer, branches and repeated parameters. A run accepts a single differentiable scalar expression or up to 65,535 of them, all with the same participating optimizer leaves. Split at changes in participation, optimizer settings or learning rate. Parameters absent from the whole run stay untouched. Participating leaves ignore any old gradients and clear them on success. Intermediate gradients are private to the Rattle process. Use `backward()` and `step()` when you want to inspect or edit them.
+Use `repeat=n` for one scalar loss over a fixed batch. The [GTR2 request](../examples/graph_train/README.md) stores the graph and its constants once, with separate update rules for each step. Rattle recomputes the forward and backward passes with fresh parameters. This also repeats any dropout mask. For fresh masks, create a new expression per step.
+
+For different mini-batches, pass an iterable. The loss can include a regularizer, branches and repeated parameters. A run accepts a single differentiable scalar expression or up to 65,535 of them, all with the same participating optimizer leaves. This uses the original GTR1 format. Verify with the same schedule format used to produce the record. Split at changes in participation, optimizer settings or learning rate. Parameters absent from the whole run stay untouched. Participating leaves ignore any old gradients and clear them on success. Intermediate gradients are private to the Rattle process. Use `backward()` and `step()` when you want to inspect or edit them.
 
 ```python
 losses = (nn.functional.cross_entropy(net(x), y) for x, y in batches)

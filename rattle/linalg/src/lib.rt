@@ -10,6 +10,7 @@ mod lanes;
 mod linear;
 mod pointwise;
 mod sparse;
+mod tiled;
 pub use layout::{broadcast_rows, full, transpose};
 pub use linear::{checked_fit, checked_forward, fit, forward, step};
 pub use pointwise::{add, mul, relu, sgd, sub, sum};
@@ -61,11 +62,7 @@ pub fn checked_matrix(xs: &[f64], m: usize, n: usize) -> Option<Vec<f64>>
         return None;
     }
     let mut out: Vec<f64> = Vec::with_capacity(m * n);
-    let mut i = 0;
-    while i < xs.len() {
-        out.push(xs[i]);
-        i += 1;
-    }
+    out.extend_from_slice(xs);
     Some(out)
 }
 
@@ -123,6 +120,9 @@ pub fn matmul_lanes(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Vec<f
     ensures magnitude { specs.all_summed result }
 {
     if n < 2 { return matmul(a, b, m, k, n); }
+    if tiled::eligible(a, m, k, n) {
+        return tiled::run(Vec::with_capacity(m * n), a, b, m, k, n);
+    }
     product(a, b, m, k, n, true, Vec::with_capacity(m * n))
 }
 
@@ -141,6 +141,9 @@ pub fn append_matmul_lanes(
     ensures magnitude { specs.all_summed result }
 {
     if n < 2 { return product(a, b, m, k, n, false, prefix); }
+    if tiled::eligible(a, m, k, n) {
+        return tiled::run(prefix, a, b, m, k, n);
+    }
     product(a, b, m, k, n, true, prefix)
 }
 
@@ -158,9 +161,16 @@ fn product(
     ensures magnitude { specs.all_summed result }
 {
     let mut out = prefix;
+    // Each row reuses the same scratch buffer, only for widths where
+    // compacting the left operand can pay for itself.
+    let mut scratch = if lanes && n >= 64 && k >= 16 {
+        vec![(0usize, 0.0); k]
+    } else {
+        Vec::new()
+    };
     let mut row = 0;
     while row < m {
-        // A short row uses just one or two AVX2 registers. Pair whole
+        // A short row uses up to four AVX2 registers. Pair whole
         // rows to reuse the right-hand load without interleaving outputs.
         // An odd last row takes the ordinary single-row path below.
         if lanes && n == 4 && row + 1 < m {
@@ -177,11 +187,27 @@ fn product(
             row += 2;
             continue;
         }
-        let (entries, packed) = sparse::collect(a, row * k, k, n, lanes);
+        if lanes && n == 16 && row + 1 < m {
+            let (first, second) = lanes::pair::<16>(a, b, row * k, k);
+            out.extend_from_slice(&first);
+            out.extend_from_slice(&second);
+            row += 2;
+            continue;
+        }
+        let (storage, used, packed) = sparse::collect(a, row * k, k, n, scratch);
+        scratch = storage;
+        let entries = scratch.split_at(used).0;
         let mut col = 0;
         while col < n {
+            if packed && col + 32 <= n {
+                let (lower, higher) = sparse::adjacent(a, b, row * k, col, k, n, entries);
+                out.extend_from_slice(&lower);
+                out.extend_from_slice(&higher);
+                col += 32;
+                continue;
+            }
             if lanes && col + 16 <= n {
-                let values = sparse::group(a, b, row * k, col, k, n, &entries, packed);
+                let values = sparse::group(a, b, row * k, col, k, n, entries, packed);
                 out.extend_from_slice(&values);
                 col += 16;
                 continue;

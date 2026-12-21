@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Pack one strip of 16 adjacent columns before reusing it across all rows.
+//! Each output still uses the same ordered dot as the ordinary SIMD kernel.
+
+use core::simd::{LaneCount, SupportedLaneCount};
+use core::slice::{chunk_at_mut, copy_chunk_at};
+use crate::{lanes, sparse};
+
+// Match sparse::collect's early exit and occupancy cutoff without storing
+// offsets or coefficients. Either decision uses the same ordered dots.
+#[total]
+#[inline(always)]
+fn dense(a: &[f64], base: usize, k: usize) -> bool
+    requires bounds { k ≤ 4096 × base + k ≤ length a.now }
+    requires finite { specs.all_moderate a.now }
+{
+    let mut t = 0;
+    let mut count = 0;
+    while t < k {
+        if a[base + t] != 0.0 { count += 1; }
+        t += 1;
+        if sparse::dense_prefix(count, t) { return true; }
+    }
+    !sparse::compact(count, k)
+}
+
+// Preserve the existing compact path whenever any row can use it.
+#[total]
+pub(super) fn eligible(a: &[f64], m: usize, k: usize, n: usize) -> bool
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
+    requires shape { length a.now ≡ m * k }
+    requires finite { specs.all_moderate a.now }
+{
+    // Avoid packing very short products, where copying costs more than reuse saves.
+    if m < 8 || k < 32 || n < 32 || m * n < 2048 { return false; }
+    // The compact row path only runs at widths of 64 or more.
+    if n < 64 { return true; }
+    let mut row = 0;
+    while row < m {
+        if !dense(a, row * k, k) { return false; }
+        row += 1;
+    }
+    true
+}
+
+#[total]
+fn pack(mut tile: Vec<f64>, b: &[f64], k: usize, n: usize, col: usize) -> Vec<f64>
+    requires bounds { k ≤ 4096 × n ≤ 4096 × col + 16 ≤ n }
+    requires shape { length b.now ≡ k * n }
+    requires finite { specs.all_moderate b.now }
+    ensures { specs.Tile k n col b.now result }
+{
+    tile.truncate(0);
+    let mut t = 0;
+    while t < k {
+        let cells: [f64; 16] = copy_chunk_at(b, t * n + col);
+        tile.extend_from_slice(&cells);
+        t += 1;
+    }
+    tile
+}
+
+// Allocate the row-major suffix once. The initial values are overwritten
+// column by column. A previous batched output always remains untouched.
+#[total]
+#[inline(always)]
+fn space(prefix: Vec<f64>, count: usize) -> Vec<f64>
+    requires short { count ≤ 16777216 }
+    ensures size { length result ≡ length prefix + count }
+    ensures prior { take (length prefix) result ≡ prefix }
+{
+    let mut out = prefix;
+    let mut i = 0;
+    while i < count {
+        if i + 16 <= count {
+            out.extend_from_slice(&[0.0; 16]);
+            i += 16;
+            continue;
+        }
+        out.push(0.0);
+        i += 1;
+    }
+    out
+}
+
+#[total]
+#[inline(always)]
+fn write<const WIDTH: usize>(
+    mut out: Vec<f64>, position: usize, values: [f64; WIDTH],
+) -> Vec<f64>
+    requires space { position + WIDTH ≤ length out }
+    ensures { specs.Put position WIDTH out values result }
+{
+    *chunk_at_mut(out.as_mut_slice(), position) = values;
+    out
+}
+
+#[total]
+#[inline(always)]
+fn strip(
+    out: Vec<f64>, a: &[f64], b: &[f64], tile: &[f64],
+    m: usize, k: usize, n: usize, base: usize, col: usize,
+) -> Vec<f64>
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 × col + 16 ≤ n }
+    requires shape { length a.now ≡ m * k × length b.now ≡ k * n }
+    requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
+    requires packed { specs.Tile k n col b.now tile.now }
+    requires prior { specs.Panel m k n base col a.now b.now out }
+    ensures { specs.Panel m k n base (col + 16) a.now b.now result }
+    ensures prefix { take base result ≡ take base out }
+{
+    let mut filled = out;
+    let mut row = 0;
+    while row < m {
+        if row + 1 < m {
+            let (first, second) = lanes::pair::<16>(a, tile, row * k, k);
+            let upper = write(filled, base + row * n + col, first);
+            let lower = write(upper, base + (row + 1) * n + col, second);
+            filled = lower;
+            row += 2;
+            continue;
+        }
+        let last = lanes::group::<16>(a, tile, row * k, 0, k, 16);
+        let single = write(filled, base + row * n + col, last);
+        filled = single;
+        row += 1;
+    }
+    filled
+}
+
+#[total]
+#[inline(always)]
+fn tail<const WIDTH: usize>(
+    out: Vec<f64>, a: &[f64], b: &[f64], m: usize, k: usize, n: usize, base: usize, col: usize,
+) -> Vec<f64>
+where
+    LaneCount<WIDTH>: SupportedLaneCount,
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 × col + WIDTH ≤ n }
+    requires shape { length a.now ≡ m * k × length b.now ≡ k * n }
+    requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
+    requires prior { specs.Panel m k n base col a.now b.now out }
+    ensures { specs.Panel m k n base (col + WIDTH) a.now b.now result }
+    ensures prefix { take base result ≡ take base out }
+{
+    let mut filled = out;
+    let mut row = 0;
+    while row < m {
+        let values = lanes::group::<WIDTH>(a, b, row * k, col, k, n);
+        let single = write(filled, base + row * n + col, values);
+        filled = single;
+        row += 1;
+    }
+    filled
+}
+
+#[total]
+pub(super) fn run(
+    prefix: Vec<f64>, a: &[f64], b: &[f64], m: usize, k: usize, n: usize,
+) -> Vec<f64>
+    requires shape { length a.now ≡ m * k × length b.now ≡ k * n }
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
+    requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
+    requires prior { specs.all_summed prefix }
+    ensures { result ≡ prefix ++ specs.matmul m k n a.now b.now }
+    ensures size { length result ≡ length prefix + m * n }
+    ensures magnitude { specs.all_summed result }
+{
+    let base = prefix.len();
+    let mut out = space(prefix, m * n);
+    // Reuse one buffer across panels, at most 512 KiB for k = 4096.
+    let mut tile = Vec::with_capacity(k * 16);
+    let mut col = 0;
+    while col < n {
+        if col + 16 <= n {
+            tile = pack(tile, b, k, n, col);
+            out = strip(out, a, b, &tile, m, k, n, base, col);
+            col += 16;
+            continue;
+        }
+        if col + 8 <= n {
+            out = tail::<8>(out, a, b, m, k, n, base, col);
+            col += 8;
+            continue;
+        }
+        if col + 4 <= n {
+            out = tail::<4>(out, a, b, m, k, n, base, col);
+            col += 4;
+            continue;
+        }
+        if col + 2 <= n {
+            out = tail::<2>(out, a, b, m, k, n, base, col);
+            col += 2;
+            continue;
+        }
+        out = tail::<1>(out, a, b, m, k, n, base, col);
+        col += 1;
+    }
+    out
+}

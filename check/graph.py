@@ -112,6 +112,45 @@ def check(binary):
             errors.append(abs(grad - fd))
             assert math.isclose(grad, fd, abs_tol=3e-9, rel_tol=3e-9), (op, i, grad, fd)
 
+    # Exercise full 16-column panels, every tail width and an odd last
+    # row on both planes. Each scalar product rounds before its addition.
+    def check_panels():
+        m, k, n = 97, 128, 111
+
+        def matrix(rows, cols, offset):
+            return [[((97*i + 131*j + offset) % 257 - 128.5) / 257
+                     for j in range(cols)] for i in range(rows)]
+
+        def product(a, b):
+            cols = list(zip(*b, strict=True))
+            for row in a:
+                for col in cols:
+                    acc = 0.0
+                    for left, right in zip(row, col, strict=True):
+                        acc = acc + left * right
+                    yield acc
+
+        a, b, g, dx, dy, value = [], [], [], [], [], []
+        for plane in range(2):
+            left = matrix(m, k, plane)
+            right = matrix(k, n, plane + 7)
+            seed = matrix(m, n, plane + 19)
+            left[0][:3] = [2.0**54, 1.0, -(2.0**54)]
+            left[1][:3] = [-1.0, 1.0 + 2.0**-27, 0.0]
+            for i in range(3):
+                right[i] = [1.0] * n
+            right[1][1] = 1.0 - 2.0**-27
+            a.extend(chain.from_iterable(left))
+            b.extend(chain.from_iterable(right))
+            g.extend(chain.from_iterable(seed))
+            dx.extend(product(seed, zip(*right, strict=True)))
+            dy.extend(product(zip(*left, strict=True), seed))
+            value.extend(product(left, right))
+        raw = graph(leaf(a, (2*m, k)), leaf(b, (2*k, n)), frame(25, 1, (2*m, n), 0, 1), seed=g)
+        assert run(raw) == numbers(dx + dy + value)
+
+    check_panels()
+
     # Two 2 by 3 planes times two 3 by 2 planes. Neither values nor
     # cotangents can read across a batch boundary.
     lhs = leaf(list(range(1, 13)), (4, 3))
@@ -124,6 +163,25 @@ def check(binary):
     run(graph(lhs, leaf([1]*10, (5, 2)), bmm, seed=[1]*8), True)
     run(graph(leaf([1]*9, (3, 3)), rhs, bmm, seed=[1]*8), True)
     run(graph(lhs, rhs, frame(25, 1, (2, 4), 0, 1), seed=[1]*8), True)
+    # Window and spread describe an affine row selection with two words.
+    # Compare their values and pullbacks with explicit maps, including
+    # overlapping rows, signed zero and order-sensitive cancellation.
+    for base, stride in ((0, 0), (1, 1), (2, 3), (0, 4)):
+        indices = [base + i*stride+j for i in range(3) for j in range(3)]
+        raw = pack("II", base, stride)
+        explicit = pack("9I", *indices)
+        short = [2**53, -0., 1., 1., -1., -1., -(2**53), 1., 5e-324]
+        long = [1., -0., 0., 2., 3., -1., 4., 5., 6., 7., 8., 9.]
+        for op, x0, target, seed in ((28, long, (3, 3), short), (29, short, (4, 3), long)):
+            src = leaf(x0, (len(x0)//3, 3))
+            packet = graph(src, frame(op, 1, target)+raw, seed=seed)
+            expected = graph(src, frame(op-8, 1, target)+explicit, seed=seed)
+            assert run(packet) == run(expected)
+            for invalid in (raw[:-1], raw+b"!", pack("II", 10, 0),
+                            pack("II", 4, 3), pack("II", 0, 0xffffffff), pack("II", 0xffffffff, 1)):
+                run(graph(src, frame(op, 1, target)+invalid, seed=seed), True)
+            run(graph(src, src, frame(op, 1, target, 0, 1)+raw, seed=seed), True)
+            run(graph(src, frame(op, 1, target, 1)+raw, seed=seed), True)
     # A huge hidden peak, an empty mask and a tied visible peak.
     scores = leaf([9999, -1000, -1000, 1, 2, 3, 10, -8, 10], (3, 3))
     visible = [0, 1, 1, 0, 0, 0, 1, 0, 1]

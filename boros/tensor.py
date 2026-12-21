@@ -334,6 +334,14 @@ class Tensor:
         require(self.ndim >= 2 and type(diagonal) is int, "expected a matrix and integer diagonal")
         return self.masked_fill(triangular(*self.shape[-2:], diagonal-1), 0.0)
 
+    def _strided(self, shape, steps, base=0, *, reduce=False):
+        dims = self.shape if reduce else shape
+        stride = layout.row_window(dims, steps)
+        if stride is None:
+            return self._route(shape, layout.offsets(dims, steps, base), reduce=reduce)
+        op = Op.SPREAD if reduce else Op.WINDOW
+        return _result(op, shape, self, offsets=struct.pack("<II", base, stride))
+
     def __getitem__(self, key):
         if isinstance(key, Mask):
             require(key.ndim and key.shape == self.shape[:key.ndim], "mask must match leading axes")
@@ -354,7 +362,7 @@ class Tensor:
         shape, steps, base = layout.basic(self.shape, key)
         if math.prod(shape) == self.numel() and all(s >= 0 for s in steps):
             return self.reshape(shape)
-        return self._route(shape, layout.offsets(shape, steps, base))
+        return self._strided(shape, steps, base)
 
     def split(self, split_size_or_sections, dim=0):
         axis = _axis(dim, self.ndim)
@@ -488,7 +496,7 @@ class Tensor:
         if self.numel() == math.prod(shape):
             return self.reshape(shape)
         if len(shape) > 2:
-            return self._route(shape, layout.expanded(self.shape, shape))
+            return self._strided(shape, layout.expanded_steps(self.shape, shape))
         m, n = matrix(self.shape)
         p, q = matrix(shape)
         x = self if self.shape == (m, n) else self.reshape(m, n)
@@ -603,7 +611,8 @@ class Tensor:
         if len(reduced) == self.ndim:
             return _result(Op.SUM, shape, self)
         if self.ndim > 2:
-            return self._route(shape, layout.reduction(self.shape, reduced), reduce=True)
+            keep = tuple(1 if i in reduced else n for i, n in enumerate(self.shape))
+            return self._strided(shape, layout.expanded_steps(keep, self.shape), reduce=True)
         axis = reduced[0]
         x = self if axis == 0 else self.T
         out = _result(Op.SUM_ROWS, (1, x.shape[1]), x)

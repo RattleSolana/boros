@@ -10,7 +10,7 @@ import struct
 
 from boros_run.records import require
 from . import _session, runtime
-from ._layout import MAX_CELLS, matrix
+from ._layout import MAX_CELLS, matrix, offsets
 
 MAX_NODES = 4096
 _RECORDING = ContextVar("boros_grad_enabled", default=True)
@@ -45,6 +45,8 @@ class Op(IntEnum):
     BATCH_MATMUL = 25
     MASKED_SOFTMAX = 26
     STOP_GRADIENT = 27
+    WINDOW = 28
+    SPREAD = 29
 
 
 def is_grad_enabled():
@@ -128,7 +130,7 @@ def invoke(packet, expected):
     return result
 
 
-def frame(request, ids, node, flags, *, cached=False):
+def frame(request, ids, node, flags, *, cached=False, expected=None):
     """Emit one node with references only to already serialized parents."""
     op = Op.INPUT if cached else node.op
     a = b = 0
@@ -137,6 +139,15 @@ def frame(request, ids, node, flags, *, cached=False):
         b = ids[node.parents[-1]]
     ids[node] = len(ids)
     payload = node.data if op == Op.INPUT else node.offsets
+    if expected is not None and op in (Op.WINDOW, Op.SPREAD) and len(request) < len(expected):
+        # Older assignments used explicit u32 offsets. Only select the
+        # encoding from the reference. Derive every index from this graph.
+        explicit = Op.GATHER if op == Op.WINDOW else Op.SCATTER
+        if expected[len(request)] == explicit:
+            dims = node.shape if op == Op.WINDOW else node.parents[0].shape
+            base, stride = struct.unpack("<II", payload)
+            op = explicit
+            payload = offsets(matrix(dims), (stride, 1), base)
     require(len(request) + 10 + len(payload) <= 512 << 20, "request exceeds 512 MiB")
     request.extend(struct.pack("<BB4H", op, flags, a, b, *matrix(node.shape)))
     request.extend(payload)

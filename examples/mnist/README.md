@@ -60,7 +60,7 @@ cmp "$run/reader/model.safetensors" "$run/reader/continued.safetensors"
 python3 -B -m examples.mnist.rows_torch --data "$run/data" --run "$run/reader"
 ```
 
-The program processes up to four updates per request. It keeps the checkpoints, the final replay window and 40,000 predicted labels. Earlier windows are checked in memory and discarded. Treat `last.bgraph` as training data. For a smaller example without external packages, [train a GRU on local text](../../docs/recurrent.md).
+The program processes up to four updates per request. Across 354 requests it transfers 1,334,517,318 bytes of training input. Regular slices describe the first offset, width and stride once per operation, so the requests can omit long lists of repeated indices. It keeps the checkpoints, the final replay window and 40,000 predicted labels. Earlier windows are checked in memory and discarded. Treat `last.bgraph` as training data. For a smaller example without external packages, [train a GRU on local text](../../docs/recurrent.md).
 
 ## What the experiment tests
 

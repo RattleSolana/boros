@@ -299,16 +299,19 @@ class Optimizer:
         self._commit(prepared, configs[0], payload)
         return loss
 
-    def run(self, losses, *, max_grad_norm=None, verify=None):
+    def run(self, losses, *, max_grad_norm=None, verify=None, repeat=None):
         """Train scalar loss graphs in order, rebinding this optimizer's leaves after each step.
 
         Pass a GraphRun as verify to check the schedule and its exact output
         before applying anything. max_grad_norm enables per-step global L2
         clipping. Each graph uses its own constants and the
         same participating parameters. Runs ignore and clear their .grad fields.
+
+        Pass repeat=n with one scalar loss to store its graph only once.
+        Every update recomputes the graph. Data and dropout masks stay fixed.
         """
         from .graph_run import train
-        return train(self, losses, max_grad_norm, verify)
+        return train(self, losses, max_grad_norm, verify, repeat)
 
     def _commit(self, prepared, config, payload, *, clear=False):
         pos = 0

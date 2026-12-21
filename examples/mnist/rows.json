@@ -1,5 +1,5 @@
 {
-  "all_windows_sha256": "448fe7e58a4944a7a6fb8f67677fc2ce96108fac9dd3a36b47f7dd77f6b85022",
+  "all_windows_sha256": "cff6bec1217aecf5f7507d17a95082dad61bdbc30fc9ed49b89ed632e5db10bd",
   "batch": 128,
   "continued_sha256": "a93a1811ac5ab58fdb0574ba4af3979544d94d4e09c0f87cd60bf1681d762ffb",
   "datasets": {
@@ -14,7 +14,7 @@
     0.4524498031326529
   ],
   "final_sha256": "a93a1811ac5ab58fdb0574ba4af3979544d94d4e09c0f87cd60bf1681d762ffb",
-  "last_trace_sha256": "7d332ce4201c5fbb2b448f60b689fbc4fafd1e71235fbd74d2732da9544d8a9e",
+  "last_trace_sha256": "73c3a2abe74ec6b49e124811a42c8b86e5701f6a25499027b3a879ad127b021c",
   "losses_sha256": "d4de82cdecea8fdc4c43b375fbc954adc04ef9312f554029d6f62f88835d4e4d",
   "prefixes": [
     {
@@ -42,7 +42,7 @@
   "resume_sha256": "ece2859f851b6e2d61f92de873b56eea41d7c65f1024f3dab6efa02a216018fc",
   "seed": 71,
   "test_images": 10000,
-  "total_request_bytes": 7167179886,
+  "total_request_bytes": 1334517318,
   "updates": 1407,
   "windows": 354
 }

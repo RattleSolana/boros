@@ -4,10 +4,12 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.routing.crate.needs use choose-returns-clause-sound-goal,
     add_at-returns-clause-sound-goal,
     scatter-loop-i-preserved-goal,
+    windows-loop-i-preserved-goal, add_row-loop-i-preserved-goal,
     peaks-loop-i-preserved-goal,
     distribute-loop-i-preserved-goal
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from Rattle.linalg.specs use zero_f
 from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌*◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
@@ -40,6 +42,21 @@ scatter-loop-i-preserved known =
     let step = known.add_at-next.ensures.sound _ known.in-Some.is in
     (omega only (known.i.is, known.loop-i-test.is),
      rw next grind_qf)
+
+pub windows-loop-i-preserved {𝓁} : windows-loop-i-preserved-goal {𝓁}
+windows-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let pushed = equal_appends known.extend_from_slice.ensures.value in
+    (omega only (known.i.is, known.loop-i-test.is), rw next grind_qf)
+
+pub add_row-loop-i-preserved {𝓁} : add_row-loop-i-preserved-goal {𝓁}
+add_row-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let value = found known.args.values.now old.i _ zero_f known.element-values.is in
+    let step = known.add_at-next.ensures.sound _ known.in-Some.is in
+    (omega only (known.i.is, known.loop-i-test.is), rw next grind_qf)
 
 pub peaks-loop-i-preserved {𝓁} : peaks-loop-i-preserved-goal {𝓁}
 peaks-loop-i-preserved known =

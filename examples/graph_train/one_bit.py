@@ -26,7 +26,7 @@ def pack(tensor):
 def audit(request, candidate, expected):
     """The verifier has no reference model, final weight hash, or edit location."""
     require(sha256(request).hexdigest() == expected, "different training assignment")
-    require(len(request) >= 18 and request[:4] == b"GTR1", "invalid graph training header")
+    require(len(request) >= 18 and request[:4] in (b"GTR1", b"GTR2"), "invalid graph training header")
     steps = struct.unpack_from("<H", request, 6)[0]
     parameters = list(seq.Reverse().named_parameters())
     tensors = st.load_file(candidate)
