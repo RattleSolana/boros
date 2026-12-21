@@ -87,10 +87,13 @@ def _result(op, shape, *inputs, offsets=b""):
 
 
 def _pair(x, y):
-    other = as_tensor(y)
+    other = y if isinstance(y, Tensor) else as_tensor(y)
     require(isinstance(other, Tensor), "arithmetic requires a numeric tensor")
+    if x.shape == other.shape:
+        return x, other
     shape = layout.broadcast(x.shape, other.shape)
-    return x.expand(shape), other.expand(shape)
+    return (x if x.shape == shape else x._broadcast_to(shape),
+            other if other.shape == shape else other._broadcast_to(shape))
 
 
 Maximum = namedtuple("Maximum", "values indices")
@@ -179,6 +182,12 @@ class Tensor:
     def detach(self):
         return Tensor._leaf(self.shape, self._node.read())
 
+    def _identity(self):
+        # A shape-preserving fast path must cut the same edge as _result.
+        if self.requires_grad and not is_grad_enabled():
+            return self.detach()
+        return self
+
     def clone(self):
         return _result(Op.RESHAPE, self.shape, self)
 
@@ -190,6 +199,9 @@ class Tensor:
 
     def numel(self):
         return math.prod(self.shape)
+
+    def __iter__(self):
+        return (self[i] for i in range(len(self)))
 
     def __len__(self):
         if not self.ndim:
@@ -239,7 +251,7 @@ class Tensor:
             shape = tuple(self.numel() // known if d == -1 else d for d in shape)
         shape = _shape(shape)
         require(math.prod(shape) == self.numel(), f"cannot reshape {self.shape} to {shape}")
-        return self if shape == self.shape else _result(Op.RESHAPE, shape, self)
+        return self._identity() if shape == self.shape else _result(Op.RESHAPE, shape, self)
 
     view = reshape
 
@@ -391,6 +403,13 @@ class Tensor:
     def clamp(self, min=None, max=None):
         require(min is not None or max is not None, "clamp needs a minimum or maximum")
         value = self
+        if self.requires_grad and is_grad_enabled():
+            # Host masks would freeze the branch for every step of optimizer.run.
+            if min is not None:
+                value = _lower_bound(value, number("minimum", min))
+            if max is not None:
+                value = -_lower_bound(-value, -number("maximum", max))
+            return value
         if min is not None:
             value = value.masked_fill(value < min, min)
         if max is not None:
@@ -429,7 +448,7 @@ class Tensor:
         order = tuple(_axis(d, self.ndim) for d in _args(dims))
         require(sorted(order) == list(range(self.ndim)), "invalid permutation")
         if order == tuple(range(self.ndim)):
-            return self
+            return self._identity()
         if self.ndim == 2:
             return _result(Op.TRANSPOSE, self.shape[::-1], self)
         shape = tuple(self.shape[i] for i in order)
@@ -450,20 +469,24 @@ class Tensor:
         shape = _shape(tuple(self.shape[i-diff] if d == -1 and i >= diff else d
                              for i, d in enumerate(shape)))
         if self.shape == shape:
-            return self
+            return self._identity()
         require(layout.broadcast(self.shape, shape) == shape, f"cannot expand {self.shape} to {shape}")
+        return self._broadcast_to(shape)
+
+    def _broadcast_to(self, shape):
+        """Expand to a different, already validated broadcast shape."""
         if self.numel() == math.prod(shape):
             return self.reshape(shape)
         if len(shape) > 2:
             return self._route(shape, layout.expanded(self.shape, shape))
         m, n = matrix(self.shape)
         p, q = matrix(shape)
-        x = self.reshape(m, n)
+        x = self if self.shape == (m, n) else self.reshape(m, n)
         if m != p:
             x = _result(Op.BROADCAST_ROWS, (p, n), x)
         if n != q:
             x = _result(Op.BROADCAST_ROWS, (q, p), x.T).T
-        return x.reshape(shape)
+        return x if x.shape == shape else x.reshape(shape)
 
     def _binary(self, op, other):
         x, y = _pair(self, other)
@@ -512,7 +535,7 @@ class Tensor:
         if exponent == 0:
             return self * 0.0 + 1.0
         if exponent == 1:
-            return self
+            return self._identity()
         y = (self ** (exponent // 2)).square()
         return y * self if exponent % 2 else y
 
@@ -652,6 +675,17 @@ class Tensor:
             return Maximum(self._rows(Op.MAX, dim, keepdim), self.argmax(dim, keepdim))
         best = self.reshape(matrix(self.shape))._rows(Op.MAX, 1)._rows(Op.MAX, 0)
         return best.reshape((1,)*self.ndim if keepdim else ())
+
+
+def _lower_bound(value, bound):
+    """Select max(x, bound) on the tape. Ties keep x and its derivative."""
+    parts = []
+    for start in range(0, value.numel(), 4096):
+        count = min(4096, value.numel()-start)
+        tile = _matrix_block(value, start, count, 1)
+        pair = _result(Op.JOIN, (2, count), tile, full(count, bound))
+        parts.append(_result(Op.MAX, (count, 1), pair.T))
+    return _join(parts, value.shape)
 
 
 def _matrix_block(t, start, rows, cols):

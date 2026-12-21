@@ -4,11 +4,17 @@
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 import struct
+import sys
 
 from boros_run.records import fields, require, unhex
-from ._graph import MAX_NODES, invoke, matrix
+from . import lr_scheduler
+from ._graph import MAX_NODES, enable_grad, invoke, matrix
 from .data import MAX_UPDATES, integer, number
 from .tensor import Tensor
+
+# Keep optim.py importable as a module while supporting the dotted import
+# from boros.optim.lr_scheduler import StepLR.
+sys.modules[__name__ + ".lr_scheduler"] = lr_scheduler
 
 
 def _bounded(x, name, high=2.0**200):
@@ -202,12 +208,21 @@ class Optimizer:
         from .nn import _zero_grad
         _zero_grad(self._params, set_to_none)
 
-    def step(self):
-        """Skip absent gradients, including their step counters and weight decay."""
+    def step(self, closure=None):
+        """Run an optional gradient closure once, update active leaves and return its loss.
+
+        Missing gradients skip both the step counter and weight decay. Changes
+        made by the closure itself are outside the checked update.
+        """
+        loss = None
+        if closure is not None:
+            require(callable(closure), "expected a callable closure")
+            with enable_grad():
+                loss = closure()
         config = self._settings()
         active = [p for p in self._params if p.grad is not None]
         if not active:
-            return
+            return loss
         size = sum(8*p.numel() for p in active)
         require(size*(2+config.slots) + 68*len(active) + 8 <= 512 << 20,
                 "optimizer request exceeds 512 MiB")
@@ -227,6 +242,7 @@ class Optimizer:
             prepared.append((p, state.count+1, powers))
         payload = invoke(packet, size * (1+config.slots))
         self._commit(prepared, config, payload)
+        return loss
 
     def run(self, losses, *, max_grad_norm=None, verify=None):
         """Train scalar loss graphs in order, rebinding this optimizer's leaves after each step.

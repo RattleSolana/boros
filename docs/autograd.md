@@ -68,13 +68,13 @@ assert x.grad is None
 | Construction | `arange`, `tensor`, `as_tensor`, `full`, `zeros`, `ones`, `zeros_like`, `ones_like`, `rand`, `randn`, `manual_seed` |
 | Shapes | Up to eight axes. `reshape`, `view`, `transpose`, `permute`, `T`, `squeeze`, `unsqueeze`, `flatten`, `expand`, `split`, `chunk`, `unbind`, `repeat_interleave` and singleton broadcasting |
 | Indexing | Integers, slices, ellipses, new axes and row lists. `index_select`, `gather`, `scatter_add`, `cat`, `stack` |
-| Arithmetic | `+`, `-`, `*`, `/`, `@`, `bmm`, square, integer powers from −64 to 64, `sum`, `mean`, `var`, `max`, `sqrt`, `exp`, `log` |
+| Arithmetic | `+`, `-`, `*`, `/`, `@`, `bmm`, square, integer powers from −64 to 64, `sum`, `mean`, `var`, `max`, `clamp`, `sqrt`, `exp`, `log` |
 | Masks | `Mask`, `dtype=b.bool`, `eq`, `ne`, ordered comparisons, boolean indexing, `tril`, `triu`, `masked_fill` |
 | Sequences | `nn.functional.scaled_dot_product_attention`, `MultiheadAttention`, `TransformerEncoderLayer`, `TransformerDecoderLayer`, `TransformerEncoder`, `TransformerDecoder`, `Transformer` |
 | Images | `Conv2d`, `MaxPool2d`, `AvgPool2d`, `AdaptiveAvgPool2d`, `Unfold`, `Fold` |
 | Layers | `Linear`, `Embedding`, `LayerNorm` over trailing axes, `BatchNorm1d`, `BatchNorm2d`, `GroupNorm`, `Dropout`, `Flatten`, `Identity`, `ReLU`, `Tanh`, `Sigmoid`, `SiLU`, tanh-approximate `GELU`, `Softmax`, `LogSoftmax` |
 | Losses | `NLLLoss`, `MSELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss` with indices or dense targets and optional label smoothing. Reductions are `mean`, `sum` and `none` |
-| Optimizers | `optim.SGD` with optional momentum, `optim.Adam`, `optim.AdamW`. Pass parameters directly or call `settings.bind(parameters)`. One parameter group. Change `optimizer.lr` between steps |
+| Optimizers | `optim.SGD` with optional momentum, `optim.Adam`, `optim.AdamW`. Pass parameters directly or call `settings.bind(parameters)`. One parameter group. Change `optimizer.lr` between steps or use a [learning-rate schedule](schedules.md) |
 | Output | `item()`, `tolist()`, `argmax()`. Optional `numpy()` and `from_numpy()` copy data |
 
 `nn.Linear(k, n)` stores its weight as `(n, k)` and its bias as `(n,)`. This follows the convention used by [PyTorch Linear](https://docs.pytorch.org/docs/stable/generated/torch.nn.Linear.html). The compact dense trainer stores the transposed weights. `state_dict()` produces detached snapshots. For an in-memory restart, restore both dictionaries with `load_state_dict()`. For transport, [save a training snapshot](weights.md#resume-between-updates) with optimizer state and the Boros random generator. Plain SafeTensors files exchange weights with PyTorch and Candle.
@@ -90,7 +90,7 @@ assert table.weight.grad[3].tolist() == [3, 3, 3, 3]
 assert table.weight.grad[0].tolist() == [0, 0, 0, 0]
 ```
 
-Indices must be exact integers. The host computes offsets from shapes, slices and strides. The [Rattle routing kernels](../rattle/routing/src/lib.rt) check each read and accumulate repeated contributions in input order. A slice or permutation materializes a new contiguous value. It does not alias mutable storage. Maxima select the earliest tied position for both values and gradients. `argmax` returns detached binary64 indices.
+Indices must be exact integers. The host computes offsets from shapes, slices and strides. The [Rattle routing kernels](../rattle/routing/src/lib.rt) check each read and accumulate repeated contributions in input order. A slice or permutation materializes a new contiguous value. It does not alias mutable storage. Maxima select the earliest tied position for both values and gradients. `x.clamp(min, max)` passes the gradient through when the input equals either bound. The bounds are checked again on every step of `optimizer.run`. `argmax` returns detached binary64 indices.
 
 ## Train in batches
 

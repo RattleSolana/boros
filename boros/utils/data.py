@@ -14,6 +14,9 @@ from ..tensor import Tensor, _RNG, stack
 class Dataset:
     """Define __len__ and __getitem__ to supply indexed samples."""
 
+    def __iter__(self):
+        return (self[i] for i in range(len(self)))
+
     def __getitem__(self, index):
         raise NotImplementedError("provide a sample at the requested index")
 

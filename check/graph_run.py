@@ -121,6 +121,15 @@ class Closed(TestCase):
                 self.assertEqual(snapshot(fast), snapshot(slow))
                 self.assertTrue(run.verify())
 
+    def test_clamp_rechecks_bounds(self):
+        for slope in (2., -2.):
+            p, opt = task(start=.5, lr=1.)
+            run = opt.run([slope * p.clamp(0, 1)] * 3)
+            limit = 0. if slope > 0 else slope
+            self.assertEqual(run.losses, (.5*slope, limit, limit))
+            self.assertEqual(p.item(), .5-slope)
+            self.assertTrue(run.verify())
+
     def test_clipping(self):
         for config in (optim.SGD(.03), optim.SGD(.02, .8), optim.Adam(), optim.AdamW(.004)):
             a = nn.Linear(4, 2)

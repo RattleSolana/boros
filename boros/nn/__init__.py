@@ -23,12 +23,30 @@ class Parameter(Tensor):
         super().__init__(data, requires_grad=requires_grad)
 
 
+def _check_buffer(tensor):
+    require(isinstance(tensor, Tensor) and tensor.is_leaf and not tensor.requires_grad
+            and not isinstance(tensor, Parameter), "buffers must be detached leaf tensors")
+
+
 class Module:
     """Assign Parameters or other Modules to attributes to register them."""
 
     def __init__(self):
         self.training = True
         self._buffers = {}
+
+    def __setattr__(self, name, value):
+        # Discovery walks attributes. Avoid silently dropping a registered
+        # parameter or child when a computation returns a plain tensor.
+        attributes = vars(self)
+        previous = attributes.get(name)
+        if value is not None:
+            for kind in (Parameter, Module):
+                if isinstance(previous, kind) and not isinstance(value, kind):
+                    raise TypeError(f"{name} must be a {kind.__name__} or None")
+        if name in attributes.get("_buffers", ()):
+            _check_buffer(value)
+        super().__setattr__(name, value)
 
     def __call__(self, *args, **kwargs):
         return self.forward(*args, **kwargs)
@@ -76,10 +94,10 @@ class Module:
     def register_buffer(self, name, tensor, persistent=True):
         require(isinstance(name, str) and name and "." not in name and not hasattr(self, name),
                 "invalid or duplicate buffer name")
-        require(isinstance(tensor, Tensor) and tensor.is_leaf and not tensor.requires_grad
-                and not isinstance(tensor, Parameter), "buffers must be detached leaf tensors")
-        self._buffers[name] = bool(persistent)
+        _check_buffer(tensor)
+        persistent = bool(persistent)
         setattr(self, name, tensor)
+        self._buffers[name] = persistent
 
     def named_buffers(self, *, persistent_only=False):
         seen = set()

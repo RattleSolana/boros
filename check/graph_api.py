@@ -98,6 +98,28 @@ class Tensors(TestCase):
             old.backward()
         self.assertEqual(x.item(), 4)
 
+    def test_no_grad_identity_paths(self):
+        x = b.tensor([2., 3.], requires_grad=True)
+        with b.no_grad():
+            copies = (x[:], x.view(2), x.squeeze(), x.expand(2), x.permute(0), x**1)
+        for copy in copies:
+            self.assertFalse(copy.requires_grad)
+            self.assertEqual(copy.tolist(), x.tolist())
+        sum(copies, x).sum().backward()
+        self.assertEqual(x.grad.tolist(), [1., 1.])
+        with b.no_grad():
+            x.copy_([4., 5.])
+        for copy in copies:
+            self.assertEqual(copy.tolist(), [2., 3.])
+
+    def test_clamp_ties(self):
+        x = b.tensor([-2., -1., 0., 1., 2.], requires_grad=True)
+        y = x.clamp(-1., 1.)
+        self.assertEqual(y.tolist(), [-1., -1., 0., 1., 1.])
+        y.sum().backward()
+        self.assertEqual(x.grad.tolist(), [0., 1., 1., 1., 0.])
+        self.assertEqual(y.tolist(), x.detach().clamp(-1., 1.).tolist())
+
     def test_failed_arithmetic(self):
         x = b.tensor(0., requires_grad=True)
         x.grad = b.tensor(17.)
@@ -185,6 +207,25 @@ class Training(TestCase):
         status = m.load_state_dict({"0.weight": new["0.weight"]}, strict=False)
         self.assertEqual(shared.weight.tolist(), [[0, 0], [0, 0]])
         self.assertEqual(set(status.missing_keys), {"0.bias", "shift"})
+
+    def test_registered_assignments(self):
+        net = nn.Module()
+        net.layer = nn.Linear(2, 1)
+        net.register_buffer("shift", b.zeros(1))
+        original = net.layer.weight
+        with self.assertRaisesRegex(TypeError, "Parameter"):
+            net.layer.weight = original.detach()
+        with self.assertRaisesRegex(TypeError, "Module"):
+            net.layer = b.ones(2)
+        with self.assertRaisesRegex(ValueError, "buffers"):
+            net.shift = nn.Parameter([3.])
+        self.assertIs(net.layer.weight, original)
+        self.assertEqual(net.shift.item(), 0.)
+        net.layer.weight = nn.Parameter([[1., 2.]])
+        net.layer.bias = None
+        net.shift = b.ones(1)
+        self.assertEqual(set(net.state_dict()), {"layer.weight", "shift"})
+        self.assertEqual(net.layer([2., 3.]).item(), 8.)
 
     def test_optimizer_atomicity(self):
         p = nn.Parameter([1, 2])

@@ -30,6 +30,9 @@ def main():
         check(compare, cases, *args)
 
     x = torch.randn(3, 4, 5, 7)
+    extremes = torch.tensor([-1.e30, -.5, 0., .5, 1.e30])
+    test("clamp extremes", [extremes], lambda _, v: v.clamp(-1., 1.))
+    test("clamp tiled", [torch.randn(3, 37, 41)], lambda _, v: v.clamp(max=.3))
     test("permutation", [x], lambda _, v: v.permute(2, 0, 3, 1).transpose(-1, -3))
     test("strided", [x], lambda _, v: v[1:, None, -1, ..., 1::2])
     test("negative", [x], lambda _, v: v[::-1, :, 4:0:-2],

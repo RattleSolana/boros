@@ -116,6 +116,19 @@ class Images(TestCase):
 
 
 class Batches(TestCase):
+    def test_iteration(self):
+        x = b.tensor([[1., 2.], [3., 4.]], requires_grad=True)
+        first, second = x
+        (first + 2*second).sum().backward()
+        self.assertEqual(x.grad.tolist(), [[1., 1.], [2., 2.]])
+        self.assertEqual([row.tolist() for row in x > 2], [[False, False], [True, True]])
+        dataset = TensorDataset(x, b.tensor([0, 1]))
+        self.assertEqual([(r.tolist(), y.item()) for r, y in dataset],
+                         [([1., 2.], 0.), ([3., 4.], 1.)])
+        for scalar in (b.tensor(1.), b.tensor(True)):
+            with self.assertRaises(TypeError):
+                iter(scalar)
+
     def test_shuffle_and_resume(self):
         x = b.tensor(range(23))
         d = TensorDataset(x, x.square())

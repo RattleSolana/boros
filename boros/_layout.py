@@ -62,6 +62,7 @@ def axes(dim, rank):
     return result if result and rank else tuple(range(rank))
 
 
+@lru_cache(maxsize=512)
 def broadcast(*shapes):
     rank = max(map(len, shapes))
     result = [1] * rank

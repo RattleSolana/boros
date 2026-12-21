@@ -78,6 +78,9 @@ class Mask:
     def numel(self):
         return len(self._bits)
 
+    def __iter__(self):
+        return (self[i] for i in range(len(self)))
+
     def __len__(self):
         if not self.ndim:
             raise TypeError("a scalar has no length")
