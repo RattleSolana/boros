@@ -10,8 +10,8 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile
 
-REVISION = "888035cf69b3782f4b7a2ada0bcc3d2209f601c4"
-SOURCE_SHA256 = "755c5e9cdafa241fd2538a1006199b49b6b1af0970da4cc996af239e296da511"
+REVISION = "a7dcbb32d6a1cb51a798835498434b35b95c61b7"
+SOURCE_SHA256 = "bf052f96044e7a61be8e47bdce6ed30004ab08ac9154d5f42dfc4703dcd1648c"
 URL = f"https://codeload.github.com/RattleSolana/boros/zip/{REVISION}"
 
 
@@ -61,7 +61,7 @@ def main():
         installed = version("boros-rattle")
     except PackageNotFoundError:
         installed = None
-    if installed == "0.2.0a15":
+    if installed == "0.2.0a16":
         return run()
     with TemporaryDirectory(prefix="boros-starter-") as folder:
         try:
