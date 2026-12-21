@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 595" role="img" aria-labelledby="title detail">
+<title id="title">Boros training throughput relative to PyTorch autograd</title>
+<desc id="detail">One x86 CPU thread, binary64. MNIST, Prepared inputs, 1.69 times. MNIST, Includes Boros preparation, 1.47 times. Synthetic, 100% nonzero inputs, 0.81 times. Synthetic, 50% nonzero inputs, 0.89 times. Synthetic, 10% nonzero inputs, 2.07 times. Small MLP, 16 fixed-batch steps, 4.04 times. Medium MLP, 16 fixed-batch steps, 0.93 times. CNN, 8 changing batches, 0.62 times. Transformer, 8 changing batches, 0.28 times.</desc>
+<rect width="1000" height="595" rx="16" fill="#10202c"/>
+<g font-family="DejaVu Sans, sans-serif" fill="#f4f7fa">
+<text x="28" y="41" font-size="26" font-weight="700" text-anchor="start" fill="#f4f7fa">Boros throughput relative to PyTorch autograd</text>
+<text x="28" y="70" font-size="16" font-weight="400" text-anchor="start" fill="#b7c6d4">Intel Core i5-14400   /   1 CPU thread   /   binary64   /   median time per job</text>
+<text x="393" y="106" font-size="15" font-weight="700" text-anchor="start" fill="#68d8cd">PyTorch leads</text>
+<text x="640" y="106" font-size="16" font-weight="700" text-anchor="middle" fill="#f4f7fa">1×</text>
+<text x="886" y="106" font-size="15" font-weight="700" text-anchor="end" fill="#fc976d">Boros leads</text>
+<path d="M404 118V535" stroke="#344955" stroke-width="1"/>
+<path d="M522 118V535" stroke="#344955" stroke-width="1"/>
+<path d="M640 118V535" stroke="#a6b9c8" stroke-width="1"/>
+<path d="M758 118V535" stroke="#344955" stroke-width="1"/>
+<path d="M876 118V535" stroke="#344955" stroke-width="1"/>
+<text x="28" y="147" font-size="17" font-weight="700" text-anchor="start" fill="#f4f7fa">MNIST</text>
+<text x="169" y="147" font-size="15" font-weight="400" text-anchor="start" fill="#b7c6d4">Prepared inputs</text>
+<rect x="640.00" y="133" width="89.15" height="16" rx="3" fill="#fc976d"/>
+<text x="969" y="147" font-size="18" font-weight="700" text-anchor="end" fill="#fc976d">1.69×</text>
+<text x="28" y="193" font-size="17" font-weight="700" text-anchor="start" fill="#f4f7fa">MNIST</text>
+<text x="169" y="193" font-size="15" font-weight="400" text-anchor="start" fill="#b7c6d4">Includes Boros preparation</text>
+<rect x="640.00" y="179" width="65.75" height="16" rx="3" fill="#fc976d"/>
+<text x="969" y="193" font-size="18" font-weight="700" text-anchor="end" fill="#fc976d">1.47×</text>
+<text x="28" y="239" font-size="17" font-weight="700" text-anchor="start" fill="#f4f7fa">Synthetic</text>
+<text x="169" y="239" font-size="15" font-weight="400" text-anchor="start" fill="#b7c6d4">100% nonzero inputs</text>
+<rect x="603.43" y="225" width="36.57" height="16" rx="3" fill="#68d8cd"/>
+<text x="969" y="239" font-size="18" font-weight="700" text-anchor="end" fill="#68d8cd">0.81×</text>
+<text x="28" y="285" font-size="17" font-weight="700" text-anchor="start" fill="#f4f7fa">Synthetic</text>
+<text x="169" y="285" font-size="15" font-weight="400" text-anchor="start" fill="#b7c6d4">50% nonzero inputs</text>
+<rect x="620.13" y="271" width="19.87" height="16" rx="3" fill="#68d8cd"/>
+<text x="969" y="285" font-size="18" font-weight="700" text-anchor="end" fill="#68d8cd">0.89×</text>
+<text x="28" y="331" font-size="17" font-weight="700" text-anchor="start" fill="#f4f7fa">Synthetic</text>
+<text x="169" y="331" font-size="15" font-weight="400" text-anchor="start" fill="#b7c6d4">10% nonzero inputs</text>
+<rect x="640.00" y="317" width="123.75" height="16" rx="3" fill="#fc976d"/>
+<text x="969" y="331" font-size="18" font-weight="700" text-anchor="end" fill="#fc976d">2.07×</text>
+<text x="28" y="377" font-size="17" font-weight="700" text-anchor="start" fill="#f4f7fa">Small MLP</text>
+<text x="169" y="377" font-size="15" font-weight="400" text-anchor="start" fill="#b7c6d4">16 fixed-batch steps</text>
+<rect x="640.00" y="363" width="237.73" height="16" rx="3" fill="#fc976d"/>
+<text x="969" y="377" font-size="18" font-weight="700" text-anchor="end" fill="#fc976d">4.04×</text>
+<text x="28" y="423" font-size="17" font-weight="700" text-anchor="start" fill="#f4f7fa">Medium MLP</text>
+<text x="169" y="423" font-size="15" font-weight="400" text-anchor="start" fill="#b7c6d4">16 fixed-batch steps</text>
+<rect x="627.81" y="409" width="12.19" height="16" rx="3" fill="#68d8cd"/>
+<text x="969" y="423" font-size="18" font-weight="700" text-anchor="end" fill="#68d8cd">0.93×</text>
+<text x="28" y="469" font-size="17" font-weight="700" text-anchor="start" fill="#f4f7fa">CNN</text>
+<text x="169" y="469" font-size="15" font-weight="400" text-anchor="start" fill="#b7c6d4">8 changing batches</text>
+<rect x="558.80" y="455" width="81.20" height="16" rx="3" fill="#68d8cd"/>
+<text x="969" y="469" font-size="18" font-weight="700" text-anchor="end" fill="#68d8cd">0.62×</text>
+<text x="28" y="515" font-size="17" font-weight="700" text-anchor="start" fill="#f4f7fa">Transformer</text>
+<text x="169" y="515" font-size="15" font-weight="400" text-anchor="start" fill="#b7c6d4">8 changing batches</text>
+<rect x="424.86" y="501" width="215.14" height="16" rx="3" fill="#68d8cd"/>
+<text x="969" y="515" font-size="18" font-weight="700" text-anchor="end" fill="#68d8cd">0.28×</text>
+<text x="28" y="569" font-size="15" font-weight="400" text-anchor="start" fill="#b7c6d4">Throughput ratio  ·  logarithmic scale</text>
+<text x="404" y="569" font-size="15" font-weight="400" text-anchor="middle" fill="#b7c6d4">0.25×</text>
+<text x="522" y="569" font-size="15" font-weight="400" text-anchor="middle" fill="#b7c6d4">0.5×</text>
+<text x="640" y="569" font-size="15" font-weight="400" text-anchor="middle" fill="#b7c6d4">1×</text>
+<text x="758" y="569" font-size="15" font-weight="400" text-anchor="middle" fill="#b7c6d4">2×</text>
+<text x="876" y="569" font-size="15" font-weight="400" text-anchor="middle" fill="#b7c6d4">4×</text>
+</g>
+</svg>

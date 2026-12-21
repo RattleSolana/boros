@@ -10,9 +10,12 @@ For a 32-row Linear fit with explicit gradients, the optimized Boros call finish
 
 ## More comparisons
 
-- [Batched products with gradients](graph/README.md) took 1.84 ms after grouping heads and reducing process overhead. PyTorch took 0.24 ms on the same workload.
+- [Batched products with gradients](graph/README.md) took 0.551 ms for 256 small products in a warm session. PyTorch took 0.199 ms on the same workload.
 
-- [MNIST on one CPU](mnist/README.md) compares the proof-enabled trainer with PyTorch and Candle across 469 updates on 60,000 images. On prepared data Boros delivered 1.12× PyTorch autograd and 2.48× Candle throughput. With fresh data it delivered 0.978× PyTorch autograd.
+- [MNIST on one CPU](mnist/README.md) compares the proof-enabled trainer with PyTorch and Candle across 469 updates on 60,000 images. With prepared data Boros delivered 1.69× PyTorch autograd and 3.74× Candle throughput. With fresh data it delivered 1.47× PyTorch autograd.
+- [Synthetic input densities](density/README.md) vary the nonzero fraction from 100% to 10% on the same network.
+- [Two-layer regression](mlp/README.md) compares 16 updates on a fixed batch.
+- [CNN and Transformer training](models/README.md) compares eight changing batches with default and fused PyTorch AdamW.
 - [Indexed verification](replay/README.md) checks 7,200 updates in one Rattle invocation. Its median replay time fell by 45.2% against expanded batches.
 - [C++ PyTorch, Candle and Boros](compiled/README.md) measures how much of the difference remains after removing Python and preallocating buffers. The larger fit delivered 3.51× the throughput of the fastest measured alternative. Both square products missed the 1.5× throughput target.
 - [One or two CPU cores](threads/README.md) compares serial and parallel Boros on a **proof-enabled** binary. Starting a thread costs more than it saves on short, narrow jobs. The 64 × 64 × 64 fit benefited from two cores in all twelve 20-step rounds.

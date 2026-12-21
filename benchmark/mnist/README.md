@@ -2,6 +2,24 @@
 
 How long does it take to update all 101,770 parameters of a real digit classifier? Each method sees the same 60,000 images, initial parameters, class labels, row permutation and 469 minibatches. The model is 784 → 128 → 10 with ReLU, mean cross-entropy and plain SGD at 0.1. Each batch has 128 rows except the last 96. All methods use binary64 on a single logical CPU of an Intel Core i5-14400.
 
+## Computing weight gradients directly
+
+[Prepared run A](transpose.json) · [Run B](transpose_b.json) · [Run C](transpose_c.json) · [Fresh inputs](transpose_fresh.json) · [Boros 0.2.0a19](https://github.com/RattleSolana/boros/tree/009f2fc) · [Audit](audit.py)
+
+| Method | Prepared dataset, 30 rounds | Fresh Boros data, 10 rounds |
+| --- | ---: | ---: |
+| Boros Python `fit` | **342.013 ms** | **392.412 ms** |
+| PyTorch autograd | 577.381 ms | 577.410 ms |
+| PyTorch, explicit gradient | 519.216 ms | 518.173 ms |
+| Candle autograd | 1,279.257 ms | 1,277.864 ms |
+| Boros, prepared request | 337.233 ms | 342.242 ms |
+
+With a prepared dataset, the Boros call delivered **1.69× PyTorch autograd throughput**, **1.52× explicit PyTorch** and **3.74× Candle**. It cleared the 1.5× target against each method in all 30 paired rounds. The margin against explicit PyTorch is narrow. Its time divided by Boros time ranged from 1.509 to 1.527. With data preparation included, the medians give 1.47×, 1.32× and 3.26× respectively.
+
+The prepared column pools three separate invocations of ten balanced rounds on the same machine. Their individual Boros medians were 342.064, 341.769 and 342.060 ms. The fresh column comes from one invocation. Both comparisons use resident PyTorch and Candle data. Final parameters matched within 5.56 × 10⁻¹⁶ and every method reproduced its own earlier output digest. The prebuilt request is a diagnostic excluded from the ratios.
+
+The [checked kernel](../../rattle/linalg/src/left.rt) can read a column of a sparse input directly when computing XᵀG. This avoids allocating the full transpose. Each dot still visits source rows in order. The previous prepared median was 353.930 ms. Fully dense inputs can reverse the ranking, as the [density sweep](../density/README.md) on the preceding runtime shows.
+
 ## Verified products and less copying
 
 [Prepared run](stream.json) · [Fresh run](stream_fresh.json) · [Boros 0.2.0a17](https://github.com/RattleSolana/boros/tree/7a86a38) · [Audit](audit.py)

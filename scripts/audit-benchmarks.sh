@@ -44,3 +44,6 @@ python3 -B "$root/benchmark/mnist/audit.py"
 python3 -B "$root/benchmark/mlp/audit.py"
 python3 -B "$root/benchmark/graph/audit.py"
 python3 -B -S "$root/benchmark/density/audit.py" "$root/benchmark/density/results.json" --sha256 e4b69f026102c4880a5babd262638e41b257abc6db69bde4def880ab82c98e1c
+python3 -B "$root/benchmark/mlp/audit.py" "$root/benchmark/mlp/worker.json"
+python3 -B -S "$root/benchmark/models/audit.py" "$root/benchmark/models/results.json" --sha256 d0d3c3defe97fe92f856c00222ca8c6907fc321db3b45645317b68f9cd99bbb7
+python3 -B -S "$root/benchmark/throughput.py" --check

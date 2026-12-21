@@ -1,10 +1,27 @@
 # Repeated SGD updates in a custom MLP
 
-[Raw rounds](results.json) · [Fixture and order](workload.py) · [Python driver](measure.py) · [Candle worker](candle/src/main.rs) · [Scalar audit](audit.py)
+[Session rounds](worker.json) · [Earlier rounds](results.json) · [Fixture and order](workload.py) · [Python driver](measure.py) · [Candle worker](candle/src/main.rs) · [Scalar audit](audit.py)
 
 How much does it cost to train a two-layer regression network through each framework's public API? Each job repeats one resident batch for 16 SGD updates at 0.05. Every method returns all 16 pre-update mean squared errors and both layers' final weights and biases. The small job has 64 rows and widths 32 → 32 → 8, with 1,320 parameters. The medium job has 128 rows and widths 128 → 128 → 32, with 20,640 parameters. Both use a hidden ReLU, a linear output and binary64 arithmetic.
 
-## Results
+## Training through a warm session
+
+[Boros 0.2.0a19](https://github.com/RattleSolana/boros/tree/009f2fc) can run both training and replay inside `with boros.session():`. Each call supplies its own model and data. Only the process persists. The table shows median milliseconds for 16 updates over 32 rounds. The final two rows time replay separately.
+
+| Method | Small | Medium |
+| --- | ---: | ---: |
+| Boros `backward` and `step`, new processes | 19.040 | 41.900 |
+| Same loop in a warm session | 4.040 | 14.535 |
+| Boros `optimizer.run([loss] * 16)` in a warm session | 1.152 | 8.601 |
+| Boros `optimizer.run(loss, repeat=16)` in a warm session | **0.586** | 7.031 |
+| PyTorch autograd | 2.368 | **6.545** |
+| Candle autograd | 0.773 | 10.899 |
+| Replay ordinary schedule | 0.618 | 9.191 |
+| Replay repeated graph | 0.388 | 6.990 |
+
+On the small network, the repeated Boros graph delivered **4.04× PyTorch throughput** and **1.32× Candle**. PyTorch led the medium job by 7.4% in throughput. Both rankings held in every paired round. The workload uses the same batch 16 times, so it measures a fixed training schedule. For changing inputs see the [CNN and Transformer comparison](../models/README.md).
+
+## Earlier results with separate training processes
 
 Median milliseconds per **16-update job** on one logical CPU. Parentheses give the 25th and 75th percentiles across 32 rounds, using inclusive interpolation. The last two rows time an additional check of an existing result.
 
@@ -31,7 +48,7 @@ The [fixture](workload.py) uses seed 1709 for synthetic inputs, targets and both
 
 - **Boros step** builds a lazy graph per update, clears gradients, calls `backward()` to evaluate it and applies `step()`. The timer includes validating executable digests, starting two checked processes per update and transferring the graph, gradients, parameters and updates.
 - **Boros session** runs the same loop in a warm checked process. The timer includes request construction and transfers. The worker starts outside the timed loop.
-- **Boros run** constructs one symbolic objective inside the timer, repeats it 16 times and reads the loss log. The checked program reevaluates the graph against the updated leaves on each step. The timer includes packing the constants once per step or once per job with `repeat`, executable checking, one process launch, input and output transfer, committing the updated leaves and recording the in-memory trace.
+- **Boros run** constructs one symbolic objective inside the timer, repeats it 16 times and reads the loss log. The checked program reevaluates the graph against the updated leaves on each step. The timer includes packing the constants once per step or once per job with `repeat`, transfers, committing the updated leaves and recording the in-memory trace. The earlier measurement includes a process launch and executable check. The newer one uses the warm worker for training and replay.
 - **PyTorch** runs an eager Python loop with `nn.Sequential`, `nn.MSELoss`, autograd and `optim.SGD`. The timer includes `zero_grad(set_to_none=True)`, `backward()`, `step()` and `item()` each time.
 - **Candle** runs eager Rust calls to `Linear`, `relu`, `loss::mse` and `SGD::backward_step`. A resident Rust process measures the loop with `Instant`. The Python harness sends a request and reads the result outside that clock.
 
@@ -41,7 +58,7 @@ After the correctness pass, each method warms up twice. Four eight-round blocks 
 
 ## Reproduce
 
-The record used [Boros 0.2.0a16](https://github.com/RattleSolana/boros/tree/23393d7), Linux x86-64, Python 3.14.5, NumPy 2.5.0, PyTorch 2.16.0+cpu with MKL, and Candle 0.11.1 compiled with Rust 1.100.1 for the local CPU. The machine was an Intel Core i5-14400 with logical CPU 10 selected, SMT sibling 11 and the powersave governor. Clock frequency and other host activity can vary. The record includes hashes of the source files, native executables, input fixtures and outputs.
+The earlier record used [Boros 0.2.0a16](https://github.com/RattleSolana/boros/tree/23393d7), Linux x86-64, Python 3.14.5, NumPy 2.5.0, PyTorch 2.16.0+cpu with MKL, and Candle 0.11.1 compiled with Rust 1.100.1 for the local CPU. The machine was an Intel Core i5-14400 with logical CPU 10 selected, SMT sibling 11 and the powersave governor. Clock frequency and other host activity can vary. The record includes hashes of the source files, native executables, input fixtures and outputs.
 
 From the repository root, run the standard-library audit with `python3 -B benchmark/mlp/audit.py`. It checks the archived report digest, measurement code, regenerated inputs, order, medians and exact Boros loss and parameter bytes.
 

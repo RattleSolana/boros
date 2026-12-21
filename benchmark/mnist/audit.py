@@ -10,6 +10,14 @@ from measure import HERE, NAMES, ROOT, report, require, sequence, sha
 # Manifest covers versions, processor, inputs, programs, sources and outputs.
 # Samples also cover the measured order within each balanced round.
 RECORDS = {
+    "transpose": ("00df1d0f4c2c61406da54ccf201dbdbadb12117c61448ea7aa2275f313065603",
+                  "f575ecc49d2f3b79777a79bf382fa4dc2b53fdf4273c23c2664abdde3adff096"),
+    "transpose_b": ("00df1d0f4c2c61406da54ccf201dbdbadb12117c61448ea7aa2275f313065603",
+                    "44a44778433ed83eec7675ca707f9457ab531323743f51116218500b6c6a3316"),
+    "transpose_c": ("00df1d0f4c2c61406da54ccf201dbdbadb12117c61448ea7aa2275f313065603",
+                    "84df8349db5ab333193f36c7841ce2c52696f0a9e6e10d39b7934d228faab259"),
+    "transpose_fresh": ("fa742a6a9744d2eba5928b79dca7f0c539f7e2c450f7520ad8f0713ca610da23",
+                        "31684d9590b32529d86f0190272c88b69ed2689f0a758d9491954aba0e45e500"),
     "tiled": ("0e628562a62e6b84ebd05859f6786ea813bd7b43017d90428fad62f1d4611865",
               "b561d83824971c0b513a9bf73c7bdb9bddad9723b9e4025e4b7d40e67cc08be4"),
     "tiled_fresh": ("20b28511a597e11b728b116042881007ae2660652bb936e99ca56ad06392ca6a",
@@ -57,6 +65,7 @@ def audit(name, record):
 def main():
     baseline = json.loads((HERE / "baseline.json").read_bytes())
     rebuilt = json.loads((HERE / "tiled.json").read_bytes())
+    pooled = []
     for name in RECORDS:
         record = json.loads((HERE / f"{name}.json").read_bytes())
         audit(name, record)
@@ -66,11 +75,14 @@ def main():
         control = baseline if name in ("baseline", "compact", "prepared") else rebuilt
         for key in ("candle_sha256", "logical_cpu"):
             require(record[key] == control[key], f"{key} changed within the measurement series")
-        if name.startswith("stream"):
+        if name.startswith(("stream", "transpose")):
             require(record["threads"] == 1 and "boros/_transport.py" in record["sources"],
                     "missing transfer provenance")
-        require(record.get("prepared_dataset", False) == (name in ("prepared", "tiled", "stream")),
+        require(record.get("prepared_dataset", False) ==
+                (name in ("prepared", "tiled", "stream", "transpose", "transpose_b", "transpose_c")),
                 "wrong timing scope")
+        if name in ("transpose", "transpose_b", "transpose_c"):
+            pooled.extend(record["rounds"])
         print(name)
         report(record)
         for path, value in (
@@ -93,6 +105,9 @@ def main():
             except ValueError:
                 continue
             raise AssertionError(f"accepted altered record at {path}")
+    require(len(pooled) == 30, "missing prepared data measurements")
+    print("All three prepared transpose runs")
+    report({"rounds": pooled})
 
 
 if __name__ == "__main__":

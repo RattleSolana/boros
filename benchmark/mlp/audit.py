@@ -121,6 +121,9 @@ def main():
     raw = args.report.read_bytes()
     if args.report.resolve() == ARCHIVE:
         require(digest(raw) == EXPECTED, "archived report changed")
+    if args.report.resolve() == HERE / "worker.json":
+        require(digest(raw) == "86bb0442a352482505bf2ca719c66d5c729d04f2be9b8b6af8724478afff377e",
+                "worker report changed")
     record = json.loads(raw)
     require(record["format"] == "boros-mlp-1" and record["dtype"] == "float64", "unexpected format")
     require(record["loss"] == "mean_squared_error" and record["optimizer"] == "SGD", "wrong job")

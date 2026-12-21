@@ -1,20 +1,26 @@
 # Performance by workload
 
-The checked Boros trainer took **354 ms** for [469 MNIST updates](mnist/README.md) with prepared data. PyTorch autograd took **576 ms** and Candle **1,279 ms**. With [every input nonzero](density/README.md), explicit PyTorch took **510 ms** and Boros **713 ms**. PyTorch was faster on five of six [matrix and gradient jobs](graph/README.md), and Candle led on the [smaller regression network](mlp/README.md).
+The checked Boros trainer took **342 ms** for [469 MNIST updates](mnist/README.md) with prepared data. PyTorch autograd took **577 ms** and Candle **1,279 ms**. With [every input nonzero](density/README.md), explicit PyTorch took **510 ms** and Boros **713 ms**. Boros led on the [small fixed-batch regression network](mlp/README.md). PyTorch led on [CNN and Transformer training](models/README.md) and five of six [matrix and gradient jobs](graph/README.md).
+
+![Boros relative to PyTorch autograd across nine training jobs. Boros leads on prepared and fresh MNIST, the sparsest synthetic case and the small MLP. PyTorch leads on the other five jobs.](throughput.svg)
+
+The [chart](throughput.py) divides the PyTorch autograd median by the Boros median. A value of 2× means Boros processes twice as many examples per second. PyTorch uses its default AdamW optimizer on the CNN and Transformer. The individual reports also include faster controls where available.
 
 | Workload on one CPU thread | Boros | PyTorch autograd | Candle |
 | --- | ---: | ---: | ---: |
-| [MNIST, prepared](mnist/README.md) | **353.93 ms** | 576.48 ms | 1,278.52 ms |
-| [MNIST, fresh data for Boros](mnist/README.md) | **400.48 ms** | 576.50 ms | 1,278.35 ms |
+| [MNIST, prepared](mnist/README.md) | **342.01 ms** | 577.38 ms | 1,279.26 ms |
+| [MNIST, fresh data for Boros](mnist/README.md) | **392.41 ms** | 577.41 ms | 1,277.86 ms |
 | [Same network, 100% nonzero features](density/README.md) | 712.77 ms | **574.99 ms** | 1,277.28 ms |
 | [Same network, ~50% nonzero features](density/README.md) | 645.49 ms | **574.38 ms** | 1,277.68 ms |
 | [Same network, ~10% nonzero features](density/README.md) | **278.02 ms** | 575.13 ms | 1,277.23 ms |
-| [Small MLP, 16 fixed-batch updates](mlp/README.md) | 1.094 ms | 2.346 ms | **0.778 ms** |
-| [Medium MLP, 16 fixed-batch updates](mlp/README.md) | 8.299 ms | **6.551 ms** | 10.943 ms |
+| [Small MLP, 16 fixed-batch updates](mlp/README.md) | **0.586 ms** | 2.368 ms | 0.773 ms |
+| [Medium MLP, 16 fixed-batch updates](mlp/README.md) | 7.031 ms | **6.545 ms** | 10.899 ms |
+| [CNN, per batch of 64 images](models/README.md) | 1.835 ms | **1.139 ms** | — |
+| [Transformer, per batch of 32 sequences](models/README.md) | 12.414 ms | **3.508 ms** | — |
 | [256 small products and both gradients](graph/README.md) | 0.551 ms | **0.199 ms** | — |
 | [1,024 square product and both gradients](graph/README.md) | 197.25 ms | **109.96 ms** | — |
 
-These are medians for binary64 on an i5-14400. The Boros rows use `Sequential.fit`, `optimizer.run(loss, repeat=16)` and a warm `session()` respectively. Each linked report also times a control, such as explicit PyTorch gradients (**518 ms** on prepared MNIST), the ordinary step loop or isolated processes. Replay is separate. A dash means the method was not timed.
+These are medians for binary64 on an i5-14400. The first five rows use `Sequential.fit`. The regression jobs repeat a fixed batch in a warm session. The CNN and Transformer jobs use eight successive batches and AdamW with dropout disabled. The matrix jobs use a warm session. Each report pins the revision measured. Each linked report also times a control, such as explicit PyTorch gradients (**519 ms** on prepared MNIST), the ordinary step loop or isolated processes. Replay is separate. A dash means the method was not timed.
 
 ## Earlier experiments
 
