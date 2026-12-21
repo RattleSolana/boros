@@ -127,13 +127,41 @@ def check(binary):
     for op, expected in ((12, [1, 0]), (13, [0, -2000]), (18, [1, 0])):
         assert run(graph(leaf([1000, -1000], (1, 2), 0), frame(op, 1, (1, 2)))) == numbers(expected)
 
+    # Repeated indices accumulate in source order, and the padding marker
+    # represents a literal zero with no edge to the input.
+    route = frame(20, 1, (1, 5)) + pack("5I", 2, 1, 2, 0xffffffff, 2)
+    x3 = leaf([3, -2, 5], (1, 3))
+    picked = graph(x3, route, seed=[1, 2, 4, 8, 16])
+    assert run(picked) == numbers([0, 2, 21, 5, -2, 5, 0, 5])
+    reverse = frame(21, 1, (1, 3)) + pack("5I", 2, 1, 2, 0xffffffff, 2)
+    combined = graph(leaf([1, 2, 4, 8, 16], (1, 5)), reverse, seed=[3, -2, 5])
+    assert run(combined) == numbers([5, -2, 5, 0, 5, 0, 2, 21])
+    ordered = frame(21, 1, (1, 1)) + bytes(12)
+    assert run(graph(leaf([2.0**54, 1, -2.0**54], (1, 3), 0), ordered)) == numbers([0])
+    assert run(graph(leaf([2.0**54, -2.0**54, 1], (1, 3), 0), ordered)) == numbers([1])
+    for op in (20, 21):
+        for bad in (1, 2, 0xfffffffe):
+            run(graph(leaf([1], s, 0), frame(op, 1, s) + pack("I", bad)), True)
+        run(graph(leaf([1], s, 0), frame(op, 1, s) + bytes(3)), True)
+
+    scores = [1, 5, 5, -4, -4, -5]
+    arg = graph(leaf(scores, (2, 3), 0), frame(24, 1, (2, 1)))
+    assert run(arg) == numbers([1, 0])
+    winners = graph(leaf(scores, (2, 3)), frame(23, 1, (2, 1)), seed=[-7, 2])
+    assert run(winners) == numbers([0, -7, 0, 2, 0, 0, 5, -4])
+    run(graph(leaf(scores, (2, 3), 0), frame(24, 2, (2, 1)), seed=[1, 2]), True)
+    joined = graph(leaf([2, 3], (1, 2)), leaf([4, 5], (2, 1)),
+                   frame(22, 1, (2, 2), 0, 1), seed=[1, 0, -1, 4])
+    assert run(joined) == numbers([1, 0, -1, 4, 2, 3, 4, 5])
+    run(graph(leaf([1], s, 0), frame(22, 1, s)), True)
+
     # Explicit optimizer arithmetic with independent per-parameter corrections.
     def update(grad, c1, c2):
         return pack("HH12d", 1, 1, .25, 1, .5, .75, .5, 0, c1, c2, 0, 0, 0, grad)
 
     opt = pack("4sHBB", b"OPT1", 2, 2, 0) + update(-.5, .5, .25) + update(.5, 1, .25)
     assert run(opt) == numbers([.125, -.25, .0625, -.0625, .25, .0625])
-    for raw in (shared, opt):
+    for raw in (shared, opt, picked, combined):
         for end in range(len(raw)):
             run(raw[:end], True)
         for tail in (b"\0", raw, b"x"):

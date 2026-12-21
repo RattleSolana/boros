@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Functional layers and losses built from the checked graph operations."""
 
+from array import array
 import math
 
 from boros_run.records import require
 from ..data import classes, integer, number
-from ..tensor import Tensor, _RNG, _random, as_tensor
+from .. import _layout
+from ..tensor import Tensor, _indices, _RNG, _random, as_tensor
 
 
 def linear(input, weight, bias=None):
@@ -119,3 +121,21 @@ def binary_cross_entropy_with_logits(input, target, reduction="mean"):
     positive = input.relu()
     softplus = positive + (1 + (input - 2 * positive).exp()).log()
     return _reduce(softplus - input * target, reduction)
+
+def embedding(input, weight, padding_idx=None):
+    """Select rows. Repeated IDs add their gradients in occurrence order."""
+    require(weight.ndim == 2, "expected a two-dimensional embedding table")
+    rows, width = weight.shape
+    shape, ids = _indices(input, rows)
+    shape = _layout.shape(shape + (width,))
+    positions = _layout.select_map(weight.shape, 0, ids)
+    out = weight._route(shape, positions)
+    if padding_idx is None:
+        return out
+    pad = integer("padding index", padding_idx, -rows, rows-1) % rows
+    if pad not in ids:
+        return out
+    # Keep the stored row for padding, even if imported weights made it
+    # nonzero. Its value is a constant as far as the pullback is concerned.
+    mask = Tensor._leaf(shape[:-1] + (1,), array("d", (float(i == pad) for i in ids)).tobytes())
+    return out * (1.0 - mask) + weight.detach()[pad] * mask

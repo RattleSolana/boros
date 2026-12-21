@@ -16,7 +16,7 @@ LIBRARIES = ["linalg", "checkpoint", "boros", "backward", "parallel", "sequentia
              "examples/sequential_fit/net_packet", "examples/indexed_fit/indexed_packet",
              "examples/permutation/epoch_order", "classification", "objective", "optim",
              "dense", "dense_codec", "examples/dense_net/wide_packet",
-             "graph_math", "tape", "optim_packet", "graph_packet"]
+             "graph_math", "tape", "optim_packet", "graph_packet", "routing"]
 PROGRAMS = [
     "examples/graph",
     "examples/products",
@@ -45,6 +45,41 @@ PROGRAMS = [
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
+    (
+        "routing/src/lib.rt",
+        "choose(values, index)",
+        "choose(values, 0)",
+        "goal loop-i-preserved",
+        "gathering the first value for every index",
+    ),
+    (
+        "routing/src/lib.rt",
+        "maybe(out[index]) + maybe(value)",
+        "maybe(out[index]) - maybe(value)",
+        "goal fails, where it asks for `xs ≡ add_at",
+        "subtracting a contribution from a repeated index",
+    ),
+    (
+        "tape/src/lib.rt",
+        "x.value.cols(), node.op == 20",
+        "x.value.cols(), node.op == 21",
+        "goal returns-then-op-eq21-clause-sound",
+        "using gather instead of scatter for the gather pullback",
+    ),
+    (
+        "routing/src/lib.rt",
+        "out[i * n + best] = gs[i];",
+        "out[i * n] = gs[i];",
+        "goal fails, where it asks for `known.borrow-deref_mut.new ≡ distribute",
+        "sending every maximum gradient to the first column",
+    ),
+    (
+        "graph_math/src/lib.rt",
+        "routing::split(x, y, g, true)",
+        "routing::split(x, y, g, false)",
+        "goal returns-then-op-eq22-clause-sound",
+        "sending the concatenation prefix to the right operand",
+    ),
     (
         "graph_math/src/lib.rt",
         "g.matmul(&y.transpose())",

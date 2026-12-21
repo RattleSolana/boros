@@ -1,0 +1,36 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌, ◌-◌, ◌*◌
+from native.List use length
+from Rattle.routing.crate.given use gather-given, scatter-given, peaks-given, distribute-given
+from std.Path use ◌≡◌
+use Rattle.routing.specs
+
+abbrev pub gather {𝓁} : gather-given {𝓁, _}
+gather = record {
+  loop-i = λ now. (now.i ≤ now.count)
+      × (now.xs ≡ specs.gather now.values.now now.map.now now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub scatter {𝓁} : scatter-given {𝓁, _}
+scatter = record {
+  loop-i = λ now. (now.i ≤ now.count)
+      × (now.out ≡ specs.scatter now.values.now now.map.now now.size now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub peaks {𝓁} : peaks-given {𝓁, _}
+peaks = record {
+  loop-i = λ now. (now.i ≤ now.m)
+      × (now.out ≡ specs.peaks now.xs.now now.n now.indices now.i);
+  loop-i-measure = λ now. now.m - now.i;
+}
+
+abbrev pub distribute {𝓁} : distribute-given {𝓁, _}
+distribute = record {
+  loop-i = λ now. (now.i ≤ now.m) × (length now.out ≡ now.m * now.n)
+      × (now.out ≡ specs.distribute now.xs.now now.m now.n now.gs.now now.i);
+  loop-i-measure = λ now. now.m - now.i;
+}

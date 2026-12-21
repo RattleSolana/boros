@@ -10,6 +10,7 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//linalg`](../linalg/src/lib.rt) | Shape and numerical predicates, checked buffer copies, scalar dot, scalar and grouped SIMD row-major matmul, layouts, pointwise arithmetic, reductions, SGD, Linear forward and repeated training |
 | [`//objective`](../objective/src/lib.rt) | Row-wise softmax, log-softmax, cross-entropy and the logit gradient in ordered binary64 arithmetic |
 | [`//optim`](../optim/src/lib.rt) | One update of an immutable parameter, velocity, or first and second moments with supplied correction divisors |
+| [`//routing`](../routing/specs/Lib.antt) | Indexed gather, ordered scatter-add, flat concatenation and splitting, first-maximum reduction and pullback. The host supplies the offset map |
 | [`//graph_math`](../graph_math/src/lib.rt) and [`//tape`](../tape/src/lib.rt) | Forward formulas, vector-Jacobian products and reverse accumulation in a specified binary64 order, including multiple paths to a shared node |
 | [`//examples/graph`](../examples/graph/README.md) | Graph evaluation with selected values and gradients, or a complete optimizer update, from the input bytes through EOF to the emitted bytes |
 | [`//dense`](../dense/src/lib.rt) | Predictions and simultaneous updates of a stack using the original forward weights |

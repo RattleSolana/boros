@@ -62,12 +62,15 @@ fn fill(x: &Tensor, value: f64) -> Option<Tensor>
     Tensor::full(x.rows(), x.cols(), value)
 }
 
-/// Codes 1 through 5 consume two inputs. All remaining operations use only x.
+/// Arithmetic nodes and concatenation take two inputs. Route nodes live on the tape.
 pub fn forward(op: u8, x: &Tensor, y: &Tensor, m: usize, n: usize) -> Option<Tensor>
     ensures sound {
         (z : specs.Matrix) → result ≡ Some z → z ≡ specs.forward op x.now y.now m n
     }
 {
+    if op == 22 { return routing::join(x, y, m, n); }
+    if op == 23 { return routing::peak(x, false); }
+    if op == 24 { return routing::peak(x, true); }
     if op == 1 { return x.add(y); }
     if op == 2 { return x.sub(y); }
     if op == 3 { return x.mul(y); }
@@ -136,6 +139,8 @@ pub fn left(op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<Te
             out ≡ specs.left op x.now y.now z.now g.now
     }
 {
+    if op == 22 { return routing::split(x, y, g, false); }
+    if op == 23 { return routing::peak_vjp(x, g); }
     if op == 1 || op == 2 { return copy(g); }
     if op == 3 { return g.mul(y); }
     if op == 4 { return g.matmul(&y.transpose()); }
@@ -169,6 +174,7 @@ pub fn right(op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<T
             out ≡ specs.right op x.now y.now z.now g.now
     }
 {
+    if op == 22 { return routing::split(x, y, g, true); }
     if op == 1 { return copy(g); }
     if op == 2 { return pointwise(19, g, g); }
     if op == 3 { return g.mul(x); }

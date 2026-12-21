@@ -6,7 +6,7 @@ import math
 
 from boros_run.records import require
 from ..data import integer, number
-from ..tensor import Tensor, _random, _RNG, as_tensor, ones, zeros
+from ..tensor import Tensor, _random, _RNG, as_tensor, ones, randn, zeros
 from . import functional as F
 
 IncompatibleKeys = namedtuple("IncompatibleKeys", "missing_keys unexpected_keys")
@@ -317,3 +317,27 @@ class CrossEntropyLoss(_Loss):
 class BCEWithLogitsLoss(_Loss):
     def forward(self, input, target):
         return F.binary_cross_entropy_with_logits(input, target, self.reduction)
+
+class Embedding(Module):
+    """A trainable lookup table. Inputs are exact, detached class indices."""
+
+    def __init__(self, num_embeddings, embedding_dim, padding_idx=None):
+        super().__init__()
+        self.num_embeddings = integer("embedding count", num_embeddings, 1, 4096)
+        self.embedding_dim = integer("embedding dimension", embedding_dim, 1, 4096)
+        values = randn(num_embeddings, embedding_dim)
+        if padding_idx is not None:
+            padding_idx = integer("padding index", padding_idx, -num_embeddings,
+                                  num_embeddings-1) % num_embeddings
+            start = 8 * padding_idx * embedding_dim
+            raw = values._node.read()
+            values = Tensor._leaf(values.shape, raw[:start] + bytes(8*embedding_dim)
+                                  + raw[start+8*embedding_dim:])
+        self.padding_idx = padding_idx
+        self.weight = Parameter(values)
+
+    def forward(self, input):
+        return F.embedding(input, self.weight, self.padding_idx)
+
+    def extra_repr(self):
+        return f"{self.num_embeddings}, {self.embedding_dim}, padding_idx={self.padding_idx}"

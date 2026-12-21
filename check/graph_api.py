@@ -115,6 +115,34 @@ class Tensors(TestCase):
             with self.assertRaises(ValueError):
                 fn()
 
+    def test_routing(self):
+        x = b.randn(2, 3, 4, requires_grad=True)
+        y = x.transpose(1, 2)[[1, 1, 0]][:, :, ::-1]
+        self.assertEqual(y.shape, (3, 4, 3))
+        y.sum().backward()
+        self.assertEqual(x.grad.tolist(), [[[1]*4]*3, [[2]*4]*3])
+        self.assertEqual(b.stack([x, x], 2).shape, (2, 3, 2, 4))
+        self.assertEqual(b.cat([x, x], -1).shape, (2, 3, 8))
+        self.assertEqual(x.mean((0, 2)).shape, (3,))
+        for fn in (lambda: x.index_select(1, [3]), lambda: x[[1.5]],
+                   lambda: x[1:1], lambda: x[:, ..., ...], lambda: x.permute(0, 1, 1),
+                   lambda: x.sum((0, -3)), lambda: x.expand(1, 3, 4),
+                   lambda: b.zeros(1, 1, 1, 1, 1, 1, 1, 1, 1),
+                   lambda: b.tensor([[1], 2]), lambda: b.tensor([1, [2]]),
+                   lambda: b.cat([x, x.T], 0), lambda: x.gather(1, [[0, 1]])):
+            with self.assertRaises(ValueError):
+                fn()
+
+    def test_embedding(self):
+        embed = nn.Embedding(5, 4, padding_idx=-1)
+        self.assertEqual(embed.weight[4].tolist(), [0]*4)
+        embed([[1, 4], [1, 0]]).sum().backward()
+        self.assertEqual(embed.weight.grad.tolist(), [[1]*4, [2]*4] + [[0]*4]*3)
+        with self.assertRaises(ValueError):
+            embed([-1])
+        with self.assertRaises(ValueError):
+            embed(b.tensor(2, requires_grad=True))
+
     def test_deep_graph(self):
         x = b.tensor(3, requires_grad=True)
         z = x

@@ -50,6 +50,7 @@ BOROS_BIN_DIR="$out/verified" python3 -B examples/graph/spirals.py
 if python3 -c 'import torch' 2>/dev/null; then
     BOROS_BIN_DIR="$out/verified" python3 -B check/dense_torch.py
     BOROS_BIN_DIR="$out/verified" python3 -B check/graph_torch.py
+    BOROS_BIN_DIR="$out/verified" python3 -B check/layout_torch.py
     if python3 -c 'import safetensors.torch' 2>/dev/null; then
         BOROS_BIN_DIR="$out/verified" python3 -B check/interop.py
     fi

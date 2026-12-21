@@ -2,12 +2,16 @@
 """Binary64 CPU tensors with checked forward and reverse evaluation."""
 
 from array import array
+from collections import namedtuple
+from itertools import product
 import math
 import random
 import struct
 
 from boros_run.records import require
-from ._graph import Node, Op, is_grad_enabled, matrix
+from . import _layout as layout
+from ._graph import Node, Op, is_grad_enabled
+from ._layout import axis as _axis, matrix, shape as _shape
 from .data import integer, number
 
 _RNG = random.Random(0)
@@ -25,23 +29,10 @@ def _options(dtype, device):
     require(device in (None, "cpu"), "only the CPU device is supported")
 
 
-def _shape(dimensions):
-    dims = tuple(dimensions)
-    require(len(dims) <= 2, "expected a scalar, vector or matrix")
-    for n in dims:
-        integer("dimension", n, 1, 4096)
-    return dims
-
-
 def _args(dims):
     if len(dims) == 1 and isinstance(dims[0], (list, tuple)):
         return tuple(dims[0])
     return dims
-
-
-def _axis(dim, rank):
-    require(type(dim) is int and -rank <= dim < rank, f"invalid dimension {dim} for rank {rank}")
-    return dim % rank
 
 
 def _read(data):
@@ -49,44 +40,59 @@ def _read(data):
         return data.shape, data._node.read()
     if hasattr(data, "tolist"):
         data = data.tolist()
-    if isinstance(data, (list, tuple, array, range)):
-        require(0 < len(data) <= 4096, "expected 1 to 4,096 elements on the first axis")
-        if isinstance(data[0], (list, tuple, array, range)):
-            shape = _shape((len(data), len(data[0])))
-            values = array("d")
-            for row in data:
-                require(isinstance(row, (list, tuple, array, range)) and len(row) == shape[1],
-                        "expected rectangular tensor data")
-                values.extend(number("tensor element", x) for x in row)
+    values = array("d")
+    dims = []
+    leaf_depth = None
+
+    def visit(item, depth):
+        nonlocal leaf_depth
+        if isinstance(item, (list, tuple, array, range)):
+            require(depth < 8, "tensor rank exceeds 8")
+            d = integer("dimension", len(item), 1, 4096)
+            require(leaf_depth is None or depth < leaf_depth, "expected rectangular tensor data")
+            if len(dims) == depth:
+                dims.append(d)
+                require(math.prod(dims) <= layout.MAX_CELLS, "tensor exceeds 16,777,216 elements")
+            require(dims[depth] == d, "expected rectangular tensor data")
+            for entry in item:
+                visit(entry, depth+1)
         else:
-            shape = (len(data),)
-            values = array("d", (number("tensor element", x) for x in data))
-    else:
-        require(not isinstance(data, (str, bytes)), "expected numeric tensor data")
-        shape = ()
-        values = array("d", [number("tensor element", data)])
-    return shape, values.tobytes()
+            require(not isinstance(item, (str, bytes)), "expected numeric tensor data")
+            require(len(dims) == depth, "expected rectangular tensor data")
+            leaf_depth = depth
+            values.append(number("tensor element", item))
+
+    visit(data, 0)
+    return _shape(dims), values.tobytes()
 
 
-def _result(op, shape, *inputs):
+def _indices(index, size, *, negative=False):
+    idx = as_tensor(index)
+    require(not idx.requires_grad, "indices cannot require gradients")
+    result = []
+    for v in memoryview(idx._node.read()).cast("d"):
+        require(v.is_integer() and (-size if negative else 0) <= v < size, "index out of bounds")
+        result.append(int(v) % size)
+    return idx.shape, result
+
+
+def _result(op, shape, *inputs, offsets=b""):
     shape = _shape(shape)
-    tracked = is_grad_enabled() and any(x.requires_grad for x in inputs)
+    tracked = op != Op.ARGMAX and is_grad_enabled() and any(x.requires_grad for x in inputs)
     # A no_grad subgraph may later meet the same leaf through a tracked path.
     # Cut it here so the checked tape cannot propagate through that edge.
     parents = tuple(x._node if tracked or not x.requires_grad else x.detach()._node
                     for x in inputs)
-    return Tensor._from(Node(op, shape, parents, tracked))
+    return Tensor._from(Node(op, shape, parents, tracked, offsets=offsets))
 
 
 def _pair(x, y):
     other = as_tensor(y)
-    m, n = matrix(x.shape)
-    p, q = matrix(other.shape)
-    require((m == p or min(m, p) == 1) and (n == q or min(n, q) == 1),
-            f"cannot broadcast {x.shape} with {other.shape}")
-    rank = max(x.ndim, other.ndim)
-    shape = (max(m, p), max(n, q))[2-rank:]
+    shape = layout.broadcast(x.shape, other.shape)
     return x.expand(shape), other.expand(shape)
+
+
+Maximum = namedtuple("Maximum", "values indices")
 
 
 class Tensor:
@@ -204,10 +210,7 @@ class Tensor:
     def tolist(self):
         if self.ndim == 0:
             return self.item()
-        raw = self._node.read()
-        if self.ndim == 1:
-            return list(memoryview(raw).cast("d"))
-        return [list(row) for row in struct.iter_unpack(f"<{self.shape[1]}d", raw)]
+        return memoryview(self._node.read()).cast("d", self.shape).tolist()
 
     def numpy(self):
         """Return an independent NumPy array. NumPy is optional."""
@@ -256,19 +259,69 @@ class Tensor:
         axis = _axis(dim, self.ndim+1)
         return self.reshape(self.shape[:axis] + (1,) + self.shape[axis:])
 
+    def _route(self, shape, positions, *, reduce=False):
+        shape = _shape(shape)
+        count = self.numel() if reduce else math.prod(shape)
+        require(len(positions) == count*4, "index map does not match tensor size")
+        op = Op.SCATTER if reduce else Op.GATHER
+        return _result(op, shape, self, offsets=positions)
+
+    def __getitem__(self, key):
+        if isinstance(key, (list, Tensor, range)):
+            require(self.ndim, "cannot select rows of a scalar")
+            dims, indices = _indices(key, self.shape[0], negative=True)
+            shape = _shape(dims + self.shape[1:])
+            return self._route(shape, layout.select_map(self.shape, 0, indices))
+        shape, steps, base = layout.basic(self.shape, key)
+        if math.prod(shape) == self.numel() and all(s >= 0 for s in steps):
+            return self.reshape(shape)
+        return self._route(shape, layout.offsets(shape, steps, base))
+
+    def index_select(self, dim, index):
+        dim = _axis(dim, self.ndim)
+        dims, indices = _indices(index, self.shape[dim])
+        require(len(dims) <= 1, "index_select expects an index vector")
+        shape = _shape(self.shape[:dim] + (len(indices),) + self.shape[dim+1:])
+        return self._route(shape, layout.select_map(self.shape, dim, indices))
+
+    def gather(self, dim, index):
+        dim = _axis(dim, self.ndim)
+        shape, indices = _indices(index, self.shape[dim])
+        return self._route(shape, layout.index_map(self.shape, dim, shape, indices))
+
+    def scatter_add(self, dim, index, src):
+        dim = _axis(dim, self.ndim)
+        shape, indices = _indices(index, self.shape[dim])
+        src = as_tensor(src)
+        require(shape == src.shape, "scatter_add needs matching source and index shapes")
+        positions = layout.index_map(self.shape, dim, shape, indices)
+        return self + src._route(self.shape, positions, reduce=True)
+
     @property
     def T(self):
-        if self.ndim < 2:
-            return self
-        return _result(Op.TRANSPOSE, self.shape[::-1], self)
+        return self.permute(tuple(reversed(range(self.ndim))))
 
     def t(self):
+        require(self.ndim <= 2, "t() expects a scalar, vector or matrix")
         return self.T
+
+    def permute(self, *dims):
+        order = tuple(_axis(d, self.ndim) for d in _args(dims))
+        require(sorted(order) == list(range(self.ndim)), "invalid permutation")
+        if order == tuple(range(self.ndim)):
+            return self
+        if self.ndim == 2:
+            return _result(Op.TRANSPOSE, self.shape[::-1], self)
+        shape = tuple(self.shape[i] for i in order)
+        steps = layout.strides(self.shape)
+        return self._route(shape, layout.offsets(shape, [steps[i] for i in order]))
 
     def transpose(self, dim0, dim1):
         a = _axis(dim0, self.ndim)
         b = _axis(dim1, self.ndim)
-        return self if a == b else self.T
+        order = list(range(self.ndim))
+        order[a], order[b] = order[b], order[a]
+        return self.permute(order)
 
     def expand(self, *shape):
         shape = _args(shape)
@@ -278,9 +331,13 @@ class Tensor:
                              for i, d in enumerate(shape)))
         if self.shape == shape:
             return self
+        require(layout.broadcast(self.shape, shape) == shape, f"cannot expand {self.shape} to {shape}")
+        if self.numel() == math.prod(shape):
+            return self.reshape(shape)
+        if len(shape) > 2:
+            return self._route(shape, layout.expanded(self.shape, shape))
         m, n = matrix(self.shape)
         p, q = matrix(shape)
-        require(m in (1, p) and n in (1, q), f"cannot expand {self.shape} to {shape}")
         x = self.reshape(m, n)
         if m != p:
             x = _result(Op.BROADCAST_ROWS, (p, n), x)
@@ -343,12 +400,24 @@ class Tensor:
 
     def __matmul__(self, other):
         other = as_tensor(other)
-        require(self.ndim and other.ndim and self.shape[-1] == other.shape[0],
+        require(self.ndim and other.ndim and self.shape[-1] == other.shape[-2 if other.ndim > 1 else 0],
                 f"incompatible matmul shapes {self.shape} and {other.shape}")
         a = self.unsqueeze(0) if self.ndim == 1 else self
         b = other.unsqueeze(1) if other.ndim == 1 else other
-        result = _result(Op.MATMUL, (a.shape[0], b.shape[1]), a, b)
-        return result.reshape(self.shape[:-1] + other.shape[1:])
+        batch = layout.broadcast(a.shape[:-2], b.shape[:-2])
+        m, k, n = a.shape[-2], a.shape[-1], b.shape[-1]
+        shape = batch + (() if self.ndim == 1 else (m,)) + (() if other.ndim == 1 else (n,))
+        _shape(shape)
+        # A single shared projection can consume all leading axes in one GEMM.
+        if b.ndim == 2 and a.numel()//k <= 4096:
+            rows = a.numel()//k
+            return _result(Op.MATMUL, (rows, n), a.reshape(rows, k), b).reshape(shape)
+        left = a.expand(batch + (m, k))
+        right = b.expand(batch + (k, n))
+        products = []
+        for index in product(*(range(d) for d in batch)):
+            products.append(_result(Op.MATMUL, (m, n), left[index], right[index]))
+        return _join(products, shape)
 
     matmul = __matmul__
 
@@ -356,11 +425,14 @@ class Tensor:
         return as_tensor(other) @ self
 
     def sum(self, dim=None, keepdim=False):
-        if dim is None or self.ndim <= 1:
-            if dim is not None:
-                _axis(dim, max(1, self.ndim))
-            return _result(Op.SUM, (1,) * self.ndim if keepdim else (), self)
-        axis = _axis(dim, self.ndim)
+        reduced = layout.axes(dim, self.ndim)
+        shape = tuple(1 if i in reduced else n for i, n in enumerate(self.shape)
+                      if keepdim or i not in reduced)
+        if len(reduced) == self.ndim:
+            return _result(Op.SUM, shape, self)
+        if self.ndim > 2:
+            return self._route(shape, layout.reduction(self.shape, reduced), reduce=True)
+        axis = reduced[0]
         x = self if axis == 0 else self.T
         out = _result(Op.SUM_ROWS, (1, x.shape[1]), x)
         if keepdim:
@@ -368,8 +440,15 @@ class Tensor:
         return out.reshape(-1)
 
     def mean(self, dim=None, keepdim=False):
-        count = self.numel() if dim is None or not self.ndim else self.size(dim)
+        axes = layout.axes(dim, self.ndim)
+        count = math.prod(self.shape[i] for i in axes)
         return self.sum(dim, keepdim) / count
+
+    def var(self, dim=None, keepdim=False, *, correction=1):
+        axes = layout.axes(dim, self.ndim)
+        count = math.prod(self.shape[i] for i in axes)
+        integer("variance correction", correction, 0, count-1)
+        return (self - self.mean(dim, True)).square().sum(dim, keepdim) / (count - correction)
 
     def relu(self):
         return _result(Op.RELU, self.shape, self)
@@ -389,32 +468,90 @@ class Tensor:
     def sigmoid(self):
         return _result(Op.SIGMOID, self.shape, self)
 
-    def _softmax(self, op, dim):
+    def _rows(self, op, dim, keepdim=False):
         axis = _axis(dim, max(1, self.ndim))
-        if axis == 0 and self.ndim == 2:
-            return _result(op, self.shape[::-1], self.T).T
-        return _result(op, self.shape, self)
+        reduce = op in (Op.MAX, Op.ARGMAX)
+        if self.ndim == 0:
+            return _result(op, (), self)
+        order = tuple(i for i in range(self.ndim) if i != axis) + (axis,)
+        moved = self.permute(order)
+        width = moved.shape[-1]
+        rows = moved.numel() // width
+        out_width = 1 if reduce else width
+        if rows <= 4096:
+            out = _result(op, (rows, out_width), moved.reshape(rows, width))
+        else:
+            pieces = []
+            for i in range(0, rows, 4096):
+                m = min(rows-i, 4096)
+                mapping = array("I", range(i*width, (i+m)*width)).tobytes()
+                tile = moved._route((m, width), mapping)
+                pieces.append(_result(op, (m, out_width), tile))
+            out = _join(pieces, moved.shape[:-1] + (out_width,))
+        if reduce:
+            result = out.reshape(moved.shape[:-1])
+            return result.unsqueeze(axis) if keepdim else result
+        return out.reshape(moved.shape).permute(tuple(order.index(i) for i in range(self.ndim)))
 
     def softmax(self, dim=-1):
-        return self._softmax(Op.SOFTMAX, dim)
+        return self._rows(Op.SOFTMAX, dim)
 
     def log_softmax(self, dim=-1):
-        return self._softmax(Op.LOG_SOFTMAX, dim)
+        return self._rows(Op.LOG_SOFTMAX, dim)
 
     def argmax(self, dim=None, keepdim=False):
-        """Host-side first maximum, returned as a detached tensor of indices."""
-        def best(row):
-            return max(range(len(row)), key=row.__getitem__)
+        """Detached binary64 indices. The earliest position wins a tie."""
+        if dim is not None:
+            return self._rows(Op.ARGMAX, dim, keepdim)
+        raw = self.reshape(matrix(self.shape))
+        row = int(raw._rows(Op.MAX, 1)._rows(Op.ARGMAX, 0).item())
+        col = raw[row]._rows(Op.ARGMAX, 0)
+        return (col + row*raw.shape[1]).reshape((1,)*self.ndim if keepdim else ())
 
-        if dim is None or self.ndim < 2:
-            if dim is not None:
-                _axis(dim, max(1, self.ndim))
-            result = tensor(best(memoryview(self._node.read()).cast("d")))
-            return result.reshape((1,)*self.ndim) if keepdim else result
-        axis = _axis(dim, 2)
-        rows = self.tolist()
-        out = tensor([best(row) for row in (zip(*rows, strict=True) if not axis else rows)])
-        return out.unsqueeze(axis) if keepdim else out
+    def max(self, dim=None, keepdim=False):
+        """First-maximum pullback. A dimensional reduction also returns indices."""
+        if dim is not None:
+            return Maximum(self._rows(Op.MAX, dim, keepdim), self.argmax(dim, keepdim))
+        best = self.reshape(matrix(self.shape))._rows(Op.MAX, 1)._rows(Op.MAX, 0)
+        return best.reshape((1,)*self.ndim if keepdim else ())
+
+
+def _join(parts, shape):
+    """Balanced binary concatenation of flat storage, then the logical view."""
+    shape = _shape(shape)
+    require(parts and sum(t.numel() for t in parts) == math.prod(shape), "incompatible output shape")
+    while len(parts) > 1:
+        merged = []
+        for i in range(0, len(parts)-1, 2):
+            x, y = parts[i:i+2]
+            dims = shape if len(parts) == 2 else matrix((x.numel()+y.numel(), 1))
+            merged.append(_result(Op.JOIN, dims, x, y))
+        if len(parts) % 2:
+            merged.append(parts[-1])
+        parts = merged
+    return parts[0].reshape(shape)
+
+
+def cat(tensors, dim=0):
+    values = tuple(tensors)
+    require(values and all(isinstance(x, Tensor) for x in values), "expected nonempty tensor list")
+    rank = values[0].ndim
+    axis = _axis(dim, rank)
+    order = (axis,) + tuple(i for i in range(rank) if i != axis)
+    parts = [x.permute(order) for x in values]
+    tail = parts[0].shape[1:]
+    require(all(x.shape[1:] == tail for x in parts), "incompatible concatenation shapes")
+    joined = _join(parts, (sum(x.shape[0] for x in parts),) + tail)
+    return joined.permute(tuple(order.index(i) for i in range(rank)))
+
+
+def stack(tensors, dim=0):
+    return cat((x.unsqueeze(dim) for x in tensors), dim)
+
+
+def bmm(x, y):
+    require(x.ndim == y.ndim == 3 and x.shape[0] == y.shape[0], "expected matching matrix batches")
+    return x @ y
 
 
 def tensor(data, *, requires_grad=False, dtype=None, device=None):

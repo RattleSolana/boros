@@ -5,8 +5,8 @@ from . import autograd, nn, optim, safetensors
 from .checkpoints import load_checkpoint, save_checkpoint
 from ._graph import enable_grad, is_grad_enabled, no_grad, set_grad_enabled
 from .tensor import (
-    Tensor, as_tensor, float64, from_numpy, full, manual_seed, matmul,
-    ones, ones_like, rand, randn, tensor, zeros, zeros_like,
+    Tensor, as_tensor, bmm, cat, float64, from_numpy, full, manual_seed, matmul,
+    ones, ones_like, rand, randn, stack, tensor, zeros, zeros_like,
 )
 from ._version import __version__
 from .data import Dataset
@@ -14,8 +14,8 @@ from .network import Sequential
 
 load = Sequential.load
 __all__ = [
-    "Dataset", "Sequential", "Tensor", "__version__", "as_tensor", "autograd", "enable_grad", "float64",
+    "Dataset", "Sequential", "Tensor", "__version__", "as_tensor", "autograd", "bmm", "cat", "enable_grad", "float64",
     "from_numpy", "full", "is_grad_enabled", "load", "load_checkpoint", "manual_seed", "matmul", "no_grad",
     "nn", "ones", "ones_like", "optim", "rand", "randn", "safetensors", "save_checkpoint",
-    "set_grad_enabled", "tensor", "zeros", "zeros_like",
+    "set_grad_enabled", "stack", "tensor", "zeros", "zeros_like",
 ]

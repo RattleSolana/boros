@@ -7,9 +7,11 @@ from Rattle.tape.crate.needs use impl-Node-apply-returns-clause-sound-goal,
     pull-returns-then-op-eq0-clause-sound-goal,
     pull-returns-then-rows-eq0-clause-sound-goal,
     pull-returns-clause-sound-goal,
-    backward-loop-done-preserved-goal
+    backward-loop-done-preserved-goal,
+    impl-Node-route-returns-clause-sound-goal
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from Rattle.tape.specs use input, empty
 from Prim.Native.Nat use ℕ, suc
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
@@ -28,7 +30,8 @@ impl-Node-apply-returns-clause-sound known out ok =
     let x = found known.args.nodes.now known.args.a _ (input empty 0) known.element-nodes.is in
     let y = found known.args.nodes.now known.args.b _ (input empty 0) known.element-nodes-2.is in
     let z = known.forward-value.ensures.sound _ known.in-Some.is in
-    (grind_qf, grind_qf, grind_qf, grind_qf, (λ binary. grind_qf), grind_qf, grind_qf, grind_qf, grind_qf)
+    (grind_qf, grind_qf, grind_qf, grind_qf, grind_qf,
+     (λ unary. grind_qf), (λ discrete. grind_qf), grind_qf, grind_qf, grind_qf, grind_qf)
 
 pub accumulate-returns-then-rows-eq0-2-clause-sound {𝓁} : accumulate-returns-then-rows-eq0-2-clause-sound-goal {𝓁}
 accumulate-returns-then-rows-eq0-2-clause-sound known out ok =
@@ -71,3 +74,10 @@ backward-loop-done-preserved known =
     let step = known.pull-next.ensures.sound _ known.in-Some-pull.is in
     (omega only (known.done.is, known.loop-done-test.is),
      rw (next, step, old.invariant.1, known.len-count.ensures.value))
+
+pub impl-Node-route-returns-clause-sound {𝓁} : impl-Node-route-returns-clause-sound-goal {𝓁}
+impl-Node-route-returns-clause-sound known z used ok =
+    let x = found known.args.nodes.now known.args.a _ (input empty 0) known.element-nodes.is in
+    let moved = known.route-value.ensures.sound _ known.in-Some.is in
+    let stored = equal_appends known.extend_from_slice.ensures.value in
+    (grind_qf, (grind_qf, grind_qf, grind_qf, grind_qf, grind_qf, (grind_qf, grind_qf)))

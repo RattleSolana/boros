@@ -62,7 +62,7 @@ def _structure(model):
         if kind.__module__ == "boros.nn":
             for key in ("in_features", "out_features", "normalized_shape", "dim",
                         "p", "eps", "approximate", "start_dim", "end_dim", "reduction",
-                        "label_smoothing"):
+                        "label_smoothing", "num_embeddings", "embedding_dim", "padding_idx"):
                 if hasattr(module, key):
                     value = getattr(module, key)
                     settings[key] = value.hex() if type(value) is float else value

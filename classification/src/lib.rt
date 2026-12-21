@@ -6,8 +6,8 @@
 
 use core::slice::copy_chunk_at;
 
-fn winner(xs: &[f64], base: usize, n: usize) -> usize
-    requires bounds { (2 ≤ n) × (n ≤ 4096) × (base + n ≤ length xs.now) }
+pub fn winner(xs: &[f64], base: usize, n: usize) -> usize
+    requires bounds { (1 ≤ n) × (n ≤ 4096) × (base + n ≤ length xs.now) }
     ensures { (result ≡ specs.first xs.now base n) × (result < n) }
 {
     let mut best = 0;

@@ -1,0 +1,69 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc, ◌*◌, ◌+◌
+from Rattle.classification.specs use first
+from RattleIeee.Round use round
+pub from Rattle.boros.specs use Matrix, Float
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.linalg.specs use zero_f, filled
+from RattleIeee.Arithmetic use add
+from RattleIeee.Float use binary64, canonicalize as canon
+from native.Bool use eqb
+from native.List use get_or, take, drop, length, set
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌, ◌++◌
+
+abbrev pub index : List ℕ → ℕ → ℕ
+index map i = of_little_endian (take 4 (drop (i * 4) map))
+
+abbrev pub choose : List Float → ℕ → Float
+choose values j = cond (eqb j 4294967295) zero_f (get_or values j zero_f)
+
+abbrev pub add_at : List Float → ℕ → Float → List Float
+add_at out j v = cond (eqb j 4294967295) out
+    (set out j (add binary64 (canon (get_or out j zero_f)) (canon v)))
+
+mod _ (values : List Float) (map : List ℕ) where
+  abbrev pub gather : ℕ → List Float
+  gather zero = []
+  gather (suc i) = gather i ++ [ choose values (index map i) ]
+
+  mod _ (size : ℕ) where
+    abbrev pub scatter : ℕ → List Float
+    scatter zero = filled size zero_f
+    scatter (suc i) = add_at (scatter i) (index map i) (get_or values i zero_f)
+
+abbrev pub map_size : Matrix → ℕ → ℕ → Bool → ℕ
+map_size x _ _ true = length x.2 * 4
+map_size _ m n false = m * n * 4
+
+abbrev pub route : Matrix → List ℕ → ℕ → ℕ → Bool → Matrix
+route x map m n true = (m, n, scatter x.2 map (m * n) (length x.2))
+route x map m n false = (m, n, gather x.2 map (m * n))
+
+abbrev pub join : Matrix → Matrix → ℕ → ℕ → Matrix
+join x y m n = (m, n, x.2 ++ y.2)
+
+abbrev pub split : Matrix → Matrix → Matrix → Bool → Matrix
+split x _ g false = (x.0, x.1, take (length x.2) g.2)
+split x y g true = (y.0, y.1, drop (length x.2) g.2)
+
+abbrev pub selected : List Float → ℕ → ℕ → Bool → Float
+selected xs base best false = get_or xs (base + best) zero_f
+selected xs _ best true = round binary64 false best 1
+
+mod _ (xs : List Float) (n : ℕ) (indices : Bool) where
+  abbrev pub peaks : ℕ → List Float
+  peaks zero = []
+  peaks (suc i) = peaks i ++ [ selected xs (i * n) (first xs (i * n) n) indices ]
+
+abbrev pub peak : Matrix → Bool → Matrix
+peak x indices = (x.0, 1, peaks x.2 x.1 indices x.0)
+
+mod _ (xs : List Float) (m n : ℕ) (gs : List Float) where
+  abbrev pub distribute : ℕ → List Float
+  distribute zero = filled (m * n) zero_f
+  distribute (suc i) =
+      set (distribute i) (i * n + first xs (i * n) n) (get_or gs i zero_f)
+
+abbrev pub peak_vjp : Matrix → Matrix → Matrix
+peak_vjp x g = (x.0, x.1, distribute x.2 x.0 x.1 g.2 x.0)

@@ -32,7 +32,7 @@ These theorems establish execution of specified forward and backward algorithms.
 All multi-byte fields are little-endian. Dimensions are 1 through 4,096. Each tensor occupies a row-major matrix of binary64 numbers. Scalar storage is 1 × 1. The runtime rejects non-finite tensors, values outside the Boros bounds and invalid intermediate results.
 
 1. Write `<4sHBB>` with magic `GRF1`, node count (1–4,096), reverse flag (0 or 1) and a zero reserved byte.
-2. For each node write `<BB4H>` with the opcode, output flags, left and right indices, rows and columns. Indices start at zero and refer to earlier nodes. A unary node repeats the left index. A leaf uses two zero indices and includes its data immediately after the header. There is a limit of 16,777,216 elements across all primal nodes.
+2. For each node write `<BB4H>` with the opcode, output flags, left and right indices, rows and columns. Indices start at zero and refer to earlier nodes. A unary node repeats the left index. A leaf uses two zero indices and includes its data immediately after the header. Gather and scatter-add supply an index map after the header. There is a limit of 16,777,216 elements across all primal nodes.
 3. In reverse mode append a seed of the same shape as the final node. There are no trailing bytes.
 4. Read selected buffers in node order, value first and gradient second. Output flag bit 0 selects the value. Bit 1 selects the gradient and requires a path to the final node and reverse mode. Other bits are reserved.
 
@@ -45,6 +45,11 @@ All multi-byte fields are little-endian. Dimensions are 1 through 4,096. Each te
 | 12, 13 | Row softmax, row log-softmax |
 | 14, 15, 16 | Exponential, natural logarithm, square root |
 | 17, 18, 19 | Tanh, sigmoid, negation |
+| 20, 21 | Gather, scatter-add |
+| 22 | Concatenate both inputs in flat order, then reshape |
+| 23, 24 | Maximum value and first maximum index per row |
+
+For a gather, supply one little-endian u32 source offset per output element. For a scatter-add, supply one destination offset per input element. Offsets start at zero in row-major order. The reserved offset `0xffffffff` yields positive zero in a gather and discards a contribution in a scatter. All other offsets must be in bounds. [The scatter recurrence](../../routing/specs/Lib.antt) starts from positive zero and adds in source order. Backward exchanges gather and scatter. The maximum pullback sends the gradient to the first winning column. Indices are discrete and cannot request gradients.
 
 Elementwise operands must have equal physical shapes. Broadcasting and axis changes use explicit nodes. A singular pullback such as square root at zero can reject a reverse request even when the forward evaluation succeeds.
 

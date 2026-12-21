@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Gather arbitrary elements or scatter-add in source order. The two
+//! operations are each other's pullback. A padding entry has no edge.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::Tensor;
+use core::slice::copy_chunk_at;
+use objective::{maybe, number};
+
+#[inline(always)]
+fn choose(values: &[f64], index: usize) -> Option<f64>
+    ensures sound {
+        (v : specs.Float) → result ≡ Some v → v ≡ specs.choose values.now index
+    }
+{
+    if index == 4294967295 { return Some(0.0); }
+    if index >= values.len() { return None; }
+    Some(values[index])
+}
+
+fn gather(values: &[f64], map: &[u8], count: usize) -> Option<Vec<f64>>
+    ensures sound {
+        (xs : List specs.Float) → result ≡ Some xs →
+            (length map.now ≡ count * 4) × (xs ≡ specs.gather values.now map.now count)
+    }
+{
+    if count > 16777216 || map.len() != count * 4 { return None; }
+    let mut xs = Vec::with_capacity(count);
+    let mut i = 0;
+    while i < count {
+        let index = u32::from_le_bytes(copy_chunk_at(map, i * 4)) as usize;
+        let Some(v) = choose(values, index) else { return None; };
+        xs.push(v);
+        i += 1;
+    }
+    Some(xs)
+}
+
+#[inline(always)]
+fn add_at(mut out: Vec<f64>, index: usize, value: f64) -> Option<Vec<f64>>
+    ensures sound {
+        (xs : List specs.Float) → result ≡ Some xs → xs ≡ specs.add_at out index value
+    }
+{
+    if index == 4294967295 { return Some(out); }
+    if index >= out.len() { return None; }
+    let Some(v) = number(maybe(out[index]) + maybe(value)) else { return None; };
+    out[index] = v;
+    Some(out)
+}
+
+fn scatter(values: &[f64], map: &[u8], size: usize) -> Option<Vec<f64>>
+    ensures sound {
+        (xs : List specs.Float) → result ≡ Some xs →
+            (length map.now ≡ length values.now * 4)
+            × (xs ≡ specs.scatter values.now map.now size (length values.now))
+    }
+{
+    let count = values.len();
+    if size > 16777216 || count > 16777216 || map.len() != count * 4 { return None; }
+    let mut out = linalg::full(size, 0.0);
+    let mut i = 0;
+    while i < count {
+        let index = u32::from_le_bytes(copy_chunk_at(map, i * 4)) as usize;
+        let Some(next) = add_at(out, index, values[i]) else { return None; };
+        out = next;
+        i += 1;
+    }
+    Some(out)
+}
+
+pub fn route(x: &Tensor, map: &[u8], m: usize, n: usize, reduce: bool) -> Option<Tensor>
+    ensures sound {
+        (y : specs.Matrix) → result ≡ Some y →
+            (length map.now ≡ specs.map_size x.now m n reduce)
+            × (y ≡ specs.route x.now map.now m n reduce)
+    }
+{
+    if m == 0 || n == 0 || m > 4096 || n > 4096 { return None; }
+    if reduce {
+        let Some(xs) = scatter(x.values(), map, m * n) else { return None; };
+        return Tensor::from_vec(xs, m, n);
+    }
+    let Some(xs) = gather(x.values(), map, m * n) else { return None; };
+    Tensor::from_vec(xs, m, n)
+}
+
+/// Copy two contiguous buffers. The caller chooses a compatible output view.
+pub fn join(x: &Tensor, y: &Tensor, m: usize, n: usize) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.join x.now y.now m n
+    }
+{
+    if m > 4096 || n > 4096 { return None; }
+    if x.values().len() + y.values().len() != m * n { return None; }
+    let mut values = Vec::with_capacity(m * n);
+    values.extend_from_slice(x.values());
+    values.extend_from_slice(y.values());
+    Tensor::from_vec(values, m, n)
+}
+
+pub fn split(x: &Tensor, y: &Tensor, g: &Tensor, second: bool) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.split x.now y.now g.now second
+    }
+{
+    if g.values().len() < x.values().len() { return None; }
+    let (first, last) = g.values().split_at(x.values().len());
+    if second { return Tensor::cpu(last, y.rows(), y.cols()); }
+    Tensor::cpu(first, x.rows(), x.cols())
+}
+
+fn peaks(xs: &[f64], m: usize, n: usize, indices: bool) -> Option<Vec<f64>>
+    ensures sound {
+        (out : List specs.Float) → result ≡ Some out →
+            out ≡ specs.peaks xs.now n indices m
+    }
+{
+    if m > 4096 || n == 0 || n > 4096 || xs.len() != m * n { return None; }
+    let mut out = Vec::with_capacity(m);
+    let mut i = 0;
+    while i < m {
+        let best = classification::winner(xs, i * n, n);
+        let selected = xs[i * n + best];
+        let value = if indices { best as f64 } else { selected };
+        out.push(value);
+        i += 1;
+    }
+    Some(out)
+}
+
+/// All ties use the first column, including for the backward pass.
+pub fn peak(x: &Tensor, indices: bool) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.peak x.now indices
+    }
+{
+    let Some(values) = peaks(x.values(), x.rows(), x.cols(), indices) else { return None; };
+    Tensor::from_vec(values, x.rows(), 1)
+}
+
+fn distribute(xs: &[f64], m: usize, n: usize, gs: &[f64]) -> Option<Vec<f64>>
+    ensures sound {
+        (out : List specs.Float) → result ≡ Some out →
+            out ≡ specs.distribute xs.now m n gs.now m
+    }
+{
+    if m > 4096 || n == 0 || n > 4096 || xs.len() != m * n || gs.len() != m { return None; }
+    let mut out = linalg::full(m * n, 0.0);
+    let mut i = 0;
+    while i < m {
+        let best = classification::winner(xs, i * n, n);
+        out[i * n + best] = gs[i];
+        i += 1;
+    }
+    Some(out)
+}
+
+pub fn peak_vjp(x: &Tensor, g: &Tensor) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.peak_vjp x.now g.now
+    }
+{
+    if g.cols() != 1 || g.rows() != x.rows() { return None; }
+    let Some(values) = distribute(x.values(), x.rows(), x.cols(), g.values()) else { return None; };
+    Tensor::from_vec(values, x.rows(), x.cols())
+}

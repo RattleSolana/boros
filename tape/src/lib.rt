@@ -16,18 +16,25 @@ pub struct Node {
     flags: u8,
     active: bool,
     value: Tensor,
+    map: Vec<u8>,
 }
 
 impl Model for Node {
     ghost Value = { specs.Node };
-    ghost Node = { λ op a b flags active value. (op, a, b, flags, active, value) };
+    ghost Node = { λ op a b flags active value map. (op, a, b, flags, active, value, map) };
+}
+
+fn binary(op: u8) -> bool
+    ensures { result ≡ specs.binary op }
+{
+    op <= 5 || op == 22
 }
 
 impl Node {
     pub fn input(value: Tensor, flags: u8) -> Self
         ensures { result ≡ specs.input value flags }
     {
-        Self { op: 0, a: 0, b: 0, flags, active: flags >= 2, value }
+        Self { op: 0, a: 0, b: 0, flags, active: flags >= 2, value, map: Vec::new() }
     }
 
     pub fn value(&self) -> &Tensor
@@ -42,6 +49,30 @@ impl Node {
         self.flags
     }
 
+    /// The prefix of raw contains exactly one u32 for each selected edge.
+    pub fn route(
+        nodes: &[Node], op: u8, a: usize, b: usize, m: usize, n: usize, flags: u8, raw: &[u8],
+    ) -> Option<(Self, usize)>
+        ensures sound {
+            (out : specs.Node) (used : ℕ) → result ≡ Some (out, used) →
+                (used ≤ length raw.now)
+                × specs.Routed nodes.now op a b m n flags raw.now out used
+        }
+    {
+        if op < 20 || op > 21 || flags > 3 || a != b || a >= nodes.len() { return None; }
+        if m > 4096 || n > 4096 { return None; }
+        let x = &nodes[a];
+        let count = if op == 20 { m * n } else { x.value.values().len() };
+        if count > 16777216 || count * 4 > raw.len() { return None; }
+        let used = count * 4;
+        let data = raw.split_at(used).0;
+        let Some(value) = routing::route(&x.value, data, m, n, op == 21) else { return None; };
+        let mut map = Vec::with_capacity(used);
+        map.extend_from_slice(data);
+        let active = flags >= 2 || x.active;
+        Some((Self { op, a, b, flags, active, value, map }, used))
+    }
+
     pub fn apply(
         nodes: &[Node], op: u8, a: usize, b: usize, m: usize, n: usize, flags: u8,
     ) -> Option<Self>
@@ -50,15 +81,16 @@ impl Node {
                 specs.Applied nodes.now op a b m n flags out
         }
     {
-        if op == 0 || op > 19 || flags > 3 { return None; }
+        if op == 0 || op > 24 || op == 20 || op == 21 || flags > 3 { return None; }
         if a >= nodes.len() || b >= nodes.len() { return None; }
-        if op > 5 && b != a { return None; }
+        if op == 24 && flags >= 2 { return None; }
+        if !binary(op) && b != a { return None; }
         let x = &nodes[a];
         let y = &nodes[b];
         let Some(value) = graph_math::forward(op, &x.value, &y.value, m, n) else { return None; };
         if value.rows() != m || value.cols() != n { return None; }
-        let active = flags >= 2 || x.active || (op <= 5 && y.active);
-        Some(Self { op, a, b, flags, active, value })
+        let active = op != 24 && (flags >= 2 || x.active || (binary(op) && y.active));
+        Some(Self { op, a, b, flags, active, value, map: Vec::new() })
     }
 }
 
@@ -79,10 +111,13 @@ fn contribution(
     }
 {
     if right {
-        if node.op > 5 || !y.active { return empty(); }
+        if !binary(node.op) || !y.active { return empty(); }
         return graph_math::right(node.op, &x.value, &y.value, &node.value, g);
     }
-    if !x.active { return empty(); }
+    if node.op == 24 || !x.active { return empty(); }
+    if node.op == 20 || node.op == 21 {
+        return routing::route(g, &node.map, x.value.rows(), x.value.cols(), node.op == 20);
+    }
     graph_math::left(node.op, &x.value, &y.value, &node.value, g)
 }
 

@@ -10,9 +10,9 @@ import struct
 
 from boros_run.records import require
 from . import runtime
+from ._layout import MAX_CELLS, matrix
 
 MAX_NODES = 4096
-MAX_CELLS = 1 << 24
 _RECORDING = ContextVar("boros_grad_enabled", default=True)
 
 
@@ -37,6 +37,11 @@ class Op(IntEnum):
     TANH = 17
     SIGMOID = 18
     NEG = 19
+    GATHER = 20
+    SCATTER = 21
+    JOIN = 22
+    MAX = 23
+    ARGMAX = 24
 
 
 def is_grad_enabled():
@@ -62,10 +67,6 @@ def enable_grad():
     return set_grad_enabled(True)
 
 
-def matrix(shape):
-    return (1, 1) if not shape else (math.prod(shape[:-1]), shape[-1])
-
-
 @dataclass(slots=True, eq=False, repr=False)
 class Node:
     """Expressions keep old values alive when a parameter is replaced."""
@@ -79,6 +80,7 @@ class Node:
     retain: bool = False
     released: bool = False
     replaced: bool = False
+    offsets: bytes = b""
 
     def read(self):
         if self.data is None:
@@ -147,6 +149,9 @@ def evaluate(outputs, *, seed=None, requested=None, retain_graph=False):
         request.extend(struct.pack("<BB4H", op, flags, a, b, *matrix(node.shape)))
         if op == Op.INPUT:
             request.extend(node.data)
+        elif op in (Op.GATHER, Op.SCATTER):
+            require(len(request) + len(node.offsets) <= 512 << 20, "request exceeds 512 MiB")
+            request.extend(node.offsets)
         if flags:
             n = 8 * math.prod(node.shape)
             size += (int(value) + int(grad))*n

@@ -7,7 +7,7 @@ from Rattle.dense_codec.specs use matrix
 from Rattle.checkpoint.specs use pack
 from Rattle.optim_packet.specs use Optimized
 pub from Rattle.tape.specs use Node
-from Rattle.tape.specs use input, Applied, empty, backward, at
+from Rattle.tape.specs use input, Applied, Routed, empty, backward, at
 from RattleOwnership.References use RefValue
 from native.Bool use ltb, eqb
 pub from native.List use drop
@@ -34,7 +34,10 @@ Frame nodes z raw tail =
        × (((op ≡ 0) × (i ≡ 0) × (j ≡ 0) × (10 + size ≤ length raw)
            × (z ≡ input (matrix (take size (drop 10 raw)) m n) flags)
            × (tail ≡ drop (10 + size) raw))
-          ⊎ (Applied nodes op i j m n flags z × (tail ≡ drop 10 raw))))
+          ⊎ ((Applied nodes op i j m n flags z × (tail ≡ drop 10 raw))
+              ⊎ ((used : ℕ) × (10 + used ≤ length raw)
+                 × Routed nodes op i j m n flags (drop 10 raw) z used
+                 × (tail ≡ drop (10 + used) raw)))))
 
 mod _ (raw : Bytes) where
   abbrev pub Trace : ℕ → List Node → Bytes → Type 0

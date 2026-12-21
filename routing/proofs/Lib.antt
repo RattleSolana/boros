@@ -1,0 +1,59 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.routing.crate.needs use choose-returns-clause-sound-goal,
+    add_at-returns-clause-sound-goal,
+    scatter-loop-i-preserved-goal,
+    peaks-loop-i-preserved-goal,
+    distribute-loop-i-preserved-goal
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.linalg.specs use zero_f
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌*◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append, length-set, length
+from std.List use List
+from std.Option use some, some-injective
+from std.Path use refl, sym, ◌∙◌, ◌≡◌, ap, subst
+
+found : {A : Type 0} (xs : List A) (i : ℕ) (v blank : A)
+    → get_elem? xs i ≡ some v → get_or xs i blank ≡ v
+found xs i v blank at = some-injective _ _
+    (sym (get_elem?-eq-get_or xs blank (at_bound xs i at)) ∙ at)
+
+pub choose-returns-clause-sound {𝓁} : choose-returns-clause-sound-goal {𝓁}
+choose-returns-clause-sound known v ok =
+    let x = found known.args.values.now known.args.index _ zero_f known.element-values.is in
+    grind_qf
+
+pub add_at-returns-clause-sound {𝓁} : add_at-returns-clause-sound-goal {𝓁}
+add_at-returns-clause-sound known xs ok =
+    let x = found known.deref.result.now known.args.index _ zero_f known.element-value.is in
+    let added = known.number-v.ensures.sound _ known.in-Some.is in
+    grind_qf
+
+pub scatter-loop-i-preserved {𝓁} : scatter-loop-i-preserved-goal {𝓁}
+scatter-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let value = found known.args.values.now old.i _ zero_f known.element-values.is in
+    let step = known.add_at-next.ensures.sound _ known.in-Some.is in
+    (omega only (known.i.is, known.loop-i-test.is),
+     rw next grind_qf)
+
+pub peaks-loop-i-preserved {𝓁} : peaks-loop-i-preserved-goal {𝓁}
+peaks-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let v = found known.args.xs.now (old.i * known.args.n + known.winner-best.result)
+                 _ zero_f known.element-xs.is in
+    (omega only (known.i.is, known.loop-i-test.is), rw next grind_qf)
+
+pub distribute-loop-i-preserved {𝓁} : distribute-loop-i-preserved-goal {𝓁}
+distribute-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let g = found known.args.gs.now old.i _ zero_f known.element-gs.is in
+    (omega only (known.i.is, known.loop-i-test.is),
+     rw (← known.deref_mut.ensures.after, known.end-value, length-set) grind_qf,
+     rw next grind_qf)
