@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check local documentation links and the verified library inventory offline."""
 
+import json
 import re
 from functools import cache
 from pathlib import Path
@@ -46,6 +47,26 @@ def check_links():
     print(f"Checked {checked} local links in {len(guides)} guides")
 
 
+def check_example_pins():
+    """Examples that report current executable identities must use the current pins."""
+    examples = ROOT / "examples"
+
+    def check(path, field, program):
+        record = json.loads((examples / path).read_bytes())
+        value = record
+        for key in field:
+            value = value[key]
+        pin = (examples / program / "verdict.sha256").read_text().strip()
+        if value != pin:
+            raise ValueError(f"Rerun {path} against the new {program} executable")
+
+    check("sequential_fit/trail.json", ("diff_net_sha256",), "sequential_fit/diff_net")
+    for name in ("sequence", "cnn"):
+        check(f"graph_train/{name}.json", ("graph_train_sha256",), "graph_train")
+    for program in ("dense_diff", "dense_net", "dense_predict", "dense_verify", "permutation"):
+        check("mnist/evidence.json", ("programs", program), program)
+
+
 def check_sources():
     actual = {p.parent.relative_to(ROOT).as_posix() for p in ROOT.glob("rattle/*/BUILD.bazel")}
     expected = {name for name in LIBRARIES if name.startswith("rattle/")} | {"rattle/kernel", "rattle/nn"}
@@ -62,3 +83,4 @@ def check_sources():
 if __name__ == "__main__":
     check_links()
     check_sources()
+    check_example_pins()

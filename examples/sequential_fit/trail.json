@@ -23,7 +23,7 @@
     "same_final_state": true,
     "step": 237
   },
-  "diff_net_sha256": "d06d3aeffa8945110068240c567e391c8dc11ac9cce880ea8b8cef162162d254",
+  "diff_net_sha256": "9fbf53d96ccfe6933f99a90d75e947e3c7cf45aa79f96773a1f803f12cb96710",
   "final_state_sha256": "a7a92941388c49e75acd2974f40d8a9d29e4d5ef5bf38398e2ff84a3a8aeb2b3",
   "trail_sha256": "b35c234feb1574b0f972f7f482e4b1d32d71461abb94f92108ad93474f1843a1",
   "updates_checked": 500
