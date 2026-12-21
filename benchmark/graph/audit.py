@@ -12,6 +12,7 @@ import struct
 
 HERE = Path(__file__).resolve().parent
 FILES = {
+    "runtime.json": "e77cd893028499e745c3b3455c6985ce9483ed92e5274d1147154bcf6fdd0484",
     "results.json": "69f24557ed7614c54036625c0e1a26d275b22546101d684d1273706fb87ef84f",
     "batched.py": "4d89f698f9c5fa0bf4dc93b214ec21ffa97b88199e2ce194cd1165e95a4dc72c",
 }
@@ -77,4 +78,10 @@ def check(data):
 if __name__ == "__main__":
     for name, pin in FILES.items():
         require(sha256((HERE/name).read_bytes()).hexdigest() == pin, f"unexpected {name}")
-    check(json.loads((HERE/"results.json").read_bytes()))
+    original = json.loads((HERE/"results.json").read_bytes())
+    updated = json.loads((HERE/"runtime.json").read_bytes())
+    for key in ("inputs_sha256", "boros_outputs_sha256", "graph_sha256", "layouts",
+                "batch_heads_m_k_n", "torch", "cpu", "affinity", "python"):
+        require(original[key] == updated[key], f"unexpected {key} change")
+    check(original)
+    check(updated)

@@ -1,0 +1,403 @@
+{
+  "affinity": [
+    2
+  ],
+  "batch_heads_m_k_n": [
+    32,
+    8,
+    8,
+    16,
+    8
+  ],
+  "boros": "0.2.0a7",
+  "boros_outputs_sha256": "d61e984cd966d50a399c3760cfe9c8b4083e35e30403a91652371246cea1e190",
+  "cpu": "Intel(R) Core(TM) i5-14400",
+  "dtype": "binary64",
+  "graph_sha256": "e78e1626717ef383e30c56514b4d6129b3c3ae02f656da64338ba6a15330a614",
+  "inputs_sha256": "aa43a30b75b267c48c08afeb8f8e817962ba436908eab6f380a736e10161e703",
+  "layouts": {
+    "batched": {
+      "index_bytes": 0,
+      "nodes": 3
+    },
+    "separate": {
+      "index_bytes": 262144,
+      "nodes": 1025
+    }
+  },
+  "median_ms": {
+    "batched": 1.839727,
+    "separate": 25.1975435,
+    "torch": 0.2413735
+  },
+  "python": "3.14.5",
+  "rounds": [
+    {
+      "ns": {
+        "batched": 1863408,
+        "separate": 24991496,
+        "torch": 242649
+      },
+      "order": [
+        "separate",
+        "batched",
+        "torch"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1884274,
+        "separate": 25167871,
+        "torch": 224139
+      },
+      "order": [
+        "separate",
+        "torch",
+        "batched"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1815827,
+        "separate": 25037831,
+        "torch": 250831
+      },
+      "order": [
+        "batched",
+        "separate",
+        "torch"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1844998,
+        "separate": 25314337,
+        "torch": 195763
+      },
+      "order": [
+        "batched",
+        "torch",
+        "separate"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1835811,
+        "separate": 24907640,
+        "torch": 218389
+      },
+      "order": [
+        "torch",
+        "separate",
+        "batched"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1804122,
+        "separate": 25425222,
+        "torch": 263603
+      },
+      "order": [
+        "torch",
+        "batched",
+        "separate"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1828511,
+        "separate": 24972640,
+        "torch": 269975
+      },
+      "order": [
+        "separate",
+        "batched",
+        "torch"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1946793,
+        "separate": 25294912,
+        "torch": 242310
+      },
+      "order": [
+        "separate",
+        "torch",
+        "batched"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1784532,
+        "separate": 25063825,
+        "torch": 264121
+      },
+      "order": [
+        "batched",
+        "separate",
+        "torch"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1904821,
+        "separate": 25288846,
+        "torch": 210195
+      },
+      "order": [
+        "batched",
+        "torch",
+        "separate"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1915979,
+        "separate": 25219459,
+        "torch": 221515
+      },
+      "order": [
+        "torch",
+        "separate",
+        "batched"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1843643,
+        "separate": 25209036,
+        "torch": 243386
+      },
+      "order": [
+        "torch",
+        "batched",
+        "separate"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1823007,
+        "separate": 25334939,
+        "torch": 278780
+      },
+      "order": [
+        "separate",
+        "batched",
+        "torch"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1896755,
+        "separate": 25163373,
+        "torch": 237218
+      },
+      "order": [
+        "separate",
+        "torch",
+        "batched"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1784159,
+        "separate": 24824148,
+        "torch": 256839
+      },
+      "order": [
+        "batched",
+        "separate",
+        "torch"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1873687,
+        "separate": 24995879,
+        "torch": 196046
+      },
+      "order": [
+        "batched",
+        "torch",
+        "separate"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1800188,
+        "separate": 25301795,
+        "torch": 221779
+      },
+      "order": [
+        "torch",
+        "separate",
+        "batched"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1811843,
+        "separate": 25443609,
+        "torch": 236270
+      },
+      "order": [
+        "torch",
+        "batched",
+        "separate"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1788121,
+        "separate": 25191649,
+        "torch": 283017
+      },
+      "order": [
+        "separate",
+        "batched",
+        "torch"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1892832,
+        "separate": 25149554,
+        "torch": 231545
+      },
+      "order": [
+        "separate",
+        "torch",
+        "batched"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1756642,
+        "separate": 24954239,
+        "torch": 247124
+      },
+      "order": [
+        "batched",
+        "separate",
+        "torch"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1863031,
+        "separate": 25078518,
+        "torch": 202806
+      },
+      "order": [
+        "batched",
+        "torch",
+        "separate"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1805836,
+        "separate": 25171153,
+        "torch": 220081
+      },
+      "order": [
+        "torch",
+        "separate",
+        "batched"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1804556,
+        "separate": 26042828,
+        "torch": 261459
+      },
+      "order": [
+        "torch",
+        "batched",
+        "separate"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1775581,
+        "separate": 24978061,
+        "torch": 263569
+      },
+      "order": [
+        "separate",
+        "batched",
+        "torch"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 2655796,
+        "separate": 25493682,
+        "torch": 340447
+      },
+      "order": [
+        "separate",
+        "torch",
+        "batched"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 2578018,
+        "separate": 26225746,
+        "torch": 278553
+      },
+      "order": [
+        "batched",
+        "separate",
+        "torch"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1914006,
+        "separate": 25494486,
+        "torch": 205668
+      },
+      "order": [
+        "batched",
+        "torch",
+        "separate"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1860508,
+        "separate": 25203438,
+        "torch": 232519
+      },
+      "order": [
+        "torch",
+        "separate",
+        "batched"
+      ]
+    },
+    {
+      "ns": {
+        "batched": 1822048,
+        "separate": 25300850,
+        "torch": 240437
+      },
+      "order": [
+        "torch",
+        "batched",
+        "separate"
+      ]
+    }
+  ],
+  "seed": 961,
+  "torch": "2.16.0+cpu",
+  "torch_max_abs_errors": {
+    "left": 8.881784197001252e-16,
+    "output": 1.7763568394002505e-15,
+    "right": 8.881784197001252e-16
+  }
+}

@@ -8,7 +8,7 @@ For a 32-row Linear fit with explicit gradients, the optimized Boros call finish
 
 ## More comparisons
 
-- [Batched products with gradients](graph/README.md) took 3.44 ms after grouping heads, down from 26.80 ms. PyTorch took 0.23 ms on the same workload.
+- [Batched products with gradients](graph/README.md) took 1.84 ms after grouping heads and reducing process overhead. PyTorch took 0.24 ms on the same workload.
 
 - [MNIST on one CPU](mnist/README.md) compares the proof-enabled trainer with PyTorch and Candle across 469 updates on 60,000 images. On prepared data Boros delivered 1.12× PyTorch autograd and 2.48× Candle throughput. With fresh data it delivered 0.978× PyTorch autograd.
 - [Indexed verification](replay/README.md) checks 7,200 updates in one Rattle invocation. Its median replay time fell by 45.2% against expanded batches.

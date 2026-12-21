@@ -147,7 +147,7 @@ CONTROLS = [
         "graph_packet/src/lib.rt",
         "Node::apply(nodes, op, i, j, m, n, flags)",
         "Node::apply(nodes, op, j, i, m, n, flags)",
-        "goal returns-clause-sound",
+        "goal fails, where it asks for `z.1 ≡ known.element-value-3.value + known.element-value-4.value * 256`",
         "swapping the graph input indices",
     ),
     (
