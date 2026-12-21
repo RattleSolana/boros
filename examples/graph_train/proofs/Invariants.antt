@@ -1,0 +1,23 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.std.specs.System.Io use bytes_in
+from Rattle.graph_train.crate.given use receive-given, changes-given
+from Rattle.graph_train.specs use Reading, delta
+from native.List use length, take
+from std.Path use ◌≡◌
+
+abbrev pub receive {𝓁} : receive-given {𝓁, _}
+receive = record {
+  loop-block = λ now. Reading now.io.now × (now.packet ≡ bytes_in 0 now.io.now)
+      × (length now.packet ≤ 536870912) × (length now.block ≡ 4096);
+}
+
+abbrev pub changes {𝓁} : changes-given {𝓁, _}
+changes = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now)
+      × (now.out ≡ delta (take now.i now.xs.now) (take now.i now.ys.now))
+      × (length now.out ≡ now.i);
+  loop-i-measure = λ now. length now.xs - now.i;
+}

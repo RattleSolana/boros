@@ -1,0 +1,56 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.graph_steps.crate.given use read-given, inputs-given, extend-given,
+    squared_norm-given, updates-given, encode-given, schedule-given
+from Rattle.graph_steps.specs use Initial, prefix, Frames, Updates, response, Trace, squared_norm as norm
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub read {𝓁} : read-given {𝓁, _}
+read = record {
+  loop-i = λ now. (now.i ≤ now.count) × (length now.ps ≡ now.i)
+      × Initial now.raw.now now.slots now.i now.ps now.tail.now;
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub inputs {𝓁} : inputs-given {𝓁, _}
+inputs = record {
+  loop-i = λ now. (now.i ≤ length now.ps.now) × (now.nodes ≡ prefix now.ps.now now.i);
+  loop-i-measure = λ now. length now.ps - now.i;
+}
+
+abbrev pub extend {𝓁} : extend-given {𝓁, _}
+extend = record {
+  loop-i = λ now. (now.i ≤ now.count)
+      × Frames now.args.prefix now.raw.now now.i now.nodes now.tail.now;
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub squared_norm {𝓁} : squared_norm-given {𝓁, _}
+squared_norm = record {
+  loop-i = λ now. (now.i ≤ now.count) × (now.acc ≡ norm now.gs.now now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub updates {𝓁} : updates-given {𝓁, _}
+updates = record {
+  loop-i = λ now. (now.i ≤ length now.ps.now)
+      × Updates now.raw.now now.ps.now now.gs.now now.slots now.scale now.i now.qs;
+  loop-i-measure = λ now. length now.ps - now.i;
+}
+
+abbrev pub encode {𝓁} : encode-given {𝓁, _}
+encode = record {
+  loop-i = λ now. (now.i ≤ length now.ps.now)
+      × (now.out ≡ response now.args.log now.ps.now now.i);
+  loop-i-measure = λ now. length now.ps - now.i;
+}
+
+abbrev pub schedule {𝓁} : schedule-given {𝓁, _}
+schedule = record {
+  loop-i = λ now. (now.i ≤ now.steps)
+      × Trace now.raw.now now.args.initial now.slots now.limit now.i now.ps now.log now.tail.now;
+  loop-i-measure = λ now. now.steps - now.i;
+}

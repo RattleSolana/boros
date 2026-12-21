@@ -23,6 +23,7 @@ For end-to-end training, start with a [dense network on MNIST](mnist/README.md),
 | Check scalar and SIMD arithmetic | [Products](products/README.md) | Proof-enabled |
 | Inspect update rules, rejection and checkpoint bytes | [Regression](regression/README.md) | Proof-enabled |
 | Read and write local models | [CLI](csv/README.md) · [File API](linear/README.md) | Experimental |
+| Find one changed bit in a Transformer weight | [Graph training and replay](graph_train/README.md) | Checked updates and difference mask, host parameter names |
 | Differentiate a graph with branches and shared weights | [Reverse mode and optimizer packets](graph/README.md) | Proof-enabled |
 | Try the original Rattle autodiff demo | [Autodiff example](autodiff/README.md) | Experimental |
 | Train, save and evaluate a neural network | [Digit classifier](classify/README.md) | Experimental |

@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Closed graph training. Each step binds the parameter prefix to the
+//! previous result and takes its gradients only from this loss's reverse pass.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::Tensor;
+use core::slice::copy_chunk_at;
+use optim::Parameter;
+use tape::Node;
+use objective::{maybe, number};
+
+fn parameter(raw: &[u8], slots: usize) -> Option<(Parameter, usize)>
+    ensures sound {
+        (p : specs.Parameter) (size : ℕ) → result ≡ Some (p, size) →
+            (size ≤ length raw.now) × specs.Init slots raw.now p (specs.drop size raw.now)
+    }
+{
+    if raw.len() < 4 || slots > 2 { return None; }
+    let [a, b, c, d] = copy_chunk_at(raw, 0);
+    let m = a as usize + b as usize * 256;
+    let n = c as usize + d as usize * 256;
+    if m == 0 || m > 4096 || n == 0 || n > 4096 { return None; }
+    let bytes = m * n * 8 * (1 + slots);
+    if raw.len() < 4 + bytes { return None; }
+    let data = raw.split_at(4).1.split_at(bytes).0;
+    let Some(p) = dense_codec::parameter(data, m, n, slots > 0, slots > 1) else { return None; };
+    Some((p, 4 + bytes))
+}
+
+fn read(raw: &[u8], count: usize, slots: usize) -> Option<(Vec<Parameter>, &[u8])>
+    ensures sound {
+        (ps : List specs.Parameter) (tail : specs.Rest) → result ≡ Some (ps, tail) →
+            (length ps ≡ count) × specs.Initial raw.now slots count ps tail.now
+    }
+{
+    let mut ps = Vec::new();
+    let mut tail = raw;
+    let mut i = 0;
+    while i < count {
+        let Some((p, size)) = parameter(tail, slots) else { return None; };
+        ps.push(p);
+        tail = tail.split_at(size).1;
+        i += 1;
+    }
+    Some((ps, tail))
+}
+
+fn inputs(ps: &[Parameter]) -> Option<(Vec<Node>, usize)>
+    ensures sound {
+        (nodes : List specs.Node) (remaining : ℕ) → result ≡ Some (nodes, remaining) →
+            nodes ≡ specs.prefix ps.now (length ps.now)
+    }
+{
+    let mut nodes = Vec::new();
+    let mut remaining = 16777216;
+    let mut i = 0;
+    while i < ps.len() {
+        let x = ps[i].value();
+        let cells = x.values().len();
+        if cells > remaining { return None; }
+        let Some(copy) = Tensor::cpu(x.values(), x.rows(), x.cols()) else { return None; };
+        nodes.push(Node::input(copy, 2));
+        remaining -= cells;
+        i += 1;
+    }
+    Some((nodes, remaining))
+}
+
+fn extend(raw: &[u8], prefix: Vec<Node>, count: usize, budget: usize) -> Option<(Vec<Node>, &[u8])>
+    ensures sound {
+        (nodes : List specs.Node) (tail : specs.Rest) → result ≡ Some (nodes, tail) →
+            specs.Frames prefix raw.now count nodes tail.now
+    }
+{
+    let mut nodes = prefix;
+    let mut remaining = budget;
+    let mut tail = raw;
+    let mut i = 0;
+    while i < count {
+        let Some((z, size, cells)) = graph_packet::frame(tail, &nodes, remaining) else { return None; };
+        if z.flags() != 0 { return None; }
+        nodes.push(z);
+        tail = tail.split_at(size).1;
+        remaining -= cells;
+        i += 1;
+    }
+    Some((nodes, tail))
+}
+
+fn compute(raw: &[u8], prefix: Vec<Node>, remaining: usize, log: Vec<u8>)
+    -> Option<(Vec<Tensor>, Vec<u8>, &[u8])>
+    ensures sound {
+        (gs : List specs.Matrix) (out : specs.Bytes) (tail : specs.Rest) →
+            result ≡ Some (gs, out, tail) → specs.Computed raw.now prefix log gs out tail.now
+    }
+{
+    if raw.len() < 2 { return None; }
+    let [a, b] = copy_chunk_at(raw, 0);
+    let count = a as usize + b as usize * 256;
+    if count == 0 || prefix.len() + count > 4096 { return None; }
+    let Some((nodes, tail)) = extend(raw.split_at(2).1, prefix, count, remaining)
+        else { return None; };
+    if nodes.len() == 0 { return None; }
+    let loss = nodes[nodes.len() - 1].value();
+    if loss.rows() != 1 || loss.cols() != 1 { return None; }
+    let Some(out) = checkpoint::append_values(log, loss.values()) else { return None; };
+    let Some(seed) = Tensor::full(1, 1, 1.0) else { return None; };
+    let Some(gs) = tape::backward(&nodes, seed) else { return None; };
+    Some((gs, out, tail))
+}
+
+// Sum within each gradient in row-major order and then in parameter order.
+// This is the same reduction used by nn.utils.clip_grad_norm_.
+fn squared_norm(gs: &[Tensor], count: usize) -> Option<f64>
+    ensures sound {
+        (x : specs.Float) → result ≡ Some x → x ≡ specs.squared_norm gs.now count
+    }
+{
+    if count > gs.len() { return None; }
+    let mut acc = 0.0;
+    let mut i = 0;
+    while i < count {
+        let g = &gs[i];
+        let Some(square) = g.mul(g) else { return None; };
+        let Some(next) = number(maybe(acc) + maybe(square.sum())) else { return None; };
+        if !(next <= 3.273390607896142e150) { return None; }
+        acc = next;
+        i += 1;
+    }
+    Some(acc)
+}
+
+fn factor(gs: &[Tensor], count: usize, limit: f64) -> Option<f64>
+    ensures sound {
+        (x : specs.Float) → result ≡ Some x → x ≡ specs.factor gs.now count limit
+    }
+{
+    if limit < 0.0 { return Some(1.0); }
+    let Some(total) = squared_norm(gs, count) else { return None; };
+    let Some(ratio) = number(maybe(limit) / (maybe(total).sqrt() + maybe(1.0e-6)))
+        else { return None; };
+    if ratio < 1.0 { return Some(ratio); }
+    Some(1.0)
+}
+
+fn apply(p: &Parameter, g: &Tensor, s: &optim::Rule, scale: f64) -> Option<Parameter>
+    ensures sound {
+        (q : specs.Parameter) → result ≡ Some q →
+            q ≡ specs.step p.now (specs.clipped g.now scale) s.now
+    }
+{
+    if scale < 1.0 {
+        let Some(factors) = Tensor::full(g.rows(), g.cols(), scale) else { return None; };
+        let Some(clipped) = g.mul(&factors) else { return None; };
+        return p.step(&clipped, s);
+    }
+    p.step(g, s)
+}
+
+fn update(raw: &[u8], p: &Parameter, g: &Tensor, slots: usize, scale: f64) -> Option<Parameter>
+    ensures sound {
+        (q : specs.Parameter) → result ≡ Some q → specs.Update raw.now p.now g.now slots scale q
+    }
+{
+    if raw.len() < 68 { return None; }
+    let [a, b, c, d] = copy_chunk_at(raw, 0);
+    let m = a as usize + b as usize * 256;
+    let n = c as usize + d as usize * 256;
+    if m != p.value().rows() || n != p.value().cols() { return None; }
+    let Some(s) = optim_packet::rule(raw, slots) else { return None; };
+    apply(p, g, &s, scale)
+}
+
+fn updates(raw: &[u8], ps: &[Parameter], gs: &[Tensor], slots: usize, scale: f64)
+    -> Option<Vec<Parameter>>
+    ensures sound {
+        (qs : List specs.Parameter) → result ≡ Some qs →
+            specs.Updates raw.now ps.now gs.now slots scale (length ps.now) qs
+    }
+{
+    if ps.len() > 4096 || gs.len() < ps.len() || raw.len() != ps.len() * 68 { return None; }
+    let mut qs = Vec::new();
+    let mut i = 0;
+    while i < ps.len() {
+        let Some(q) = update(raw.split_at(i * 68).1, &ps[i], &gs[i], slots, scale) else { return None; };
+        qs.push(q);
+        i += 1;
+    }
+    Some(qs)
+}
+
+fn advance(raw: &[u8], ps: Vec<Parameter>, slots: usize, limit: f64, log: Vec<u8>)
+    -> Option<(Vec<Parameter>, Vec<u8>, &[u8])>
+    ensures sound {
+        (qs : List specs.Parameter) (out : specs.Bytes) (tail : specs.Rest) →
+            result ≡ Some (qs, out, tail) → specs.Advanced raw.now ps slots limit log qs out tail.now
+    }
+{
+    if ps.len() == 0 || ps.len() > 4095 { return None; }
+    let size = ps.len() * 68;
+    let Some((nodes, remaining)) = inputs(&ps) else { return None; };
+    let Some((gs, out, rest)) = compute(raw, nodes, remaining, log) else { return None; };
+    if rest.len() < size { return None; }
+    let (rules, tail) = rest.split_at(size);
+    let Some(scale) = factor(&gs, ps.len(), limit) else { return None; };
+    let Some(qs) = updates(rules, &ps, &gs, slots, scale) else { return None; };
+    Some((qs, out, tail))
+}
+
+fn encode(log: Vec<u8>, ps: &[Parameter]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out →
+            out ≡ specs.response log ps.now (length ps.now)
+    }
+{
+    let mut out = log;
+    let mut i = 0;
+    while i < ps.len() {
+        let Some(next) = dense_codec::append(out, &ps[i]) else { return None; };
+        out = next;
+        i += 1;
+    }
+    Some(out)
+}
+
+fn schedule(raw: &[u8], initial: Vec<Parameter>, steps: usize, slots: usize, limit: f64)
+    -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Finished raw.now initial slots limit steps out
+    }
+{
+    let mut ps = initial;
+    let mut tail = raw;
+    let mut log = Vec::new();
+    let mut i = 0;
+    while i < steps {
+        let Some((qs, out, rest)) = advance(tail, ps, slots, limit, log) else { return None; };
+        ps = qs;
+        log = out;
+        tail = rest;
+        i += 1;
+    }
+    if tail.len() != 0 { return None; }
+    encode(log, &ps)
+}
+
+pub fn train(packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Trained packet.now out
+    }
+{
+    if packet.len() < 18 { return None; }
+    let [g, t, r, v, a, b, c, d, slots, reserved] = copy_chunk_at(packet, 0);
+    if g != b'G' || t != b'T' || r != b'R' || v != b'1' { return None; }
+    let count = a as usize + b as usize * 256;
+    let steps = c as usize + d as usize * 256;
+    if count == 0 || count > 4095 || steps == 0 || slots > 2 || reserved != 0 { return None; }
+    let limit = f64::from_le_bytes(copy_chunk_at(packet, 10));
+    if limit != -1.0 && !(0.0 <= limit && limit <= 1.6069380442589903e60) { return None; }
+    let Some((ps, tail)) = read(packet.split_at(18).1, count, slots as usize) else { return None; };
+    schedule(tail, ps, steps, slots as usize, limit)
+}

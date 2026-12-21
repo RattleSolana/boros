@@ -18,7 +18,7 @@ FILES = (
     "boros/nn/__init__.py", "boros/nn/functional.py", "boros/nn/_spatial.py", "boros/nn/_attention.py",
     "boros/nn/_transformer.py", "boros/nn/utils.py",
     "boros/utils/__init__.py", "boros/utils/data.py",
-    "boros/safetensors.py", "boros/checkpoints.py",
+    "boros/safetensors.py", "boros/checkpoints.py", "boros/graph_run.py",
     "boros/datasets.py", "examples/mnist/checked.py",
     "boros/classification.py", "boros/submission.py", "boros/optim.py", "boros/wide.py",
     "boros_run/__init__.py", "boros_run/_resources.py", "boros_run/_programs.py", "boros_run/__main__.py", "boros_run/requirements.txt",

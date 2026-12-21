@@ -1,0 +1,148 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A successful trace computes a unit-seeded reverse pass on each newly
+-- evaluated scalar loss. Every step starts at its predecessor's exact state.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+pub from Rattle.dense_codec.specs use Bytes, Matrix, Parameter
+from Rattle.dense_codec.specs use parameter, append
+from Rattle.checkpoint.specs use pack, read_word
+pub from Rattle.optim.specs use step
+from Rattle.optim_packet.specs use rule
+pub from Rattle.graph_packet.specs use Rest
+from Rattle.graph_packet.specs use Frame
+pub from Rattle.tape.specs use Node
+from Rattle.tape.specs use input, empty, backward, at
+pub from Rattle.boros.specs use Float
+from Rattle.linalg.specs use filled, zero_f, zip_mul, sum
+from RattleIeee.Float use fin, binary64, canonicalize as canon
+from RattleIeee.Compare use lt
+from RattleIeee.Arithmetic use add, div, sqrt
+from RattleIntegers.Integer use pos, negsuc
+from native.Bool use ltb
+pub from native.List use drop
+from native.List use length, take, get_or
+from std.Bool use false, cond
+from std.List use List, ◌∷◌, [], ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub Init : ℕ → Bytes → Parameter → Bytes → Type 0
+Init slots raw p tail =
+    (a : ℕ) × (b : ℕ) × (c : ℕ) × (d : ℕ)
+    × (take 4 raw ≡ [ a, b, c, d ])
+    × (let m = a + b * 256 in
+       let n = c + d * 256 in
+       let size = m * n * 8 * (1 + slots) in
+       (1 ≤ m) × (m ≤ 4096) × (1 ≤ n) × (n ≤ 4096)
+       × (4 + size ≤ length raw)
+       × (p ≡ parameter (take size (drop 4 raw)) m n (ltb 0 slots) (ltb 1 slots))
+       × (tail ≡ drop (4 + size) raw))
+
+mod _ (raw : Bytes) (slots : ℕ) where
+  abbrev pub Initial : ℕ → List Parameter → Bytes → Type 0
+  Initial zero ps tail = (ps ≡ []) × (tail ≡ raw)
+  Initial (suc i) ps tail =
+      (prev : List Parameter) × (rest : Bytes) × (p : Parameter)
+      × Initial i prev rest × Init slots rest p tail × (ps ≡ prev ++ [ p ])
+
+abbrev pub blank : Parameter
+blank = (empty, empty, empty)
+
+mod _ (ps : List Parameter) where
+  abbrev pub prefix : ℕ → List Node
+  prefix zero = []
+  prefix (suc i) = prefix i ++ [ input (get_or ps i blank).0 2 ]
+
+mod _ (prefix : List Node) (raw : Bytes) where
+  abbrev pub Frames : ℕ → List Node → Bytes → Type 0
+  Frames zero nodes tail = (nodes ≡ prefix) × (raw ≡ tail)
+  Frames (suc i) nodes tail =
+      (prev : List Node) × (rest : Bytes) × (z : Node)
+      × Frames i prev rest × Frame prev z rest tail × (z.3 ≡ 0) × (nodes ≡ prev ++ [ z ])
+
+abbrev pub unit_seed : Matrix
+unit_seed = (1, 1, filled (1 * 1) (fin false 1 (pos 0)))
+
+abbrev pub Computed : Bytes → List Node → Bytes → List Matrix → Bytes → Bytes → Type 0
+Computed raw prefix log gs out tail =
+    (a : ℕ) × (b : ℕ) × (take 2 raw ≡ [ a, b ])
+    × (let count = a + b * 256 in
+       (1 ≤ count) × (length prefix + count ≤ 4096)
+       × (nodes : List Node) × Frames prefix (drop 2 raw) count nodes tail
+       × (let loss = (at nodes (length nodes - 1)).5 in
+          (loss.0 ≡ 1) × (loss.1 ≡ 1) × (out ≡ log ++ pack loss.2)
+          × (gs ≡ backward nodes unit_seed)))
+
+abbrev one : Float
+one = fin false 1 (pos 0)
+
+-- Rounded binary64 value of 1e-6.
+abbrev epsilon : Float
+epsilon = fin false 4722366482869645 (negsuc 71)
+
+mod _ (gs : List Matrix) where
+  abbrev pub squared_norm : ℕ → Float
+  squared_norm zero = zero_f
+  squared_norm (suc i) =
+      let g = (get_or gs i empty).2 in
+      add binary64 (canon (squared_norm i)) (canon (sum (zip_mul g g)))
+
+abbrev pub factor : List Matrix → ℕ → Float → Float
+factor gs count limit =
+    let root = sqrt binary64 (canon (squared_norm gs count)) in
+    let ratio = div binary64 (canon limit) (add binary64 root epsilon) in
+    cond (lt limit zero_f) one (cond (lt ratio one) ratio one)
+
+abbrev pub clipped : Matrix → Float → Matrix
+clipped g scale = cond (lt scale one)
+    (g.0, g.1, zip_mul g.2 (filled (g.0 * g.1) scale)) g
+
+abbrev pub Update : Bytes → Parameter → Matrix → ℕ → Float → Parameter → Type 0
+Update raw p g slots scale q =
+    (a : ℕ) × (b : ℕ) × (c : ℕ) × (d : ℕ)
+    × (take 4 raw ≡ [ a, b, c, d ])
+    × (a + b * 256 ≡ p.0.0) × (c + d * 256 ≡ p.0.1)
+    × (68 ≤ length raw) × (q ≡ step p (clipped g scale) (rule raw slots))
+
+mod _ (raw : Bytes) (ps : List Parameter) (gs : List Matrix) (slots : ℕ) (scale : Float) where
+  abbrev pub Updates : ℕ → List Parameter → Type 0
+  Updates zero qs = qs ≡ []
+  Updates (suc i) qs =
+      (prev : List Parameter) × (q : Parameter) × Updates i prev
+      × Update (drop (i * 68) raw) (get_or ps i blank) (get_or gs i empty) slots scale q
+      × (qs ≡ prev ++ [ q ])
+
+abbrev pub Advanced : Bytes → List Parameter → ℕ → Float → Bytes → List Parameter → Bytes → Bytes → Type 0
+Advanced raw ps slots limit log qs out tail =
+    (gs : List Matrix) × (rest : Bytes)
+    × Computed raw (prefix ps (length ps)) log gs out rest
+    × (let size = length ps * 68 in
+       (size ≤ length rest) × Updates (take size rest) ps gs slots (factor gs (length ps) limit) (length ps) qs
+       × (tail ≡ drop size rest))
+
+mod _ (log : Bytes) (ps : List Parameter) where
+  abbrev pub response : ℕ → Bytes
+  response zero = log
+  response (suc i) = append (response i) (get_or ps i blank)
+
+mod _ (raw : Bytes) (initial : List Parameter) (slots : ℕ) (limit : Float) where
+  abbrev pub Trace : ℕ → List Parameter → Bytes → Bytes → Type 0
+  Trace zero ps log tail = (ps ≡ initial) × (log ≡ []) × (tail ≡ raw)
+  Trace (suc i) ps log tail =
+      (prev : List Parameter) × (losses : Bytes) × (rest : Bytes)
+      × Trace i prev losses rest × Advanced rest prev slots limit losses ps log tail
+
+  abbrev pub Finished : ℕ → Bytes → Type 0
+  Finished steps out =
+      (ps : List Parameter) × (log : Bytes) × (tail : Bytes)
+      × Trace steps ps log tail × (length tail ≡ 0)
+      × (out ≡ response log ps (length ps))
+
+abbrev pub Trained : Bytes → Bytes → Type 0
+Trained packet out =
+    (a : ℕ) × (b : ℕ) × (c : ℕ) × (d : ℕ) × (slots : ℕ)
+    × (take 10 packet ≡ [ 71, 84, 82, 49, a, b, c, d, slots, 0 ])
+    × (let count = a + b * 256 in
+       let steps = c + d * 256 in
+       (1 ≤ count) × (count ≤ 4095) × (1 ≤ steps) × (slots ≤ 2)
+       × (ps : List Parameter) × (tail : Bytes) × (length ps ≡ count)
+       × (18 ≤ length packet) × Initial (drop 18 packet) slots count ps tail
+       × Finished tail ps slots (read_word (drop 10 packet)) steps out)

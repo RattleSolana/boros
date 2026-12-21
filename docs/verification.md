@@ -14,6 +14,8 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//rattle/attention`](../rattle/attention/specs/Lib.antt) | Row maxima and softmax over visible entries, including zero output for fully masked rows |
 | [`//rattle/routing`](../rattle/routing/specs/Lib.antt) | Indexed gather, ordered scatter-add, flat concatenation and splitting, first-maximum reduction and pullback. The host supplies the offset map |
 | [`//rattle/graph_math`](../rattle/graph_math/src/lib.rt) and [`//rattle/tape`](../rattle/tape/src/lib.rt) | Forward formulas, vector-Jacobian products and reverse accumulation in a specified binary64 order, including multiple paths to a shared node |
+| [`//rattle/graph_steps`](../rattle/graph_steps/specs/Lib.antt) | A scalar loss, reverse pass, optional global L2 clipping and update for each graph, carrying state between steps |
+| [`//examples/graph_train`](../examples/graph_train/README.md) | The entire training request and loss log plus final parameters and optimizer slots, or the bytewise XOR against a supplied claim, through EOF |
 | [`//examples/graph`](../examples/graph/README.md) | Graph evaluation with selected values and gradients, or a complete optimizer update, from the input bytes through EOF to the emitted bytes |
 | [`//rattle/dense`](../rattle/dense/src/lib.rt) | Predictions and simultaneous updates of a stack using the original forward weights |
 | [`//rattle/dense_codec`](../rattle/dense_codec/src/lib.rt) | Framed binary64 values and slots, byte-to-feature conversion and exact emitted state |

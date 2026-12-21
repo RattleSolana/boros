@@ -8,7 +8,7 @@
 use core::slice::copy_chunk_at;
 use optim::Rule;
 
-fn rule(raw: &[u8], slots: usize) -> Option<Rule>
+pub fn rule(raw: &[u8], slots: usize) -> Option<Rule>
     ensures sound {
         (s : specs.Rule) → result ≡ Some s → s ≡ specs.rule raw.now slots
     }

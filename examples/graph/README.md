@@ -1,6 +1,6 @@
 # Differentiate a graph in Rattle
 
-For the [Python training API](../../docs/autograd.md), try [spirals.py](spirals.py). It trains a network with a shared layer.
+For the [Python training API](../../docs/autograd.md), try [spirals.py](spirals.py). It trains a network with a shared layer. For a single checked execution across multiple steps, try [graph training and replay](../graph_train/README.md).
 
 A single `graph` process interprets a topologically ordered dataflow graph, optionally propagates one vector-Jacobian product, and writes the requested values. A second request can update a list of parameters and optimizer buffers. Both paths use the [same checked executable](verdict.sha256).
 

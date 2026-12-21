@@ -48,7 +48,7 @@ def executable(name):
 
 def invoke(path, request):
     try:
-        if path.name == "graph":
+        if path.name in ("graph", "graph_train"):
             run = exchange([path], request, timeout=300)
         else:
             run = subprocess.run([path], input=request, capture_output=True, timeout=300)

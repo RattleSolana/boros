@@ -226,6 +226,20 @@ class Optimizer:
             packet.extend(p.grad._node.read())
             prepared.append((p, state.count+1, powers))
         payload = invoke(packet, size * (1+config.slots))
+        self._commit(prepared, config, payload)
+
+    def run(self, losses, *, max_grad_norm=None, verify=None):
+        """Train scalar loss graphs in order, rebinding this optimizer's leaves after each step.
+
+        Pass a GraphRun as verify to check the schedule and its exact output
+        before applying anything. max_grad_norm enables per-step global L2
+        clipping. Each graph uses its own constants and the
+        same participating parameters. Runs ignore and clear their .grad fields.
+        """
+        from .graph_run import train
+        return train(self, losses, max_grad_norm, verify)
+
+    def _commit(self, prepared, config, payload, *, clear=False):
         pos = 0
         changes = []
         for p, count, powers in prepared:
@@ -235,8 +249,11 @@ class Optimizer:
             slots = tuple(payload[pos+n*i:pos+n*(i+1)] for i in range(config.slots))
             pos += config.slots*n
             changes.append((p, value, _State(count, slots, powers)))
+        require(pos == len(payload), "unexpected optimizer result length")
         for p, value, state in changes:
             p._replace(value)
+            if clear:
+                p.grad = None
             self._states[p] = state
 
     @property

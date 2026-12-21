@@ -6,6 +6,7 @@ Choose a file based on what the receiver needs.
 |---|---|---|
 | Plain SafeTensors | Named parameters and persistent buffers | Boros, PyTorch or Candle with the same layout |
 | Boros graph snapshot in SafeTensors | Model tensors, optimizer state, step counters, module modes, trainable flags, generator state and caller metadata | An existing Boros module and optimizer |
+| [Graph run](../examples/graph_train/README.md) | Initial tensors and slots, training inputs, graphs, update coefficients, loss log and final state | Replay on a second machine with `GraphRun.load` |
 | [Dense checkpoint](runtime.md#dense-v2) | Architecture, parameters, slots, initialization and training schedule | `boros.Sequential.load` and the independent replay tools |
 
 Boros writes new files and returns the SHA-256 of the exact bytes. A previous file is never overwritten. Keep the expected digest separately if you need to detect a changed or older file.

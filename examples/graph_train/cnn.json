@@ -1,0 +1,19 @@
+{
+  "checkpoint_sha256": "a46b51e8f862a1fc0366b3b2b58c55c24d06fb3b6f1a36c7767f581dbd4f0375",
+  "example": "cnn",
+  "final_window_edit": {
+    "byte": 0,
+    "element": 9,
+    "field": "exp_avg_sq",
+    "offset": 91656,
+    "parameter": 5,
+    "step": null,
+    "xor": 1
+  },
+  "graph_train_sha256": "6dd5a6246cec1947a0ada1a9e5fed51f03e8edc83355b856159695b0b21241da",
+  "losses_sha256": "48f2e52e90df8af872633db817a74d8b0feab0c5b6bc6110808633d688c57914",
+  "ordered_request_result_sha256": "709242ca0101bafe8e67e7596417d63282f892680296526b553cd5f00b644efd",
+  "replayed_windows": 96,
+  "request_bytes": 679010160,
+  "steps": 720
+}

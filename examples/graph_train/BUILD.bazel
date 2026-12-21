@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "graph_train",
+    o3 = True,
+    fallback = False,
+    deps = [
+        "//rattle/graph_steps",
+        "@rattle//library/std",
+    ],
+)

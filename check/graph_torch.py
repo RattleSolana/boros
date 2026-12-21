@@ -193,6 +193,48 @@ def train(compare, optimizer, kwargs):
     return 12
 
 
+def closed(compare, optimizer, kwargs):
+    model = residual(b.nn)
+    reference = residual(torch.nn)
+    reference.load_state_dict({k: torch.tensor(v.tolist()) for k, v in model.state_dict().items()})
+    opt = getattr(b.optim, optimizer)(model.parameters(), **kwargs)
+    rule = getattr(torch.optim, optimizer)(reference.parameters(), **kwargs, foreach=False)
+    steps = 0
+    for count, extra in ((4, False), (7, True), (2, False), (5, True)):
+        # Skip the optional branch for entire runs. Its own clock and Adam
+        # correction factors must resume where they left off.
+        if steps == 11:
+            opt.lr *= .4
+            rule.param_groups[0]["lr"] *= .4
+        batches = [(torch.randn((7+i, 13)), torch.randint(0, 5, (7+i,))) for i in range(count)]
+        limit = .25 if extra else None
+        objectives = (BF.cross_entropy(model(b.tensor(x.tolist()), extra), y.tolist())
+                      for x, y in batches)
+        run = opt.run(objectives, max_grad_norm=limit)
+        assert run.verify()
+        history = []
+        for x, y in batches:
+            rule.zero_grad()
+            loss = F.cross_entropy(reference(x, extra), y)
+            history.append(loss.item())
+            loss.backward()
+            if limit is not None:
+                torch.nn.utils.clip_grad_norm_(reference.parameters(), limit, foreach=False)
+            rule.step()
+        steps += count
+        compare(b.tensor(run.losses), torch.tensor(history), (optimizer, steps, "loss log"))
+        state = opt.state
+        for name, p in model.named_parameters():
+            rp = reference.get_parameter(name)
+            compare(p, rp, (optimizer, steps, name))
+            for key, value in rule.state[rp].items():
+                if key == "step":
+                    assert state[p][key] == int(value)
+                else:
+                    compare(state[p][key], value, (optimizer, steps, name, key))
+    return steps
+
+
 def main():
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
@@ -203,15 +245,19 @@ def main():
     primitives(compare)
     print(f"VJPs, broadcasting, matmul, reductions and losses agree on {compare.values} values", flush=True)
     steps = 0
-    for name, kwargs in [
+    settings = [
         ("SGD", {"lr": .023}), ("SGD", {"lr": .012, "momentum": .83}),
         ("Adam", {"lr": .0025, "betas": (.8, .93), "eps": 1e-7}),
         ("AdamW", {"lr": .0017, "weight_decay": .03}),
-    ]:
+    ]
+    for name, kwargs in settings:
         steps += train(compare, name, kwargs)
     print(f"PyTorch {torch.__version__}, {steps} residual updates, {compare.values} values, "
           f"max |error| {compare.peak:.6g}")
     print("All resumed parameters and optimizer buffers match Boros byte for byte")
+    compare = Compare()
+    steps = sum(closed(compare, name, kwargs) for name, kwargs in settings)
+    print(f"{steps} closed graph updates, {compare.values} values, max |error| {compare.peak:.6g}")
 
 
 if __name__ == "__main__":

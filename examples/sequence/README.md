@@ -9,6 +9,8 @@ Given `198180`, the trained network generated `081891`. It received the six-digi
 
 This is a fixed-length synthetic task. The result measures generalization to new strings of six digits. It says nothing about longer inputs or natural language.
 
+[Replay the Transformer updates](../graph_train/README.md) and find a one-bit weight edit that leaves every test answer unchanged.
+
 ## Reproduce the run
 
 From the repository root, [build the pinned CPU executables](../../docs/runtime.md) and run the standard-library example. Use a new output directory.

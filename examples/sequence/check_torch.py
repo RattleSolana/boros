@@ -31,19 +31,7 @@ class Reverse(nn.Module):
         return self.head(self.encoder(x, mask=mask))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, help="test run produced by reverse.py")
-    folder = parser.parse_args().directory
-    evidence = json.loads((folder / "evidence.json").read_bytes())
-    snapshot = folder / "reverse.safetensors"
-    expected = (folder / "generated.txt").read_bytes()
-    if (evidence["split"] != "test" or
-            sha256(snapshot.read_bytes()).hexdigest() != evidence["checkpoint_sha256"] or
-            sha256(expected).hexdigest() != evidence["predictions_sha256"]):
-        raise ValueError("expected test set outputs and matching checkpoint bytes")
-    torch.set_default_dtype(torch.float64)
-    torch.set_num_threads(1)
+def decode(snapshot, evidence):
     model = Reverse().eval()
     data = load_file(snapshot)
     model.load_state_dict({k[6:]: v for k, v in data.items() if k.startswith("model.")}, strict=True)
@@ -53,18 +41,60 @@ def main():
     assert len(set(test)) == 512 and not (set(test) & (train | validation))
     rows = [str(i).zfill(6) for i in test]
     prompt = torch.tensor([[int(c) for c in row]+[10] for row in rows])
+    logits = []
     with torch.no_grad():
         for _ in range(6):
-            digit = model(prompt)[:, -1].argmax(-1, keepdim=True)
+            logits.append(model(prompt)[:, -1])
+            digit = logits[-1].argmax(-1, keepdim=True)
             prompt = torch.cat([prompt, digit], dim=1)
     answers = ["".join(map(str, r)) for r in prompt[:, 7:].tolist()]
     actual = "".join(f"{p} {a}\n" for p, a in zip(rows, answers, strict=True))
-    if actual.encode("ascii") != expected:
+    if sha256(actual.encode("ascii")).hexdigest() != evidence["predictions_sha256"]:
         raise ValueError("PyTorch and Boros generation differs")
     correct = sum(p[::-1] == a for p, a in zip(rows, answers, strict=True))
     if correct != evidence["sequences_correct"]:
         raise ValueError("score differs from the recorded test result")
     print(f"PyTorch {torch.__version__} matched all 3,072 generated digits, {correct}/512 exact")
+    return torch.stack(logits), data["model.head.weight"][0, 0].item()
+
+
+def check_edit(folder):
+    evidence = json.loads(Path(__file__).with_name("evidence.json").read_bytes())
+    first = folder / "clean.safetensors"
+    second = folder / "edited.safetensors"
+    changes = sum((x ^ y).bit_count() for x, y in zip(first.read_bytes(), second.read_bytes(), strict=True))
+    if changes != 1:
+        raise ValueError("expected one bit changed across the files")
+    a, before = decode(first, evidence)
+    z, after = decode(second, evidence)
+    if before == 0. or after != -before:
+        raise ValueError("expected sign flip of the first output weight")
+    count = int((a != z).sum())
+    print(f"One bit changed, {count:,}/{a.numel():,} logits changed, "
+          f"maximum absolute difference {(a-z).abs().max().item():.12f}")
+    if count != 3072 or not torch.isfinite(a).all() or not torch.isfinite(z).all():
+        raise ValueError("unexpected logit differences")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path, help="test run produced by reverse.py or replay.py")
+    parser.add_argument("--one-bit", action="store_true", help="compare original and edited claims")
+    args = parser.parse_args()
+    folder = args.directory
+    torch.set_default_dtype(torch.float64)
+    torch.set_num_threads(1)
+    if args.one_bit:
+        check_edit(folder)
+        return
+    evidence = json.loads((folder / "evidence.json").read_bytes())
+    snapshot = folder / "reverse.safetensors"
+    expected = (folder / "generated.txt").read_bytes()
+    if (evidence["split"] != "test" or
+            sha256(snapshot.read_bytes()).hexdigest() != evidence["checkpoint_sha256"] or
+            sha256(expected).hexdigest() != evidence["predictions_sha256"]):
+        raise ValueError("expected test set outputs and matching checkpoint bytes")
+    decode(snapshot, evidence)
 
 
 if __name__ == "__main__":

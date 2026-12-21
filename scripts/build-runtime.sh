@@ -25,7 +25,7 @@ sh "$root/scripts/link-rattle.sh" "$1"
         //examples/sequential_fit/verify_net //examples/sequential_fit/diff_net \
         //examples/indexed_fit //examples/indexed_verify_net //examples/permutation //examples/classify_net \
         //examples/dense_net //examples/dense_verify //examples/dense_predict //examples/dense_diff \
-        //examples/graph //examples/linear_fit //verify
+        //examples/graph //examples/graph_train //examples/linear_fit //verify
     python3 -I -B scripts/package-runtime.py --check
 )
 if [ "$#" -eq 2 ]; then

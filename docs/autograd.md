@@ -150,6 +150,43 @@ The [sequence example](../examples/sequence/README.md) learns token and position
 
 For token or image labels pass logits shaped `(N,C,...)` and class indices shaped `(N,...)` to `nn.CrossEntropyLoss`. Numeric class weights and label smoothing are optional. `ignore_index` excludes positions from the loss and the denominator. An empty mean is rejected. `nn.NLLLoss` takes log probabilities. Apply `nn.utils.clip_grad_norm_(model.parameters(), 1.0)` after backward and before the update for global clipping. It returns the original norm. L1, L2 and infinity norms are supported.
 
+## Replay custom training
+
+With `optimizer.run`, Rattle computes a new scalar loss, backward pass and optimizer update for each graph in one request. The current parameters replace the original leaves on **every step**. Repeating a loss expression trains on the same batch with fresh weights.
+
+```python
+import boros as b
+
+p = b.tensor(3.0, requires_grad=True)
+trainer = b.optim.SGD([p], lr=0.25)
+run = trainer.run([p*p] * 2)
+assert run.losses == (9.0, 2.25) and p.item() == 0.75
+assert run.verify()
+head = run.save("two.bgraph")
+
+# A receiver can independently supply the starting parameters and objectives.
+q = b.tensor(3.0, requires_grad=True)
+receiver = b.optim.SGD([q], lr=0.25)
+claim = b.GraphRun.load("two.bgraph", expect=head)
+receiver.run([q*q] * 2, verify=claim)
+assert q.item() == 0.75
+```
+
+For different mini-batches, pass an iterable. The loss can include a regularizer, branches and repeated parameters. A run accepts a single differentiable scalar expression or up to 65,535 of them, all with the same participating optimizer leaves. Split at changes in participation, optimizer settings or learning rate. Parameters absent from the whole run stay untouched. Participating leaves ignore any old gradients and clear them on success. Intermediate gradients are private to the Rattle process. Use `backward()` and `step()` when you want to inspect or edit them.
+
+```python
+losses = (nn.functional.cross_entropy(net(x), y) for x, y in batches)
+run = optimizer.run(losses, max_grad_norm=1.0)
+```
+
+`max_grad_norm` enables global L2 clipping after each backward pass. The norm uses a row-major sum of squares within each gradient, then sums those scalars in optimizer order. The multiplier is `min(1, max_grad_norm / (norm + 1e-6))`. Omit this argument to disable clipping.
+
+**Use symbolic objectives.** Python builds the whole schedule before the first update. Mask values and detached constants are fixed when each expression is built. Python reads such as `.item()`, data-dependent control flow and running-buffer updates during construction see the initial model. Use separate calls when these must see each new state. Boros commits parameters and slots only after a successful request and any required replay. Python side effects and random draws during graph construction are outside this transaction.
+
+**Keep traces private.** A `.bgraph` contains initial weights, optimizer buffers, training data, targets, masks and the complete numerical schedule. The request, claim and replay header must fit in 512 MiB together. Use small groups for larger models. `save(path, sign_with=key_dir)` signs the record with the [same signing tools](weights.md) as checkpoints. For signed traces, supply the trusted public key file as `owner` and an independent file digest as `expect` when loading.
+
+`GraphRun.load` checks the file and replays its arithmetic. A self-consistent run can use the wrong data. Pin an independently known `request_sha256` or reconstruct the expected run as in the example. The [Transformer experiment](../examples/graph_train/README.md) shows how to check an edited result without the original answer. Use [`save_checkpoint`](weights.md) to preserve Python module modes, buffers and random state for later training.
+
 ## Scope and limits
 
 Operations build a graph lazily. A read materializes its result. Backward lowers the reachable graph and its seed to one [GRF1 request](../examples/graph/README.md). A step sends all parameters with gradients as one OPT1 request. For graph requests up to 16 MiB the Linux host uses anonymous memory files and process-descriptor waits where available. Larger requests use pipes. Both paths enforce a 300-second timeout and require a clean exit. Process startup and serialization still contribute to runtime. In particular, the [dense MNIST timings](../benchmark/mnist/README.md) do not measure this custom loop.

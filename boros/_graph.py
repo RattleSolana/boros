@@ -124,6 +124,20 @@ def invoke(packet, expected):
     return result
 
 
+def frame(request, ids, node, flags, *, cached=False):
+    """Emit one node with references only to already serialized parents."""
+    op = Op.INPUT if cached else node.op
+    a = b = 0
+    if op != Op.INPUT:
+        a = ids[node.parents[0]]
+        b = ids[node.parents[-1]]
+    ids[node] = len(ids)
+    payload = node.data if op == Op.INPUT else node.offsets
+    require(len(request) + 10 + len(payload) <= 512 << 20, "request exceeds 512 MiB")
+    request.extend(struct.pack("<BB4H", op, flags, a, b, *matrix(node.shape)))
+    request.extend(payload)
+
+
 def evaluate(outputs, *, seed=None, requested=None, retain_graph=False):
     """Return raw cotangents. Publish nothing until the full run succeeds."""
     reverse = seed is not None
@@ -134,26 +148,14 @@ def evaluate(outputs, *, seed=None, requested=None, retain_graph=False):
     request = bytearray(struct.pack("<4sHBB", b"GRF1", len(nodes), reverse, 0))
     layout = []
     size = 0
-    for i, node in enumerate(nodes):
-        cached = not reverse and node.data is not None
-        op = Op.INPUT if cached else node.op
+    for node in nodes:
         value = node in wanted or (node.retain and reverse)
         if requested is None:
             grad = reverse and node.tracked and (node.op == Op.INPUT or node.retain)
         else:
             grad = node in requested
         flags = int(value) + 2*int(grad)
-        a = b = 0
-        if op != Op.INPUT:
-            a = ids[node.parents[0]]
-            b = ids[node.parents[-1]]
-        ids[node] = i
-        request.extend(struct.pack("<BB4H", op, flags, a, b, *matrix(node.shape)))
-        if op == Op.INPUT:
-            request.extend(node.data)
-        elif op in (Op.GATHER, Op.SCATTER):
-            require(len(request) + len(node.offsets) <= 512 << 20, "request exceeds 512 MiB")
-            request.extend(node.offsets)
+        frame(request, ids, node, flags, cached=not reverse and node.data is not None)
         if flags:
             n = 8 * math.prod(node.shape)
             size += (int(value) + int(grad))*n

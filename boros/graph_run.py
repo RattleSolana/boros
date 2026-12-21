@@ -1,0 +1,232 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Training traces for scalar objectives. A trace includes every supplied input."""
+
+from dataclasses import dataclass, field
+import struct
+
+from boros_run.records import (
+    decode_record, digest, encode, fields, read, require, unhex, unique_write,
+)
+from . import optim, runtime
+from ._graph import MAX_NODES, Op, frame, matrix, ordered
+from .data import MAX_UPDATES, integer, number
+from .network import _signature_tools
+from .tensor import Tensor
+
+_LIMIT = 512 << 20
+_KIND = "graph-run"
+_FIELDS = (("value",), ("value", "momentum_buffer"), ("value", "exp_avg", "exp_avg_sq"))
+
+
+def _invoke(packet, size):
+    require(len(packet) <= _LIMIT, "graph run exceeds 512 MiB")
+    result = runtime.invoke(runtime.executable("graph_train"), packet)
+    require(len(result) == size, "unexpected graph training response length")
+    return result
+
+
+def _layout(request, result):
+    """Read the initial dimensions for reporting. Rattle checks the entire packet."""
+    require(type(request) is bytes and type(result) is bytes, "expected immutable run bytes")
+    require(len(request) + len(result) + 8 <= _LIMIT, "graph replay exceeds 512 MiB")
+    require(len(request) >= 18, "truncated graph run")
+    magic, count, steps, slots, reserved = struct.unpack_from("<4sHHBB", request)
+    require(magic == b"GTR1" and 0 < count < MAX_NODES and steps and slots <= 2 and not reserved,
+            "invalid graph training header")
+    pos = 18
+    lengths = []
+    for _ in range(count):
+        require(pos+4 <= len(request), "truncated graph parameter")
+        m, n = struct.unpack_from("<HH", request, pos)
+        require(0 < m <= 4096 and 0 < n <= 4096, "invalid graph parameter shape")
+        lengths.append(8*m*n)
+        pos += 4 + 8*m*n*(1+slots)
+    require(pos < len(request), "missing graph schedule")
+    require(len(result) == steps*8 + sum(lengths)*(1+slots), "wrong graph claim length")
+    return steps, _FIELDS[slots], lengths
+
+
+@dataclass(frozen=True, slots=True)
+class Difference:
+    """First differing byte. Steps are one-based, all other offsets zero-based."""
+
+    offset: int
+    xor: int
+    field: str
+    element: int
+    byte: int
+    parameter: int | None = None
+    step: int | None = None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class GraphRun:
+    """Self-contained numerical replay, including batches, masks, weights and slots.
+
+    Keep this file as private as its training data. Loading verifies the exact
+    replay. To check a particular assignment also pin the request or reconstruct
+    it independently with optimizer.run(losses, verify=run).
+    """
+
+    request: bytes
+    result: bytes
+    _signed: bool = field(default=False, init=False, compare=False)
+
+    def __post_init__(self):
+        _layout(self.request, self.result)
+
+    @property
+    def request_sha256(self):
+        return digest(self.request)
+
+    @property
+    def losses(self):
+        """Pre-update scalar loss for every step in execution order."""
+        steps = struct.unpack_from("<H", self.request, 6)[0]
+        return struct.unpack_from(f"<{steps}d", self.result)
+
+    def delta(self, claim=None):
+        """XOR of independently recomputed output and the proposed result."""
+        claim = self.result if claim is None else claim
+        require(type(claim) is bytes and len(claim) == len(self.result), "wrong graph claim length")
+        packet = struct.pack("<4sI", b"DGT1", len(claim)) + claim + self.request
+        return _invoke(packet, len(claim))
+
+    def difference(self, claim=None):
+        """Locate the first difference in a loss, parameter, velocity or moment."""
+        mask = self.delta(claim)
+        if mask.count(0) == len(mask):
+            return None
+        offset = next(i for i, x in enumerate(mask) if x)
+        steps, names, lengths = _layout(self.request, self.result)
+        if offset < 8*steps:
+            return Difference(offset, mask[offset], "loss", 0, offset % 8, step=offset//8+1)
+        pos = 8*steps
+        for i, length in enumerate(lengths):
+            for name in names:
+                if offset < pos+length:
+                    element, byte = divmod(offset-pos, 8)
+                    return Difference(offset, mask[offset], name, element, byte, parameter=i)
+                pos += length
+        raise AssertionError("inconsistent graph layout")
+
+    def verify(self, *, request_sha256=None):
+        """Raise on altered arithmetic or a mismatch with a supplied assignment."""
+        if request_sha256 is not None:
+            unhex(request_sha256, 32)
+            require(request_sha256 == self.request_sha256, "graph request differs from expected SHA-256")
+        change = self.difference()
+        if change is not None:
+            raise ValueError(f"graph replay differs at {change}")
+        return True
+
+    def _body(self):
+        return {"format": "BOROS-GRAPH-RUN-1", "request_bytes": len(self.request),
+                "request": self.request_sha256, "result": digest(self.result)}
+
+    def save(self, path, *, sign_with=None):
+        """Create a new file. Return its SHA-256 for an independent channel."""
+        require(not self._signed or sign_with is not None, "use sign_with to reissue a signed run")
+        record = {"body": self._body()}
+        if sign_with is not None:
+            signing = _signature_tools()
+            record = signing.sign(signing.private_key(sign_with), _KIND, record["body"])
+        header = encode(record)
+        data = struct.pack("<4sI", b"BGR1", len(header)) + header + self.request + self.result
+        unique_write(path, data)
+        return digest(data)
+
+    @classmethod
+    def load(cls, path, *, expect=None, owner=None, request_sha256=None):
+        """Check the envelope, any required signature, and replay before returning."""
+        raw = read(path, _LIMIT + 4096)
+        if expect is not None:
+            unhex(expect, 32)
+            require(digest(raw) == expect, "file differs from expected SHA-256")
+        require(len(raw) >= 8 and raw[:4] == b"BGR1", "invalid graph run file")
+        size = struct.unpack_from("<I", raw, 4)[0]
+        require(0 < size <= 4096 and 8+size < len(raw), "invalid graph run header")
+        pos = 8+size
+        record = decode_record(raw[8:pos])
+        signed = owner is not None or "signature" in record
+        if signed:
+            require(owner is not None and expect is not None, "signed runs require an owner and a pinned head")
+            signing = _signature_tools()
+            body = signing.authenticate(record, _KIND, signing.public_id(owner))
+        else:
+            fields(record, "body")
+            body = record["body"]
+        fields(body, "format", "request_bytes", "request", "result")
+        end = pos + integer("request length", body["request_bytes"], 18, len(raw)-pos)
+        run = cls(raw[pos:end], raw[end:])
+        require(body == run._body(), "graph bytes differ from the record")
+        object.__setattr__(run, "_signed", signed)
+        run.verify(request_sha256=request_sha256)
+        return run
+
+
+def _initial(active, states, slots, limit):
+    size = sum(p.numel()*8*(1+slots) for p in active)
+    require(size*2 + 4*len(active) + 26 <= _LIMIT, "graph replay exceeds 512 MiB")
+    packet = bytearray(struct.pack("<4sHHBBd", b"GTR1", len(active), 0, slots, 0, limit))
+    for p, state in zip(active, states, strict=True):
+        packet.extend(struct.pack("<HH", *matrix(p.shape)))
+        packet.extend(p._node.read())
+        if not state.buffers:
+            packet.extend(bytes(8*p.numel()*slots))
+        for slot in state.buffers:
+            packet.extend(slot)
+    return packet, size
+
+
+def train(optimizer, losses, max_grad_norm, verify):
+    """Bind a fixed set of optimizer leaves to successive graphs, then commit once."""
+    require(verify is None or isinstance(verify, GraphRun), "verify expects a GraphRun")
+    limit = -1.0 if max_grad_norm is None else number("maximum norm", max_grad_norm, 0, 2.0**200)
+    config = optimizer._settings()
+    leaves = tuple(p._node for p in optimizer._params)
+    before = optimizer._states.copy()
+    steps = 0
+    if isinstance(losses, Tensor):
+        losses = (losses,)
+    for loss in losses:
+        require(steps < 65535, "graph run exceeds 65,535 steps")
+        require(isinstance(loss, Tensor) and loss.numel() == 1 and loss.requires_grad
+                and not loss.is_leaf, "expected a differentiable scalar loss expression")
+        nodes = ordered([loss._node], True)
+        participants = {node for node in nodes if node.op == Op.INPUT and node.tracked}
+        if steps == 0:
+            active = [p for p in optimizer._params if p._node in participants]
+            require(active and len(active) == len(participants),
+                    "all differentiable inputs must belong to the optimizer")
+            states = [before.get(p, optim._State()) for p in active]
+            packet, size = _initial(active, states, config.slots, limit)
+            prefix = {p._node: i for i, p in enumerate(active)}
+        require(participants == prefix.keys(), "graph run requires the same active parameters at every step")
+        ids = prefix.copy()
+        packet.extend(struct.pack("<H", len(nodes)-len(prefix)))
+        for node in nodes:
+            if node not in prefix:
+                frame(packet, ids, node, 0)
+        for i, (p, state) in enumerate(zip(active, states, strict=True)):
+            require(state.count < MAX_UPDATES, "optimizer step limit reached")
+            powers, args = optim._advance(config, state)
+            packet.extend(struct.pack("<HH8d", *matrix(p.shape), config.lr, 1.0, *args))
+            states[i] = optim._State(state.count+1, (), powers)
+        steps += 1
+        require(len(packet)+8+size+8*steps <= _LIMIT, "graph replay exceeds 512 MiB")
+    require(steps, "expected at least one graph step")
+    struct.pack_into("<H", packet, 6, steps)
+    request = bytes(packet)
+    del packet
+    if verify is None:
+        run = GraphRun(request, _invoke(request, size+8*steps))
+    else:
+        require(request == verify.request, "graph training assignment differs")
+        verify.verify()
+        run = verify
+    require(config == optimizer._settings() and leaves == tuple(p._node for p in optimizer._params)
+            and before == optimizer._states, "optimizer changed while preparing the graph run")
+    prepared = [(p, state.count, state.powers) for p, state in zip(active, states, strict=True)]
+    optimizer._commit(prepared, config, run.result[8*steps:], clear=True)
+    return run

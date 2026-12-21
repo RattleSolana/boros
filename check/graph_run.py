@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Closed training, differential replay and failure atomicity without PyTorch."""
+
+from dataclasses import replace
+from importlib.util import find_spec
+from pathlib import Path
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from unittest import TestCase, main, skipUnless
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import boros as b
+from boros import nn, optim, runtime
+from boros.nn import functional as F
+from boros_run.records import digest
+from proof import output, sample
+
+
+def toggle(data, offset, mask=1):
+    copy = bytearray(data)
+    copy[offset] ^= mask
+    return bytes(copy)
+
+
+def task(start=3., lr=.25):
+    p = b.tensor(start, requires_grad=True)
+    return p, optim.SGD([p], lr=lr)
+
+
+def snapshot(opt):
+    return [(p._node.read(), opt._states.get(p)) for p in opt._params]
+
+
+class Raw(TestCase):
+    def test_packet(self):
+        request = sample("examples/graph_train")
+        result = output("examples/graph_train")
+        exe = runtime.executable("graph_train")
+        self.assertEqual(runtime.invoke(exe, request), result)
+        claim = bytearray(result)
+        claim[0] ^= 0x11
+        claim[-1] ^= 0x80
+        reported = struct.pack("<4sI", b"DGT1", len(result)) + claim + request
+        self.assertEqual(runtime.invoke(exe, reported), b"\x11"+bytes(22)+b"\x80")
+
+        # Every truncated training prefix, a truncated or extra replay byte,
+        # malformed headers, a missing dependency, invalid shapes and rules.
+        bad = [request[:end] for end in range(len(request))]
+        bad.extend((request+b"\0", reported[:-1], reported+b"\0", reported[:7],
+                    toggle(reported, 4), toggle(reported, 1)))
+        for offset, xor in ((0, 1), (4, 1), (6, 2), (8, 3), (9, 1), (18, 1), (20, 1),
+                            (30, 1), (32, 255), (33, 2), (34, 2), (38, 3), (42, 1),
+                            (44, 1), (53, 128), (113, 1), (122, 1), (133, 128)):
+            bad.append(toggle(request, offset, xor))
+        # Replacing the loss by a constant disconnects the parameter. Supplying
+        # its gradient instead, or appending one after the rule, is also invalid.
+        bad.extend((request[:32] + struct.pack("<BB4Hd", 0, 0, 0, 0, 1, 1, 42.) + request[42:],
+                    request[:42] + struct.pack("<d", 6.) + request[42:],
+                    request + struct.pack("<d", 3.),
+                    request[:10] + struct.pack("<d", -2.) + request[18:],
+                    request[:10] + struct.pack("<d", float("nan")) + request[18:],
+                    request[:22] + struct.pack("<d", float("nan")) + request[30:]))
+        for i, packet in enumerate(bad):
+            run = subprocess.run([exe], input=packet, capture_output=True, timeout=5)
+            self.assertEqual((run.returncode, run.stdout, run.stderr), (1, b"", b""), i)
+        print(f"Rejected {len(bad)} malformed training or replay requests", flush=True)
+
+
+class Closed(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "job.bgraph"
+        b.manual_seed(72)
+
+    def test_exact_schedule(self):
+        p, opt = task()
+        p.grad = b.tensor(1e9)
+        first = p*p
+        run = opt.run([first, first])
+        self.assertEqual(run.request, sample("examples/graph_train"))
+        self.assertEqual(run.result, output("examples/graph_train"))
+        self.assertEqual(run.losses, (9., 2.25))
+        self.assertEqual(p.item(), .75)
+        self.assertIsNone(p.grad)
+        self.assertTrue(run.verify(request_sha256=digest(run.request)))
+        self.assertIsNone(run.difference())
+        with self.assertRaises(RuntimeError):
+            first.backward()
+        with self.assertRaisesRegex(ValueError, "expected SHA"):
+            run.verify(request_sha256="00"*32)
+        self.assertEqual(run.difference(toggle(run.result, 13)).step, 2)
+        self.assertEqual(run.difference(toggle(run.result, 23)).field, "value")
+
+    def test_eager_agreement(self):
+        for config in (optim.SGD(.07), optim.SGD(.03, .8), optim.Adam(), optim.AdamW(.004)):
+            def net():
+                return nn.Sequential(nn.Linear(2, 7), nn.Tanh(), nn.Linear(7, 3))
+
+            model, eager = net(), net()
+            eager.load_state_dict(model.state_dict())
+            fast = config.bind(model.parameters())
+            slow = config.bind(eager.parameters())
+            for size in (2, 9):
+                losses, expected = [], []
+                for i in range(size):
+                    x = b.randn(4+i, 2)
+                    y = [j % 3 for j in range(4+i)]
+                    losses.append(F.cross_entropy(model(x), y))
+                    slow.zero_grad()
+                    value = F.cross_entropy(eager(x), y)
+                    value.backward()
+                    expected.append(value.item())
+                    slow.step()
+                run = fast.run(iter(losses))
+                self.assertEqual(run.losses, tuple(expected))
+                self.assertEqual(snapshot(fast), snapshot(slow))
+                self.assertTrue(run.verify())
+
+    def test_clipping(self):
+        for config in (optim.SGD(.03), optim.SGD(.02, .8), optim.Adam(), optim.AdamW(.004)):
+            a = nn.Linear(4, 2)
+            c = nn.Linear(4, 2)
+            c.load_state_dict(a.state_dict())
+            fast, slow = config.bind(a.parameters()), config.bind(c.parameters())
+            x = b.randn(8, 4)
+            for limit in (0., 1.e-4, .25, 1.e8):
+                run = fast.run([a(x).square().sum()]*3, max_grad_norm=limit)
+                for loss in run.losses:
+                    slow.zero_grad()
+                    y = c(x).square().sum()
+                    y.backward()
+                    nn.utils.clip_grad_norm_(c.parameters(), limit)
+                    slow.step()
+                    self.assertEqual(loss, y.item())
+                self.assertEqual(snapshot(fast), snapshot(slow))
+                self.assertTrue(run.verify())
+            for invalid in (True, -1., float("nan"), float("inf")):
+                with self.assertRaises(ValueError):
+                    fast.run(a(x).sum(), max_grad_norm=invalid)
+
+    def test_first_difference(self):
+        p, q = nn.Parameter([2., 4.]), nn.Parameter([3., 5.])
+        opt = optim.AdamW([p, q])
+        run = opt.run((q*p + q.square()).sum())
+        names = ["value", "exp_avg", "exp_avg_sq"]
+        for i in range(6):
+            at = 8 + 16*i + 11
+            changed = toggle(run.result, at, 0x20)
+            diff = run.difference(changed)
+            self.assertEqual((diff.parameter, diff.field, diff.element, diff.byte, diff.xor),
+                             (i//3, names[i % 3], 1, 3, 0x20))
+            with self.assertRaisesRegex(ValueError, "replay differs"):
+                replace(run, result=changed).verify()
+        with self.assertRaises(ValueError):
+            run.delta(run.result[1:])
+
+    def test_receiver(self):
+        p, sender = task()
+        run = sender.run([p*p]*4)
+        head = run.save(self.path)
+        with self.assertRaises(FileExistsError):
+            run.save(self.path)
+        loaded = b.GraphRun.load(self.path, expect=head)
+        for start, rate in ((4, .25), (3, .125)):
+            q, receiver = task(start, rate)
+            before = snapshot(receiver)
+            with self.assertRaisesRegex(ValueError, "assignment"):
+                receiver.run([q*q]*4, verify=loaded)
+            self.assertEqual(snapshot(receiver), before)
+        q, receiver = task()
+        with self.assertRaisesRegex(ValueError, "replay differs"):
+            receiver.run([q*q]*4, verify=replace(loaded, result=toggle(loaded.result, -1)))
+        self.assertEqual(q.item(), 3.)
+        self.assertFalse(receiver.state)
+        self.assertEqual(loaded, receiver.run([q*q]*4, verify=loaded))
+        self.assertEqual(snapshot(receiver), snapshot(sender))
+        raw = self.path.read_bytes()
+        for damaged in (b"", raw[1:], raw[:-1], raw+b"\0", toggle(raw, -1), toggle(raw, 6)):
+            self.path.write_bytes(damaged)
+            with self.assertRaises(ValueError):
+                b.GraphRun.load(self.path)
+
+    def test_shared_embedding(self):
+        p = nn.Embedding(6, 4)
+        q = nn.Embedding(6, 4)
+        q.load_state_dict(p.state_dict())
+        a, c = optim.Adam(p.parameters()), optim.Adam(q.parameters())
+
+        def loss(layer, i):
+            x = layer([0, 3, 3, i])
+            return (x @ x.T).square().mean()
+
+        run = a.run(loss(p, i) for i in range(6))
+        for i in range(6):
+            c.zero_grad()
+            ordinary = loss(q, i)
+            ordinary.backward()
+            self.assertEqual(run.losses[i], ordinary.item())
+            c.step()
+        self.assertEqual(snapshot(a), snapshot(c))
+
+    def test_no_partial_publish(self):
+        p, q = nn.Parameter(2.), nn.Parameter(4.)
+        rule = optim.AdamW([p, q])
+        rule.run(p*q)
+        before = snapshot(rule)
+        foreign = nn.Parameter(1.)
+        for losses in ([], [p], [p*q, p*2], [p*foreign], [p*q, p*q/b.tensor(0.)],
+                       [p*q, (p*q).expand(2)], [p*q, q.detach()]):
+            with self.assertRaises(ValueError):
+                rule.run(losses)
+            self.assertEqual(snapshot(rule), before)
+        with patch("boros.runtime.invoke", return_value=bytes(8)), self.assertRaises(ValueError):
+            rule.run(p*q)
+        self.assertEqual(snapshot(rule), before)
+        old = p*q
+        rule.run(p*q)
+        with self.assertRaises(RuntimeError):
+            rule.run(old)
+        q_was = snapshot(rule)[1]
+        rule.run(p.square())
+        self.assertEqual(snapshot(rule)[1], q_was)
+
+    @skipUnless(find_spec("cryptography"), "install cryptography to test Ed25519 signatures")
+    def test_signed(self):
+        from boros_run.signing import generate
+
+        p, opt = task()
+        run = opt.run(p*p)
+        key, other = self.path.parent/"key", self.path.parent/"other"
+        generate(key)
+        generate(other)
+        head = run.save(self.path, sign_with=key)
+        owner = key/"public.hex"
+        signed = b.GraphRun.load(self.path, expect=head, owner=owner)
+        self.assertEqual(run, signed)
+        with self.assertRaises(ValueError):
+            signed.save(self.path.parent/"unsigned")
+        for args in ({}, {"expect": head}, {"owner": owner}, {"owner": owner, "expect": "11"*32},
+                     {"owner": other/"public.hex", "expect": head}):
+            with self.assertRaises(ValueError):
+                b.GraphRun.load(self.path, **args)
+        # A valid signer can still sign a numerically wrong answer.
+        second = self.path.parent/"wrong"
+        wrong = replace(run, result=toggle(run.result, -1))
+        head = wrong.save(second, sign_with=key)
+        with self.assertRaisesRegex(ValueError, "replay differs"):
+            b.GraphRun.load(second, expect=head, owner=owner)
+
+
+if __name__ == "__main__":
+    main()

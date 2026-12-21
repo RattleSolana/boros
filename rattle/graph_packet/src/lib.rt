@@ -9,7 +9,7 @@ use boros::Tensor;
 use core::slice::copy_chunk_at;
 use tape::Node;
 
-fn frame(raw: &[u8], nodes: &[Node], remaining: usize) -> Option<(Node, usize, usize)>
+pub fn frame(raw: &[u8], nodes: &[Node], remaining: usize) -> Option<(Node, usize, usize)>
     ensures sound {
         (z : specs.Node) (size cells : ℕ) → result ≡ Some (z, size, cells) →
             (size ≤ length raw.now) × (cells ≤ remaining)

@@ -1,0 +1,79 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.graph_steps.crate.needs use inputs-loop-i-preserved-goal,
+    compute-returns-clause-sound-goal,
+    squared_norm-loop-i-preserved-goal,
+    updates-loop-i-preserved-goal,
+    encode-loop-i-preserved-goal,
+    train-returns-clause-sound-goal
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.graph_steps.specs use blank
+from Rattle.tape.specs use input, empty
+from Prim.Native.Nat use ℕ, suc, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append, length
+from std.List use List
+from std.Option use some, some-injective
+from std.Path use refl, sym, ◌∙◌, ◌≡◌, ap, subst
+
+found : {A : Type 0} (xs : List A) (i : ℕ) (v blank : A)
+    → get_elem? xs i ≡ some v → get_or xs i blank ≡ v
+found xs i v blank at = some-injective _ _
+    (sym (get_elem?-eq-get_or xs blank (at_bound xs i at)) ∙ at)
+
+pub inputs-loop-i-preserved {𝓁} : inputs-loop-i-preserved-goal {𝓁}
+inputs-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let p = found known.args.ps.now old.i _ blank known.element-ps.is in
+    let copy = known.cpu-copy.ensures.accepts (known.cpu-copy.ensures.valid _ known.in-Some.is) in
+    (grind_qf, rw next grind_qf)
+
+pub compute-returns-clause-sound {𝓁} : compute-returns-clause-sound-goal {𝓁}
+compute-returns-clause-sound known gs out tail ok =
+    let nodes = known.extend-nodes.ensures.sound _ _ known.in-Some.is in
+    let loss = found known.deref.result.now (known.len-3.result - 1) _ (input empty 0) known.element-value-3.is in
+    let log = known.append_values-out.ensures.sound _ known.in-Some-append_values.is in
+    let seed = known.full-seed.ensures.accepts (known.full-seed.ensures.valid _ known.in-Some-full.is) in
+    let result = known.backward-gs.ensures.sound _ known.in-Some-backward.is in
+    (known.element-value.value, known.element-value-2.value, grind_qf,
+     (grind_qf, grind_qf, known.in-Some.field-0.0, grind_qf,
+      (grind_qf, grind_qf, grind_qf, grind_qf)))
+
+pub squared_norm-loop-i-preserved {𝓁} : squared_norm-loop-i-preserved-goal {𝓁}
+squared_norm-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let g = found known.args.gs.now old.i _ empty known.element-gs.is in
+    let square = known.mul-square.ensures.accepts (known.mul-square.ensures.valid _ known.in-Some.is) in
+    let acc = known.number-next.ensures.sound _ known.in-Some-number.is in
+    (grind_qf, rw next grind_qf)
+
+pub updates-loop-i-preserved {𝓁} : updates-loop-i-preserved-goal {𝓁}
+updates-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let p = found known.args.ps.now old.i _ blank known.element-ps.is in
+    let g = found known.args.gs.now old.i _ empty known.element-gs.is in
+    let result = known.update-q.ensures.sound _ known.in-Some.is in
+    (grind_qf, rw next (old.qs, known.in-Some.field-0, old.invariant.1, grind_qf, grind_qf))
+
+pub encode-loop-i-preserved {𝓁} : encode-loop-i-preserved-goal {𝓁}
+encode-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let p = found known.args.ps.now old.i _ blank known.element-ps.is in
+    let result = known.append-next.ensures.sound _ known.in-Some.is in
+    (omega only (known.i.is, known.len.ensures.value, known.loop-i-test.is),
+     rw (next, p, result, old.invariant.1))
+
+pub train-returns-clause-sound {𝓁} : train-returns-clause-sound-goal {𝓁}
+train-returns-clause-sound known out ok =
+    let parsed = known.read-ps.ensures.sound _ _ known.in-Some.is in
+    let finished = known.schedule.ensures.sound _ ok in
+    (known.element-value-5.value, known.element-value-6.value, known.element-value-7.value,
+     known.element-value-8.value, known.element-value-9.value, grind_qf,
+     (grind_qf, grind_qf, grind_qf, grind_qf,
+      known.in-Some.field-0.0, known.in-Some.field-0.1.now,
+      grind_qf, grind_qf, grind_qf, grind_qf))

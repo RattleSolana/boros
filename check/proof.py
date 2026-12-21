@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LIBRARIES = [
     "rattle/" + name for name in (
         "attention", "backward", "batched", "boros", "checkpoint", "classification",
-        "dense", "dense_codec", "graph_math", "graph_packet", "linalg", "momentum",
+        "dense", "dense_codec", "graph_math", "graph_packet", "graph_steps", "linalg", "momentum",
         "objective", "optim", "optim_packet", "parallel", "routing", "sequential", "tape",
     )
 ] + [
@@ -26,6 +26,7 @@ LIBRARIES = [
 ]
 PROGRAMS = [
     "examples/graph",
+    "examples/graph_train",
     "examples/products",
     "examples/dense_net",
     "examples/dense_verify",
@@ -52,6 +53,48 @@ PROGRAMS = [
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
+    (
+        "rattle/graph_steps/src/lib.rt",
+        "nodes.push(Node::input(copy, 2))",
+        "nodes.push(Node::input(copy, 0))",
+        "goal fails, where it asks for `known.borrow-push.new ≡ prefix known.args.ps.now (suc known.loop-i.i)`",
+        "disconnecting the live parameters from the training tape",
+    ),
+    (
+        "rattle/graph_steps/src/lib.rt",
+        "Tensor::full(1, 1, 1.0)",
+        "Tensor::full(1, 1, 0.0)",
+        "goal fails, where it asks for `gs ≡ backward known.in-Some.field-0.0 unit_seed`",
+        "zeroing the reverse seed for the training loss",
+    ),
+    (
+        "rattle/graph_steps/src/lib.rt",
+        "maybe(1.0e-6)",
+        "maybe(1.0e-3)",
+        "goal returns-then-ratio-lt-clause-sound",
+        "changing the clipping denominator",
+    ),
+    (
+        "rattle/graph_steps/src/lib.rt",
+        "apply(p, g, &s, scale)",
+        "apply(p, g, &s, 1.0)",
+        "goal returns-clause-sound",
+        "ignoring the clipping factor during an update",
+    ),
+    (
+        "rattle/graph_steps/src/lib.rt",
+        "if tail.len() != 0",
+        "if tail.len() > 8",
+        "goal returns-clause-sound",
+        "allowing an extra word after a training schedule",
+    ),
+    (
+        "examples/graph_train/src/main.rt",
+        "changes(&expected, claim)",
+        "changes(claim, claim)",
+        "goal returns-clause-sound",
+        "reporting an all-zero graph difference without comparing the replay",
+    ),
     (
         "rattle/batched/src/lib.rt",
         "plane(y, count, i, ty)",
@@ -497,6 +540,12 @@ CONTROLS = [
 
 
 def sample(program):
+    if program == "examples/graph_train":
+        # Two steps on p*p with p = 3 and learning rate 1/4.
+        header = struct.pack("<4sHHBBdHHd", b"GTR1", 1, 2, 0, 0, -1., 1, 1, 3)
+        graph = struct.pack("<HBB4H", 1, 3, 0, 0, 0, 1, 1)
+        rule = struct.pack("<HH8d", 1, 1, .25, 1, 0, 0, 1e-8, 0, 1, 1)
+        return header + (graph + rule)*2
     if program == "examples/graph":
         # x = 3, z = x*x and dz = -2. Both edges contribute to dx.
         header = struct.pack("<4sHBB", b"GRF1", 2, 1, 0)
@@ -563,6 +612,8 @@ def sample(program):
 
 
 def output(program):
+    if program == "examples/graph_train":
+        return struct.pack("<3d", 9, 2.25, .75)
     if program == "examples/graph":
         return struct.pack("<3d", 3, -12, 9)
     if program == "examples/dense_diff":
@@ -632,7 +683,7 @@ def check(rattle, work, artifacts):
             if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net",
                           "momentum_fit", "linear_fit", "indexed_fit", "indexed_verify_net",
                           "permutation", "classify_net", "dense_net", "dense_verify",
-                          "dense_diff", "dense_predict", "graph"):
+                          "dense_diff", "dense_predict", "graph", "graph_train"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
                     raise RuntimeError(f"Review the new verdict before updating the {target} pin")

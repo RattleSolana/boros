@@ -1,0 +1,54 @@
+{
+  "checkpoint_sha256": "094231a46ef7f5cf6b627d30b6c638a0fe09e1e7df1df8d7752f554b74766800",
+  "example": "sequence",
+  "final_window_edit": {
+    "byte": 0,
+    "element": 9,
+    "field": "exp_avg_sq",
+    "offset": 437288,
+    "parameter": 29,
+    "step": null,
+    "xor": 1
+  },
+  "graph_train_sha256": "6dd5a6246cec1947a0ada1a9e5fed51f03e8edc83355b856159695b0b21241da",
+  "losses_sha256": "1421eb0146272838f9e74897394ae7e108aa229038170168530f2df40ce14b22",
+  "one_bit": {
+    "changed_logits": 3072,
+    "changed_weight_bits": 1,
+    "claim_bytes": 437296,
+    "edited_sha256": "ed230910cf5981563dcd6ba1561c4381cd5f6dc50828a88eac69bb040f018753",
+    "exact_sequences": 512,
+    "file_byte": 438031,
+    "file_bytes": 446472,
+    "first_difference": {
+      "bits": [
+        63
+      ],
+      "byte": 7,
+      "element": 0,
+      "field": "value",
+      "index": [
+        0,
+        0
+      ],
+      "name": "head.weight",
+      "offset": 429383,
+      "parameter": 28,
+      "step": null,
+      "xor": 128
+    },
+    "logits": 30720,
+    "max_absolute_logit_change": 1.6393378597312973,
+    "original_sha256": "1b6f9c3638c95c13d45ff10751b29a2f00264f8a3940df9e746de2aaa4c15b8e",
+    "predictions_sha256": "54b3c58b50dd346a88c269cac192e8afb0d075eeeb8ec514e72f107d87bf68db",
+    "replayed_steps": 8,
+    "request_sha256": "1897e842e8a0d53f42e83af3b95f763575ab860c730ed5c8f79865147dbc6939",
+    "unchanged_digits": 3072,
+    "weight_after": 0.23931426409005194,
+    "weight_before": -0.23931426409005194
+  },
+  "ordered_request_result_sha256": "10f525a1825090a86da6d578e38370ed789a1b5511af05c748f9cfb665ec544c",
+  "replayed_windows": 48,
+  "request_bytes": 1805765856,
+  "steps": 384
+}

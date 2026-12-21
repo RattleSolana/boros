@@ -46,6 +46,8 @@ For custom models, use [`boros.nn` and autograd](docs/autograd.md). The [spiral 
 
 ## Reproduce a result
 
+**[Can you catch a one-bit edit?](examples/graph_train/README.md)** We changed the sign of one Transformer weight. All 3,072 generated digits stayed the same. Replaying the final eight updates located bit 63 of `head.weight[0,0]` from the training request and the edited result alone.
+
 | Model | Held-out result | Independent check |
 | --- | --- | --- |
 | [MNIST](examples/mnist/README.md) | 9,800 of 10,000 images | Replay found [one flipped momentum bit](examples/mnist/evidence.json) even though all 100,000 scores stayed identical. |
@@ -64,6 +66,6 @@ bazel build --jobs=1 --lockfile_mode=error //examples/workflow
 
 The [Rattle example](examples/workflow/src/main.rt) trains a linear model, saves its parameters and proves the result after another step. See the [build guide](docs/build.md) to reproduce the release checks or [start a separate project](docs/new-project.md).
 
-The [proofs](docs/verification.md) specify supported binary64 computations and their input and output bytes. Replay checks a claim against the supplied inputs. It still takes trusted data, a known starting state and a pinned executable to establish what run you checked. In a custom Python loop, the host connects separate checked forward, backward and optimizer requests.
+The [proofs](docs/verification.md) specify supported binary64 computations and their input and output bytes. Replay checks a claim against the supplied inputs. It still takes trusted data, a known starting state and a pinned executable to establish what run you checked. Use [`optimizer.run`](docs/autograd.md#replay-custom-training) to keep forward, backward and optimizer updates together in Rattle.
 
 [Boros source](rattle/README.md) · [Python API](docs/autograd.md) · [Rattle API](docs/api.md) · [Train from CSV or draw a digit](docs/demos.md) · [Signed handoff](examples/handoff/README.md)

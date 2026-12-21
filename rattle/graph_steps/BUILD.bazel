@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "graph_steps",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rattle/boros",
+        "//rattle/checkpoint",
+        "//rattle/dense_codec",
+        "//rattle/optim",
+        "//rattle/optim_packet",
+        "//rattle/tape",
+        "//rattle/graph_packet",
+        "//rattle/linalg",
+        "//rattle/objective",
+        "@rattle//library/std",
+    ],
+)

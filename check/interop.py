@@ -70,6 +70,8 @@ def step(tmp, candle):
     model = SpiralNet()
     st.load_model(model, tmp/"torch.safetensors")
     ref.double()
+    closed = SpiralNet()
+    closed.load_state_dict(model.state_dict())
     x = torch.randn(37, 2, dtype=torch.float64, requires_grad=True)
     y = torch.randn(37, 3, dtype=torch.float64)
     bx = b.tensor(x.detach().tolist(), requires_grad=True)
@@ -87,6 +89,12 @@ def step(tmp, candle):
     opt.step()
     actual.update(model.state_dict())
     st.save_file(actual, tmp/"step.safetensors")
+    run = b.optim.SGD(closed.parameters(), lr=.025).run(
+        b.nn.functional.mse_loss(closed(bx.detach()), by))
+    assert run.verify() and run.losses == (loss.item(),)
+    for name, value in model.state_dict().items():
+        assert closed.state_dict()[name]._node.read() == value._node.read()
+    print("Closed training reproduced every parameter byte and the loss")
 
     r = ref(x)
     error = torch.nn.functional.mse_loss(r, y)

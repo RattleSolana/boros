@@ -81,6 +81,11 @@ assert m.fit(data, epochs=55).predict(x) == y
 m.fit(data, epochs=25).save("first.bnet")
 m.fit(data, epochs=55).save("full.bnet")
 Path("xor.csv").write_text("0,0,0\\n0,1,1\\n1,0,1\\n1,1,0\\n")
+p = boros.tensor(3, requires_grad=True)
+trace = optim.SGD([p], lr=.25).run([p*p, p*p])
+assert trace.losses == (9, 2.25) and p.item() == .75
+head = trace.save("sequence.bgraph")
+assert boros.GraphRun.load("sequence.bgraph", expect=head) == trace
 print(ROOT / "runtime")
 """
 
