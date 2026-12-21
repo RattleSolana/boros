@@ -135,7 +135,7 @@ The [batch product benchmark](../benchmark/graph/README.md) compares the old per
 
 ## Scope and limits
 
-Operations build a graph lazily. A read materializes its result. Backward lowers the reachable graph and its seed to one [GRF1 request](../examples/graph/README.md). A step sends all parameters with gradients as one OPT1 request. This design pays a process startup and serialization cost. In particular, the [dense MNIST timings](../benchmark/mnist/README.md) do not measure this custom loop.
+Operations build a graph lazily. A read materializes its result. Backward lowers the reachable graph and its seed to one [GRF1 request](../examples/graph/README.md). A step sends all parameters with gradients as one OPT1 request. For graph requests up to 16 MiB the Linux host uses anonymous memory files and process-descriptor waits where available. Larger requests use pipes. Both paths enforce a 300-second timeout and require a clean exit. Process startup and serialization still contribute to runtime. In particular, the [dense MNIST timings](../benchmark/mnist/README.md) do not measure this custom loop.
 
 The Rattle programs check the binary64 formulas, shared-edge accumulation and optimizer arithmetic for the bytes supplied. The Python graph builder, layer definitions, choice of edges, initialization, dropout masks, class encoding, offset planning, selection of optimizer coefficients and transfer between requests remain host operations. The runtime checks row maxima and their indices. Python combines row and column results for a flat `argmax`. A signed graph snapshot authenticates saved state. It does not prove the history of the Python loop. The [proof boundary](verification.md#trust-boundary) applies on success.
 

@@ -111,6 +111,7 @@ def test(tmp, verified, interpreter, archive):
     command([python, "-I", "-B", ROOT / "check/checkpoints.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/vision.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/attention.py"], tmp)
+    command([python, "-I", "-B", ROOT / "check/transport.py"], tmp)
     assert runtime.resolve().is_relative_to(venv.resolve())
     command([binary, "resume", "first.bnet", "xor.csv", "--epochs", "30", "--out", "end.bnet"], tmp)
     assert (tmp / "end.bnet").read_bytes() == (tmp / "full.bnet").read_bytes()

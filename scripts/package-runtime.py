@@ -14,7 +14,7 @@ TARGETS = runpy.run_path(str(ROOT / "boros_run/_programs.py"))["TARGETS"]
 FILES = (
     "LICENSE", "NOTICE", "RATTLE_COMPILER.sha256", "RATTLE_REVISION",
     "boros/_version.py", "boros/__init__.py", "boros/__main__.py", "boros/data.py", "boros/network.py", "boros/runtime.py",
-    "boros/_layout.py", "boros/_mask.py", "boros/_graph.py", "boros/tensor.py", "boros/autograd.py",
+    "boros/_transport.py", "boros/_layout.py", "boros/_mask.py", "boros/_graph.py", "boros/tensor.py", "boros/autograd.py",
     "boros/nn/__init__.py", "boros/nn/functional.py", "boros/nn/_spatial.py", "boros/nn/_attention.py",
     "boros/utils/__init__.py", "boros/utils/data.py",
     "boros/safetensors.py", "boros/checkpoints.py",

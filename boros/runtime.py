@@ -11,6 +11,7 @@ import subprocess
 from boros_run._programs import TARGETS as PROGRAMS
 from boros_run.records import digest, require
 from boros_run._resources import ROOT, layer, read, size
+from ._transport import exchange
 
 
 @cache
@@ -47,7 +48,10 @@ def executable(name):
 
 def invoke(path, request):
     try:
-        run = subprocess.run([path], input=request, capture_output=True, timeout=300)
+        if path.name == "graph":
+            run = exchange([path], request, timeout=300)
+        else:
+            run = subprocess.run([path], input=request, capture_output=True, timeout=300)
     except subprocess.TimeoutExpired as exc:
         raise ValueError(f"{path.name} exceeded 300 seconds") from exc
     if run.returncode == 1:
@@ -58,7 +62,7 @@ def invoke(path, request):
 
 def layers(data, widths):
     pos = 0
-    for k, n in zip(widths, widths[1:]):
+    for k, n in zip(widths[:-1], widths[1:], strict=True):
         end = pos + size(k, n)
         layer(data[pos:end], k, n)
         pos = end
