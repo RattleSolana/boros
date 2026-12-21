@@ -45,7 +45,7 @@ cmp examples/graph_train/cnn.json "$run/cnn/evidence.json"
 
 This fetches [UCI Optdigits](../cnn/README.md) or accepts an existing ZIP with `--archive PATH`. All 720 updates in 96 windows reproduce the CNN checkpoint. Both experiments also change one bit of an AdamW second moment and test that replay identifies it.
 
-Add `--keep` to retain every window as a `.bgraph` file. The Transformer requests alone total 1,224,912,096 bytes across the full run. **Keep traces private.** They include training data, labels, model parameters and optimizer buffers. The sequence example always keeps its last request.
+Add `--keep` to retain every window as a `.bgraph` file. The Transformer requests total 790,801,632 bytes across the full run. Column operations reduced that from 1,224,912,096 bytes by replacing repeated element indices with row shapes. The loss history and final checkpoint bytes are unchanged. **Keep traces private.** They include training data, labels, model parameters and optimizer buffers. The sequence example always keeps its last request.
 
 ## What is checked
 
@@ -65,6 +65,7 @@ All numbers are little-endian. A request is limited to 512 MiB. Check the execut
 - In `GTR1` each step starts with a `<H>` count of extra [GRF1 frames](../graph/README.md). The current parameters are the implicit first nodes with flag 2. The extra nodes have flags zero. The last node is a scalar, and its reverse seed is 1. Each parameter then has the [OPT1 rule](../graph/README.md#opt1-optimizer-step) in a `<HH8d>` record.
 - In `GTR2` the initial parameters are followed by all `steps × parameter_count` rules in step-major order, then a single `<H>` frame count and a single set of frames. The runtime reevaluates this graph from the latest parameters on every step. It rejects trailing bytes. The caller supplies the per-update bias correction divisors, just as in `GTR1`.
 - The response holds every pre-update loss in order, followed by each final parameter and its slots, without dimension headers.
+- The worker still accepts older explicit gather and scatter frames. When checking a supplied trace, the Python builder can reconstruct those offsets for compact windows and column operations. Changes to graph structure such as replacing a frozen comparison with a live one produce a new assignment. Old traces remain replayable under their original rules.
 - `DGT1` contains `<4sI>` magic and claim length, the proposed response, then the complete `GTR1` or `GTR2` request. A successful comparison returns the full XOR mask. Only an all-zero mask indicates an exact numerical match.
 
 </details>

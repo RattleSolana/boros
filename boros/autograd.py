@@ -4,7 +4,7 @@
 import struct
 
 from boros_run.records import require
-from ._graph import evaluate, ordered
+from ._graph import evaluate, reverse_order
 from .tensor import Tensor, as_tensor
 
 
@@ -44,7 +44,8 @@ def grad(outputs, inputs, grad_outputs=None, *, retain_graph=False, allow_unused
     require(values and all(isinstance(x, Tensor) and x.requires_grad for x in values),
             "all requested inputs must require gradients")
     nodes = {x._node for x in values}
-    reachable = nodes.intersection(ordered([outputs._node], True))
+    _, active = reverse_order(outputs._node)
+    reachable = nodes.intersection(active)
     require(allow_unused or nodes == reachable, "an input is not connected to this output")
     result = evaluate([outputs._node], seed=seed, requested=reachable, retain_graph=retain_graph)
     return tuple(Tensor._leaf(x.shape, result[x._node]) if x._node in result else None

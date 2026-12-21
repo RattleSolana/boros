@@ -15,12 +15,19 @@ from RattleIeee.Arithmetic use add, div, sqrt
 from RattleIeee.Float use binary64, fin, neg, canonicalize as c
 from RattleIntegers.Integer use pos
 from native.Bool use eqb
-from native.List use length, get_or
-from std.Bool use Bool, cond, false, true
+from RattleIeee.Compare use eq, lt
+from native.List use length, get_or, take, drop
+from std.Bool use Bool, cond, false, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 
 abbrev one : Float
 one = fin false 1 (pos 0)
+
+abbrev select : ℕ → Float → Float → Float
+select op x y =
+    cond (eqb op 30) (cond (lt x y) one zero_f) (
+    cond (eqb op 31) (cond (eq x y) one zero_f) (
+    cond (eq y one) x (cond (eqb op 32) (neg zero_f) zero_f)))
 
 abbrev pub point : ℕ → Float → Float → Float
 point op x y =
@@ -29,7 +36,8 @@ point op x y =
     cond (eqb op 15) (ln64 x) (
     cond (eqb op 16) (sqrt binary64 (c x)) (
     cond (eqb op 17) (tanh x) (
-    cond (eqb op 18) (div binary64 one (add binary64 one (exp64 (neg x)))) (neg x))))))
+    cond (eqb op 18) (div binary64 one (add binary64 one (exp64 (neg x)))) (
+    cond (eqb op 19) (neg x) (select op x y)))))))
 
 mod _ (op : ℕ) (xs ys : List Float) where
   abbrev pub mapped : ℕ → List Float
@@ -63,8 +71,32 @@ expand x m = (m, x.1, broadcast_rows m x.2)
 abbrev negative : Matrix → Matrix
 negative x = pointwise 19 x x
 
+mod _ (prefix : List Float) (value : Float) where
+  abbrev pub copies : ℕ → List Float
+  copies zero = prefix
+  copies (suc j) = copies j ++ [ value ]
+
+mod _ (xs : List Float) (n : ℕ) where
+  abbrev pub expand_cols : ℕ → List Float
+  expand_cols zero = []
+  expand_cols (suc i) = copies (expand_cols i) (get_or xs i zero_f) n
+
+  abbrev pub totals : ℕ → List Float
+  totals zero = []
+  totals (suc i) = totals i ++ [ sum (take n (drop (i * n) xs)) ]
+
+abbrev pub columns : Matrix → ℕ → ℕ → Matrix
+columns x m n = (m, n, expand_cols x.2 n m)
+
+abbrev pub row_totals : Matrix → ℕ → ℕ → Matrix
+row_totals x rows cols = (rows, cols, totals x.2 x.1 x.0)
+
 abbrev pub forward : ℕ → Matrix → Matrix → ℕ → ℕ → Matrix
 forward op x y m n =
+    cond (eqb op 34) (columns x m n) (
+    cond (eqb op 35) (row_totals x m n) (
+    cond (eqb op 36) (m, n, filled (m * n) (get_or x.2 0 zero_f)) (
+    cond (eqb op 30 || eqb op 31 || eqb op 32) (pointwise op x y) (
     cond (eqb op 27) x (
     cond (eqb op 26) (masked x y) (
     cond (eqb op 25) (batch x y x.1 y.0 false false) (
@@ -83,7 +115,7 @@ forward op x y m n =
     cond (eqb op 10) (expand x m) (
     cond (eqb op 11) (row_sum x) (
     cond (eqb op 12) (normalized x false) (
-    cond (eqb op 13) (normalized x true) (pointwise op x x)))))))))))))))))))
+    cond (eqb op 13) (normalized x true) (pointwise op x x)))))))))))))))))))))))
 
 abbrev pub repeated : Matrix → Matrix
 repeated x = flip (expand (row_sum (flip x)) x.1)
@@ -100,6 +132,10 @@ activation_vjp z g false = times g (minus (fill z one) (times z z))
 
 abbrev pub left : ℕ → Matrix → Matrix → Matrix → Matrix → Matrix
 left op x y z g =
+    cond (eqb op 34) (row_totals g x.0 x.1) (
+    cond (eqb op 35) (columns g x.0 x.1) (
+    cond (eqb op 36) (1, 1, filled (1 * 1) (sum g.2)) (
+    cond (eqb op 32) (pointwise 33 g y) (
     cond (eqb op 26) (softmax_vjp z g) (
     cond (eqb op 25) (batch g y x.1 y.0 false true) (
     cond (eqb op 22) (split x y g false) (
@@ -121,14 +157,15 @@ left op x y z g =
     cond (eqb op 15) (pointwise 5 g x) (
     cond (eqb op 16) (pointwise 5 g (plus z z)) (
     cond (eqb op 17) (activation_vjp z g false) (
-    cond (eqb op 18) (activation_vjp z g true) (negative g))))))))))))))))))))))
+    cond (eqb op 18) (activation_vjp z g true) (negative g))))))))))))))))))))))))))
 
 abbrev pub right : ℕ → Matrix → Matrix → Matrix → Matrix → Matrix
 right op x y z g =
+    cond (eqb op 32) (fill y zero_f) (
     cond (eqb op 26) (fill y zero_f) (
     cond (eqb op 25) (batch x g x.1 y.0 true false) (
     cond (eqb op 22) (split x y g true) (
     cond (eqb op 1) g (
     cond (eqb op 2) (negative g) (
     cond (eqb op 3) (times g x) (
-    cond (eqb op 4) (mm (flip x) g) (negative (times (pointwise 5 g y) z))))))))
+    cond (eqb op 4) (mm (flip x) g) (negative (times (pointwise 5 g y) z)))))))))

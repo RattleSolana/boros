@@ -124,6 +124,7 @@ def test(tmp, verified, interpreter, archive):
     command([python, "-I", "-B", ROOT / "check/param_groups.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/initialization.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/robust.py"], tmp)
+    command([python, "-I", "-B", ROOT / "check/where.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/transformer.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/recurrent.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/packed.py"], tmp)

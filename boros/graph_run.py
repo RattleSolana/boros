@@ -8,7 +8,7 @@ from boros_run.records import (
     decode_record, digest, encode, fields, read, require, unhex, unique_write,
 )
 from . import _session, optim, runtime
-from ._graph import MAX_NODES, Op, frame, matrix, ordered
+from ._graph import MAX_NODES, Op, frame, matrix, reverse_order
 from .data import MAX_UPDATES, integer, number
 from .network import _signature_tools
 from .tensor import Tensor
@@ -220,8 +220,8 @@ def train(optimizer, losses, max_grad_norm, verify, repeat):
         require(steps < 65535, "graph run exceeds 65,535 steps")
         require(isinstance(loss, Tensor) and loss.numel() == 1 and loss.requires_grad
                 and not loss.is_leaf, "expected a differentiable scalar loss expression")
-        nodes = ordered([loss._node], True)
-        participants = {node for node in nodes if node.op == Op.INPUT and node.tracked}
+        nodes, gradients = reverse_order(loss._node)
+        participants = {node for node in gradients if node.op == Op.INPUT}
         if steps == 0:
             active = [p for p in optimizer._params if p._node in participants]
             require(active and len(active) == len(participants),

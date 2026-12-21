@@ -21,6 +21,18 @@ fn scalar(op: u8, x: f64, y: f64) -> Option<f64>
         return number(one / (one + maybe((-x).exp())));
     }
     if op == 19 { return Some(-x); }
+    if op == 30 { return Some(if x < y { 1.0 } else { 0.0 }); }
+    if op == 31 { return Some(if x == y { 1.0 } else { 0.0 }); }
+    // Two complementary gates add to the selected branch, including -0.
+    // The private pullback opcode instead writes positive zeros.
+    if op == 32 {
+        if y == 1.0 { return Some(x); }
+        if y == 0.0 { return Some(-0.0); }
+    }
+    if op == 33 {
+        if y == 1.0 { return Some(x); }
+        if y == 0.0 { return Some(0.0); }
+    }
     None
 }
 
@@ -62,12 +74,71 @@ fn fill(x: &Tensor, value: f64) -> Option<Tensor>
     Tensor::full(x.rows(), x.cols(), value)
 }
 
+// Keep the logical row order while removing per-element index payloads.
+// The reduction uses the same left fold as a dense scatter into each row.
+fn append_copies(prefix: Vec<f64>, value: f64, count: usize) -> Vec<f64>
+    requires width { count ≤ 4096 }
+    ensures { result ≡ specs.copies prefix value count }
+{
+    let mut out = prefix;
+    let mut j = 0;
+    while j < count {
+        out.push(value);
+        j += 1;
+    }
+    out
+}
+
+fn columns(x: &Tensor, m: usize, width: usize) -> Option<Tensor>
+    ensures sound {
+        (v : specs.Matrix) → result ≡ Some v → v ≡ specs.columns x.now m width
+    }
+{
+    if m > 4096 || width == 0 || width > 4096 { return None; }
+    let values = x.values();
+    if values.len() != m { return None; }
+    let mut xs = Vec::with_capacity(m * width);
+    let mut i = 0;
+    while i < m {
+        xs = append_copies(xs, values[i], width);
+        i += 1;
+    }
+    Tensor::from_vec(xs, m, width)
+}
+
+fn row_totals(x: &Tensor, rows: usize, cols: usize) -> Option<Tensor>
+    ensures sound {
+        (v : specs.Matrix) → result ≡ Some v → v ≡ specs.row_totals x.now rows cols
+    }
+{
+    let m = x.rows();
+    let n = x.cols();
+    if m > 4096 || n > 4096 { return None; }
+    let values = x.values();
+    let mut xs = Vec::with_capacity(m);
+    let mut i = 0;
+    while i < m {
+        if i * n + n > values.len() { return None; }
+        let input = batched::plane(values, n, i);
+        xs.push(linalg::sum(input));
+        i += 1;
+    }
+    Tensor::from_vec(xs, rows, cols)
+}
+
 /// Arithmetic nodes and concatenation take two inputs. Route nodes live on the tape.
 pub fn forward(op: u8, x: &Tensor, y: &Tensor, m: usize, n: usize) -> Option<Tensor>
     ensures sound {
         (z : specs.Matrix) → result ≡ Some z → z ≡ specs.forward op x.now y.now m n
     }
 {
+    if op == 34 { return columns(x, m, n); }
+    if op == 35 { return row_totals(x, m, n); }
+    if op == 36 {
+        if x.values().len() != 1 { return None; }
+        return Tensor::full(m, n, x.values()[0]);
+    }
+    if op == 30 || op == 31 || op == 32 { return pointwise(op, x, y); }
     if op == 27 { return copy(x); }
     if op == 26 { return attention::softmax(x, y); }
     if op == 25 { return batched::batch(x, y, x.cols(), y.rows(), false, false); }
@@ -142,6 +213,10 @@ pub fn left(op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<Te
             out ≡ specs.left op x.now y.now z.now g.now
     }
 {
+    if op == 34 { return row_totals(g, x.rows(), x.cols()); }
+    if op == 35 { return columns(g, x.rows(), x.cols()); }
+    if op == 36 { return Tensor::full(1, 1, g.sum()); }
+    if op == 32 { return pointwise(33, g, y); }
     if op == 26 { return softmax_vjp(z, g); }
     if op == 25 { return batched::batch(g, y, x.cols(), y.rows(), false, true); }
     if op == 22 { return routing::split(x, y, g, false); }
@@ -179,6 +254,7 @@ pub fn right(op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<T
             out ≡ specs.right op x.now y.now z.now g.now
     }
 {
+    if op == 32 { return fill(y, 0.0); }
     if op == 26 { return fill(y, 0.0); }
     if op == 25 { return batched::batch(x, g, x.cols(), y.rows(), true, false); }
     if op == 22 { return routing::split(x, y, g, true); }

@@ -10,7 +10,7 @@
     "step": null,
     "xor": 1
   },
-  "graph_train_sha256": "a2b8eb9a781ff2744a877fdde84c214f206b66a1567b97016fc3f407c82b0a82",
+  "graph_train_sha256": "3965c5cc4755ebdf7dbe035c648ab44aa01649ed109b35b0dd534d077a39b344",
   "losses_sha256": "1421eb0146272838f9e74897394ae7e108aa229038170168530f2df40ce14b22",
   "one_bit": {
     "changed_logits": 3072,
@@ -42,13 +42,13 @@
     "original_sha256": "1b6f9c3638c95c13d45ff10751b29a2f00264f8a3940df9e746de2aaa4c15b8e",
     "predictions_sha256": "54b3c58b50dd346a88c269cac192e8afb0d075eeeb8ec514e72f107d87bf68db",
     "replayed_steps": 8,
-    "request_sha256": "fa5b7cf76fbe47b7b7cf130d068cb6b16ee245cdbbee91b407cb007563352a21",
+    "request_sha256": "44373b4c33644f5b9d34894ad1f5a7364a1ac8e3627e58aa5463399e98191ff8",
     "unchanged_digits": 3072,
     "weight_after": 0.23931426409005194,
     "weight_before": -0.23931426409005194
   },
-  "ordered_request_result_sha256": "ed4fd90e567eccc467b393cc45fac097be3a233b8c5cbee9a3c7d223f872cd85",
+  "ordered_request_result_sha256": "0928977e41a073017cd9e7ddb8a5b6ba63f6d4288025e1dd10208c7e5ca1f5ab",
   "replayed_windows": 48,
-  "request_bytes": 1224912096,
+  "request_bytes": 790801632,
   "steps": 384
 }

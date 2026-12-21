@@ -54,6 +54,8 @@ For larger dense products, [the tiled kernel](../rattle/linalg/proofs/Tiled.antt
 
 [Sparse products](../rattle/linalg/proofs/Sparse.antt) scan four coefficients at a time and reuse one scratch row. If the first 16 entries contain at least 12 nonzeros, the row takes the dense path. Otherwise rows with at most 75% nonzeros can reuse an ordered list of coefficients across the output columns. Two independent groups of 16 can share one traversal of this list. For eligible weight gradients, [the transpose proof](../rattle/linalg/proofs/Left.antt) relates each strided column read to the corresponding entry of a materialized transpose. The kernel can gather the nonzero coefficients of that column directly. The contract requires exact equality with the same scalar left fold for every permitted right-hand matrix. [The zero-product lemma](../rattle/linalg/proofs/Zero.antt) handles both signs of zero. Starting at positive zero, an addition cannot produce negative zero because nonzero differences of representable binary64 values are at least one subnormal unit apart. An individual product can still round to negative zero. Only coefficients that compare equal to zero are omitted.
 
+[Graph arithmetic](../rattle/graph_math/specs/Lib.antt) specifies binary64 comparisons and conditional selection. The [tape](../rattle/tape/specs/Lib.antt) excludes both parents of a comparison from its reverse pass. A selection gate passes a cotangent to its numeric input only at selected positions. Column reduction specifies a left-to-right sum for each row. Python chooses which operations to emit, including the shape and the two gates used for `where`.
+
 | Quantity | Maximum absolute magnitude |
 | --- | --- |
 | General tensor operand | 2^500 |

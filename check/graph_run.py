@@ -356,6 +356,31 @@ class Closed(TestCase):
         with self.assertRaisesRegex(ValueError, "assignment differs"):
             job(changed)
 
+    def test_column_operations_and_legacy_assignment(self):
+        def job(verify=None):
+            p = nn.Parameter(b.arange(5).reshape(1, 5, 1))
+            scalar = nn.Parameter(.5)
+            rule = optim.AdamW([p, scalar], lr=.01)
+            x = p.expand(1, 5, 62) * scalar
+            loss = (x.sum(-1).square() + x.mean(-1)).mean()
+            return rule.run([loss, loss, loss], verify=verify)
+
+        def explicit(x, shape, steps, base=0, *, reduce=False):
+            from boros._layout import offsets
+            dims = x.shape if reduce else shape
+            return x._route(shape, offsets(dims, steps, base), reduce=reduce)
+
+        with patch("boros.tensor.Tensor._strided", explicit):
+            legacy = job()
+        current = job()
+        self.assertLess(len(current.request), len(legacy.request)//2)
+        self.assertEqual(current.result, legacy.result)
+        self.assertEqual(job(current), current)
+        self.assertEqual(job(legacy), legacy)
+        changed = b.GraphRun(toggle(legacy.request, 250), legacy.result)
+        with self.assertRaisesRegex(ValueError, "assignment differs"):
+            job(changed)
+
     def test_no_partial_publish(self):
         p, q = nn.Parameter(2.), nn.Parameter(4.)
         rule = optim.AdamW([p, q])

@@ -8,7 +8,7 @@
 use boros::Tensor;
 
 // The tensor invariant already bounds every entry of this borrowed block.
-fn plane(xs: &[f64], size: usize, i: usize) -> &[f64]
+pub fn plane(xs: &[f64], size: usize, i: usize) -> &[f64]
     requires fits { i * size + size ≤ length xs.now }
     requires finite { specs.all_moderate xs.now }
     ensures { result.now ≡ take size (drop (i * size) xs.now) }

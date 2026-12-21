@@ -52,6 +52,14 @@ All multi-byte fields are little-endian. Dimensions are 1 through 4,096. Each te
 | 26 | Row softmax over positive entries of a detached mask |
 | 27 | Stop gradient. Copy the live input without a reverse edge |
 | 28, 29 | Read contiguous row windows, spread and sum row windows |
+| 30, 31 | Elementwise less-than, equality, yielding detached zeros and ones |
+| 32 | Pass the left value when the right flag is one, otherwise emit negative zero |
+| 34, 35 | Repeat each input element across a row, sum each input row |
+| 36 | Broadcast one scalar to the output shape |
+
+Opcodes 30 and 31 require equal-shaped operands. They reject output gradient requests. Opcode 32 requires a detached flag matrix of the same shape, containing only zeros or ones. Only its left operand receives a gradient. Two complementary gates can be added without losing the sign of a selected zero. The internal pullback uses positive zero on inactive positions. Opcode 33 is reserved and rejected on the wire.
+
+Opcode 34 requires one input element for each output row. Opcode 35 requires one output element for each input row. It sums left to right from positive zero. Their pullbacks exchange those roles. Opcode 36 accepts a single input element. Its pullback sums the seed in row-major order. These three opcodes require no index payload.
 
 For opcode 25, stack the rows of all left planes to make a `(B*M, K)` matrix and all right planes to make a `(B*K, N)` matrix. The result has shape `(B*M, N)`. Both stacked heights must be divisible by the inferred batch count `B = right.rows / left.cols`. The right height must also divide exactly by the inner extent. Each plane uses its own operands and cotangents.
 

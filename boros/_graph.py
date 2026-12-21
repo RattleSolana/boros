@@ -3,7 +3,7 @@
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum
 import math
 import struct
@@ -47,6 +47,13 @@ class Op(IntEnum):
     STOP_GRADIENT = 27
     WINDOW = 28
     SPREAD = 29
+    LT = 30
+    EQ = 31
+    GATE = 32
+    # 33 is reserved for the gate pullback inside graph_math.
+    BROADCAST_COLS = 34
+    SUM_COLS = 35
+    EXPAND_SCALAR = 36
 
 
 def is_grad_enabled():
@@ -87,6 +94,12 @@ class Node:
     replaced: bool = False
     offsets: bytes = b""
 
+    # A comparison or stopped gradient may still depend on current parameters.
+    live: bool = field(init=False)
+
+    def __post_init__(self):
+        self.live = self.tracked or any(parent.live for parent in self.parents)
+
     def read(self):
         if self.data is None:
             evaluate([self])
@@ -106,8 +119,6 @@ def ordered(outputs, reverse):
             continue
         if reverse and node.replaced:
             raise RuntimeError("a value needed for backward changed after the forward pass")
-        if reverse and node.released:
-            raise RuntimeError("graph already freed; use retain_graph=True on the first backward")
         if not after and node.parents and (reverse or node.data is None):
             stack.append((node, True))
             stack.extend((parent, False) for parent in reversed(node.parents))
@@ -118,6 +129,19 @@ def ordered(outputs, reverse):
         order.append(node)
         visited.add(node)
     return order
+
+
+def reverse_order(output):
+    """Keep forward dependencies but only follow differentiable edges for gradients."""
+    nodes = ordered([output], True)
+    active = {output}
+    for node in reversed(nodes):
+        if node not in active:
+            continue
+        if node.released:
+            raise RuntimeError("graph already freed; use retain_graph=True on the first backward")
+        active.update(parent for parent in node.parents if parent.tracked)
+    return nodes, active
 
 
 def invoke(packet, expected):
@@ -139,6 +163,14 @@ def frame(request, ids, node, flags, *, cached=False, expected=None):
         b = ids[node.parents[-1]]
     ids[node] = len(ids)
     payload = node.data if op == Op.INPUT else node.offsets
+    if expected is not None and op in (Op.BROADCAST_COLS, Op.SUM_COLS, Op.EXPAND_SCALAR):
+        # A pre-column trace uses row-major u32 offsets. Trust only its
+        # choice of encoding and reconstruct the mapping independently.
+        explicit = Op.SCATTER if op == Op.SUM_COLS else Op.GATHER
+        if len(request) < len(expected) and expected[len(request)] == explicit:
+            dims = node.parents[0].shape if op == Op.SUM_COLS else node.shape
+            payload = offsets(matrix(dims), (int(op != Op.EXPAND_SCALAR), 0))
+            op = explicit
     if expected is not None and op in (Op.WINDOW, Op.SPREAD) and len(request) < len(expected):
         # Older assignments used explicit u32 offsets. Only select the
         # encoding from the reference. Derive every index from this graph.
@@ -157,16 +189,16 @@ def evaluate(outputs, *, seed=None, requested=None, retain_graph=False):
     """Return raw cotangents. Publish nothing until the full run succeeds."""
     reverse = seed is not None
     require(outputs and (not reverse or len(outputs) == 1), "expected one reverse target")
-    nodes = ordered(outputs, reverse)
+    nodes, active = reverse_order(outputs[0]) if reverse else (ordered(outputs, False), set())
     wanted = set(outputs)
     ids = {}
     request = bytearray(struct.pack("<4sHBB", b"GRF1", len(nodes), reverse, 0))
     layout = []
     size = 0
     for node in nodes:
-        value = node in wanted or (node.retain and reverse)
+        value = node in wanted or (node.retain and node in active)
         if requested is None:
-            grad = reverse and node.tracked and (node.op == Op.INPUT or node.retain)
+            grad = node in active and (node.op == Op.INPUT or node.retain)
         else:
             grad = node in requested
         flags = int(value) + 2*int(grad)
@@ -188,7 +220,7 @@ def evaluate(outputs, *, seed=None, requested=None, retain_graph=False):
             grads[node] = raw[pos:pos+n]
             pos += n
     if reverse and not retain_graph:
-        for node in nodes:
-            if node.parents and node.tracked:
+        for node in active:
+            if node.parents:
                 node.released = True
     return grads

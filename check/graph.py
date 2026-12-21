@@ -217,6 +217,46 @@ def check(binary):
     assert out == (0, -.25, .25, 0, 0, 0, -.5, 0, .5, 0, .5, .5, 0, 0, 0, .5, 0, .5)
     run(graph(scores, leaf(visible, (3, 3)), masked, seed=list(range(9))), True)
     run(graph(scores, leaf(visible, (1, 9), 0), masked, seed=list(range(9))), True)
+    # Comparisons observe the current values, including both signs of zero.
+    # A gate must select its branch without changing that branch's zero sign.
+    s6 = (1, 6)
+    values = [-0.0, 0.0, 1, -1, 5e-324, -5e-324]
+    zeros = leaf([0.0] * 6, s6, 0)
+    flags = [0.0, 0.0, 0.0, 1, 0.0, 1]
+    less = frame(30, 1, s6, 0, 1)
+    same = frame(31, 1, s6, 0, 1)
+    assert run(graph(leaf(values, s6, 0), zeros, less)) == numbers(flags)
+    assert run(graph(leaf(values, s6, 0), zeros, same)) == numbers([1, 1, 0, 0, 0, 0])
+    cot = [-0.0, 0.0, 2, -2, 3, -3]
+    selected = frame(32, 1, s6, 0, 2)
+    assert run(graph(leaf(values, s6), zeros, less, selected, seed=cot)) == numbers(
+        [0, 0, 0, -2, 0, -3] + flags + [-0.0, -0.0, -0.0, -1, -0.0, -5e-324])
+    assert run(graph(leaf(values, s6), zeros, same, selected, seed=cot)) == numbers(
+        [-0.0, 0.0, 0, 0, 0, 0] + [1, 1, 0, 0, 0, 0] + values[:2] + [-0.0] * 4)
+    # A condition alone is no path to a requested gradient.
+    run(graph(leaf(values, s6), leaf([0] * 6, s6), less, selected, seed=cot), True)
+    for op in (30, 31):
+        run(graph(zeros, zeros, frame(op, 2, s6, 0, 1), seed=cot), True)
+    for op in (30, 31, 32, 33):
+        run(graph(zeros, leaf(values, (3, 2), 0), frame(op, 1, s6, 0, 1)), True)
+    for bad in (-1.0, 0.5, 1.0 + 2**-52, 5e-324):
+        run(graph(zeros, leaf([bad] * 6, s6, 0), frame(32, 1, s6, 0, 1)), True)
+    run(graph(zeros, zeros, frame(33, 1, s6, 0, 1)), True)
+    run(graph(zeros, leaf(flags, s6), frame(32, 1, s6, 0, 1), seed=cot), True)
+    # Column broadcast and its transpose preserve flat layouts. The first
+    # example distinguishes ordered accumulation from pairwise summation.
+    lines = (2, 4)
+    top = [2**53, 1., -2**53, 3.]
+    low = [-0., -3., 2., 5.]
+    assert run(graph(leaf([-0., 2.], (1, 2)), frame(34, 1, lines),
+                     seed=top + low)) == numbers([3, 4] + [-0.] * 4 + [2.] * 4)
+    assert run(graph(leaf(top + low, lines), frame(35, 1, (1, 2)),
+                     seed=[-0., -5.])) == numbers([-0.] * 4 + [-5.] * 4 + [3., 4.])
+    assert run(graph(leaf([-0.], (1, 1)), frame(36, 1, lines),
+                     seed=top + low)) == numbers([7.] + [-0.] * 8)
+    for op in (34, 35, 36):
+        run(graph(leaf(top + low, lines, 0), frame(op, 1, (1, 3))), True)
+        run(graph(zeros, zeros, frame(op, 1, (1, 1), 0, 1)), True)
     # A repeated operand, two branches, a disconnected constant and an
     # intermediate cotangent all coexist. The last node is x*x + x.
     s = (1, 1)

@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Prim.Native.Nat use ℕ, suc
-from Rattle.graph_math.crate.needs use mapped-loop-i-preserved-goal
+from Rattle.graph_math.crate.needs use mapped-loop-i-preserved-goal, columns-loop-i-preserved-goal
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.linalg.specs use Float, zero_f
 from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append
@@ -25,3 +25,11 @@ mapped-loop-i-preserved known =
     let value = known.scalar-z.ensures.sound _ known.in-Some.is in
     (omega only (known.i.is, known.loop-i-test.is),
      rw (next, x, y, known.push.ensures.value, value, old.invariant.1))
+
+pub columns-loop-i-preserved {𝓁} : columns-loop-i-preserved-goal {𝓁}
+columns-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let x = found known.values-values.result.now old.i known.element-values.value known.element-values.is in
+    (omega only (known.i.is, known.loop-i-test.is),
+     rw (next, x, known.append_copies-xs.ensures.value, old.invariant.1))

@@ -224,6 +224,27 @@ CONTROLS = [
     ),
     (
         "rattle/graph_math/src/lib.rt",
+        "if op == 30 { return Some(if x < y",
+        "if op == 30 { return Some(if y < x",
+        "goal returns-then-op-eq30-clause-sound",
+        "reversing a live comparison",
+    ),
+    (
+        "rattle/graph_math/src/lib.rt",
+        "return pointwise(33, g, y)",
+        "return pointwise(33, g, x)",
+        "goal returns-then-op-eq32-clause-sound",
+        "using the data as a gate in the pullback",
+    ),
+    (
+        "rattle/graph_math/src/lib.rt",
+        "batched::plane(values, n, i)",
+        "batched::plane(values, n, 0)",
+        "goal loop-i-preserved",
+        "summing the first row in place of every row",
+    ),
+    (
+        "rattle/graph_math/src/lib.rt",
         "routing::split(x, y, g, true)",
         "routing::split(x, y, g, false)",
         "goal returns-then-op-eq22-clause-sound",

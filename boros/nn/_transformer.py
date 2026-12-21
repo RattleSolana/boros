@@ -22,6 +22,8 @@ def _pad(mask, extra):
     if not extra or mask is None:
         return mask
     if isinstance(mask, Mask):
+        if mask._flags is not None:
+            return Mask._live(cat((mask._tensor(), zeros((*mask.shape[:-1], extra))), -1))
         n = mask.shape[-1]
         data = b"".join(mask._bits[i:i+n] + bytes(extra) for i in range(0, mask.numel(), n))
         return Mask._make((*mask.shape[:-1], n+extra), data)

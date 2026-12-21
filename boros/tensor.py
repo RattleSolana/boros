@@ -89,10 +89,11 @@ def _indices(index, size, *, negative=False):
 
 def _result(op, shape, *inputs, offsets=b""):
     shape = _shape(shape)
-    tracked = op != Op.ARGMAX and is_grad_enabled() and any(x.requires_grad for x in inputs)
+    recording = is_grad_enabled() and op != Op.ARGMAX
+    tracked = recording and any(x.requires_grad for x in inputs)
     # A no_grad subgraph may later meet the same leaf through a tracked path.
     # Cut it here so the checked tape cannot propagate through that edge.
-    parents = tuple(x._node if tracked or not x.requires_grad else x.detach()._node
+    parents = tuple(x._node if recording or not x._node.live else x.detach()._node
                     for x in inputs)
     return Tensor._from(Node(op, shape, parents, tracked, offsets=offsets))
 
@@ -198,7 +199,7 @@ class Tensor:
         # detached view of a mutable leaf must keep its original value.
         if self.requires_grad and is_grad_enabled():
             return self.clone()
-        return self.detach() if self.requires_grad or self.is_leaf else self
+        return self.detach() if self.is_leaf or (self._node.live and not is_grad_enabled()) else self
 
     def _reshape_if_needed(self, shape):
         """Internal layout changes need no extra edge when the shape already fits."""
@@ -290,7 +291,18 @@ class Tensor:
         return _result(op, shape, self, offsets=positions)
 
     def _compare(self, other, op):
-        left, right = _pair(self, other)
+        if self._node.live and is_grad_enabled() and type(other) in (int, float):
+            left, right = self, _constant(self.shape, other)
+        else:
+            left, right = _pair(self, other)
+        if is_grad_enabled() and (left._node.live or right._node.live):
+            # Comparisons read current values without creating reverse edges.
+            if op in (float.__gt__, float.__le__):
+                left, right = right, left
+            code = Op.EQ if op in (float.__eq__, float.__ne__) else Op.LT
+            flags = Tensor._from(Node(code, left.shape, (left._node, right._node), False))
+            mask = Mask._live(flags)
+            return ~mask if op in (float.__ne__, float.__ge__, float.__le__) else mask
         x = memoryview(left._node.read()).cast("d")
         y = memoryview(right._node.read()).cast("d")
         return Mask._make(left.shape, bytes(map(op, x, y)))
@@ -315,16 +327,30 @@ class Tensor:
 
     lt, le, gt, ge = __lt__, __le__, __gt__, __ge__
 
+    def where(self, condition, other):
+        return where(condition, self, other)
+
     def masked_fill(self, mask, value):
         require(isinstance(mask, Mask), "expected a boolean mask")
-        bits = mask.expand(self.shape)._bits
-        offsets = array("I", (layout.PADDING if v else i for i, v in enumerate(bits)))
-        out = self._route(self.shape, offsets.tobytes())
+        if isinstance(value, Tensor):
+            require(value.ndim == 0, "expected a scalar fill value")
+            return where(mask, value, self)
         value = number("fill value", value)
+        if mask._flags is not None:
+            return where(mask, value, self)
+        shape = layout.broadcast(self.shape, mask.shape)
+        x = self if self.shape == shape else self._broadcast_to(shape)
+        bits = mask.expand(shape)._bits
+        offsets = array("I", (layout.PADDING if v else i for i, v in enumerate(bits))).tobytes()
+        # PADDING emits +0. Keep the common zero fill to one gather. Two
+        # negations flip just the emitted zero when the requested fill is -0.
+        if not value and math.copysign(1., value) < 0:
+            return -(-x)._route(shape, offsets)
+        out = x._route(shape, offsets)
         if not value:
             return out
-        raw = array("d", (value if v else 0.0 for v in bits)).tobytes()
-        return out + Tensor._leaf(self.shape, raw)
+        raw = array("d", (value if v else -0.0 for v in bits)).tobytes()
+        return out + Tensor._leaf(shape, raw)
 
     def tril(self, diagonal=0):
         require(self.ndim >= 2 and type(diagonal) is int, "expected a matrix and integer diagonal")
@@ -338,6 +364,20 @@ class Tensor:
         dims = self.shape if reduce else shape
         stride = layout.row_window(dims, steps)
         if stride is None:
+            # A common rank-3+ layer-normalization pair is one scalar
+            # per physical row, repeated or reduced across the last axis.
+            if base == 0 and dims and steps[-1] == 0:
+                if not reduce and self.numel() == 1:
+                    return _result(Op.EXPAND_SCALAR, shape, self)
+                count = math.prod(shape) if reduce else self.numel()
+                rows, width = matrix(dims)
+                expected = layout.strides(dims[:-1]) + (0,)
+                if count == rows and width == dims[-1] and all(
+                    d == 1 or step == wanted
+                    for d, step, wanted in zip(dims, steps, expected, strict=True)
+                ):
+                    op = Op.SUM_COLS if reduce else Op.BROADCAST_COLS
+                    return _result(op, shape, self)
             return self._route(shape, layout.offsets(dims, steps, base), reduce=reduce)
         op = Op.SPREAD if reduce else Op.WINDOW
         return _result(op, shape, self, offsets=struct.pack("<II", base, stride))
@@ -347,10 +387,13 @@ class Tensor:
             require(key.ndim and key.shape == self.shape[:key.ndim], "mask must match leading axes")
             tail = self.shape[key.ndim:]
             size = math.prod(tail)
-            count = sum(key._bits)
+            # Boolean indexing has a data-dependent output shape. Snapshot
+            # the selected positions once, including for a live comparison.
+            bits = key._bits
+            count = sum(bits)
             shape = _shape((count, *tail))
             offsets = array("I")
-            for i, bit in enumerate(key._bits):
+            for i, bit in enumerate(bits):
                 if bit:
                     offsets.extend(range(i*size, (i+1)*size))
             return self._route(shape, offsets.tobytes())
@@ -698,6 +741,56 @@ class Tensor:
             return Maximum(self._rows(Op.MAX, dim, keepdim), self.argmax(dim, keepdim))
         best = self._reshape_if_needed(matrix(self.shape))._rows(Op.MAX, 1)._rows(Op.MAX, 0)
         return best._reshape_if_needed((1,)*self.ndim if keepdim else ())
+
+
+def _constant(shape, value):
+    """Broadcast one physical row without a full-size host offset table."""
+    rows, cols = matrix(shape)
+    if rows == 1:
+        return full(shape, value)
+    return _result(Op.BROADCAST_ROWS, shape, full((1, cols), value))
+
+
+def where(condition, input, other):
+    """Select numeric values with three-way broadcasting and gradients to both branches."""
+    require(isinstance(condition, Mask), "expected a boolean mask")
+    x, y = as_tensor(input), as_tensor(other)
+    require(isinstance(x, Tensor) and isinstance(y, Tensor), "expected two numeric branches")
+    shape = layout.broadcast(condition.shape, x.shape, y.shape)
+
+    def expand(t):
+        return t if t.shape == shape else t._broadcast_to(shape)
+
+    if condition._flags is None:
+        if type(input) in (int, float):
+            return y.masked_fill(condition, input)
+        if type(other) in (int, float):
+            return x.masked_fill(~condition, other)
+        # Static choices need one u32 offset per result instead of binary64
+        # flag fields. Joining first keeps a gradient path to both branches.
+        bits = condition.expand(shape)._bits
+        n = len(bits)
+        pair = _result(Op.JOIN, matrix((2*n, 1)), expand(x), expand(y))
+        offsets = array("I", (i if bit else i+n for i, bit in enumerate(bits)))
+        return pair._route(shape, offsets.tobytes())
+
+    def gate(t, invert, negate=False):
+        flags = expand(condition._tensor(invert=invert))
+        value = expand(-t if negate else t)
+        selected = _result(Op.GATE, shape, value, flags)
+        return -selected if negate else selected
+
+    # An inactive gate emits -0. A literal zero branch needs just one gate.
+    # Negating twice switches the fill to +0 without changing selected signs.
+    if type(input) in (int, float) and not input:
+        return gate(y, True, math.copysign(1., input) > 0)
+    if type(other) in (int, float) and not other:
+        return gate(x, False, math.copysign(1., other) > 0)
+    if type(input) in (int, float):
+        x = _constant(shape, input)
+    if type(other) in (int, float):
+        y = _constant(shape, other)
+    return gate(x, False) + gate(y, True)
 
 
 def _lower_bound(value, bound):

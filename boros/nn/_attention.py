@@ -24,8 +24,11 @@ def _masked_softmax(scores, visible):
     """Every row is evaluated in Rattle, including a completely hidden row."""
     shape = scores.shape
     mask = visible.expand(shape)
-    convert = _cached_flags if mask.numel() <= 131072 else _flags
-    flags = Tensor._leaf(shape, convert(mask._bits))
+    if mask._flags is not None:
+        flags = mask._tensor()
+    else:
+        convert = _cached_flags if mask.numel() <= 131072 else _flags
+        flags = Tensor._leaf(shape, convert(mask._bits))
     width = shape[-1]
     rows = scores.numel() // width
     if rows <= 4096:

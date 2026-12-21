@@ -77,7 +77,7 @@ assert x.grad is None
 | Shapes | Up to eight axes. `reshape`, `view`, `transpose`, `permute`, `T`, `squeeze`, `unsqueeze`, `flatten`, `expand`, `split`, `chunk`, `unbind`, `repeat_interleave` and singleton broadcasting |
 | Indexing | Integers, slices, ellipses, new axes and row lists. `index_select`, `gather`, `scatter_add`, `cat`, `stack` |
 | Arithmetic | `+`, `-`, `*`, `/`, `@`, `bmm`, square, integer powers from −64 to 64, `sum`, `mean`, `var`, `max`, `clamp`, `sqrt`, `exp`, `log` |
-| Masks | `Mask`, `dtype=b.bool`, `eq`, `ne`, ordered comparisons, boolean indexing, `tril`, `triu`, `masked_fill` |
+| Masks | `Mask`, `dtype=b.bool`, `eq`, `ne`, ordered comparisons, boolean indexing, `tril`, `triu`, `where`, `masked_fill` |
 | [Recurrent networks](recurrent.md) | `RNN`, `GRU`, `LSTM` and their cells, including bidirectional stacks and LSTM projections |
 | Attention | `nn.functional.scaled_dot_product_attention`, `MultiheadAttention`, `TransformerEncoderLayer`, `TransformerDecoderLayer`, `TransformerEncoder`, `TransformerDecoder`, `Transformer` |
 | [Signals](conv1d.md) | `Conv1d`, `MaxPool1d`, `AvgPool1d`, `AdaptiveAvgPool1d` |
@@ -90,6 +90,26 @@ assert x.grad is None
 `nn.Linear(k, n)` stores its weight as `(n, k)` and its bias as `(n,)`. This follows the convention used by [PyTorch Linear](https://docs.pytorch.org/docs/stable/generated/torch.nn.Linear.html). The compact dense trainer stores the transposed weights. `state_dict()` produces detached snapshots. For an in-memory restart, restore both dictionaries with `load_state_dict()`. For transport, [save a training snapshot](weights.md#resume-between-updates) with optimizer state and the Boros random generator. Plain SafeTensors files exchange weights with PyTorch and Candle.
 
 `b.from_numpy(array)` copies a real numeric array into an independent binary64 leaf. Use `b.tensor(array, requires_grad=True)` for a trainable input. Plain NumPy arrays can be strided, reversed or non-native-endian. Boros checks the shape before copying and rejects nonfinite or out-of-range values in the copy. Boolean arrays become detached masks. `x.numpy()` makes a writable copy in the other direction. Changes to either copy never modify the original.
+
+## Select values during training
+
+A comparison can change after every update. This example builds the loss once. The parameter crosses zero on each step, so the selected branch alternates.
+
+```python
+import boros as b
+
+p = b.nn.Parameter(.25)
+optimizer = b.optim.SGD([p], lr=.5)
+loss = b.where(p < 0, -p, p)
+run = optimizer.run(loss, repeat=3)
+assert run.losses == (.25, .25, .25)
+assert p.item() == -.25
+assert run.verify()
+```
+
+`b.where(condition, x, y)` and `x.where(condition, y)` broadcast all three shapes. Use `x.masked_fill(condition, value)` for a scalar replacement where the mask is true. Both branches are evaluated, so each must produce valid finite values. The gradient follows the selected values. A parameter used only for a condition receives no gradient or optimizer update from that use.
+
+Use `x.eq(y)`, `x.ne(y)`, `<`, `<=`, `>` or `>=` to compare numeric tensors. Combine masks with `&`, `|` and `~`. Comparisons on tracked expressions, fixed-shape mask views, `where`, `masked_fill` and attention masks are reevaluated inside a recorded run. Explicitly detached values and `no_grad` operations take snapshots of live inputs. Reading a mask in Python returns the current values without changing the expression. Boolean indexing such as `x[mask]` fixes the selected positions at construction time. After a separate parameter update, build a new loss before calling backward again.
 
 ## Work with repeated indices
 
@@ -158,7 +178,7 @@ context.square().mean().backward()
 
 The final two axes hold sequence positions and features. The head axis precedes them. Grouped-query attention repeats key and value heads in adjacent groups. The query head count must be a multiple of the key head count. Default scaling divides by the square root of the query width. Pass `scale=` to override it. Always pass `dropout_p=0` during evaluation.
 
-For explicit visibility, replace `is_causal=True` with `attn_mask=b.ones(16, 16, dtype=b.bool).tril()`. A boolean `True` **includes** a position in this function. Numeric masks add a finite bias to the scores. Boolean masks are detached host values. The [masked softmax](../rattle/attention/specs/Lib.antt) excludes hidden values from the maximum and normalization. A row with no visible keys has zero output and zero score gradient. PyTorch comparisons cover dense, causal, grouped, broadcast and masked inputs, including gradients of numeric biases.
+For explicit visibility, replace `is_causal=True` with `attn_mask=b.ones(16, 16, dtype=b.bool).tril()`. A boolean `True` **includes** a position in this function. Numeric masks add a finite bias to the scores. Boolean masks have no gradient. Comparisons can still change on each step. The [masked softmax](../rattle/attention/specs/Lib.antt) excludes hidden values from the maximum and normalization. A row with no visible keys has zero output and zero score gradient. PyTorch comparisons cover dense, causal, grouped, broadcast and masked inputs, including gradients of numeric biases.
 
 The [batch product benchmark](../benchmark/graph/README.md) compares the old per-head graph, the grouped graph and PyTorch on one CPU. It includes the cost of exchanging input and gradient bytes with the executable.
 
@@ -259,7 +279,7 @@ run = optimizer.run(losses, max_grad_norm=1.0)
 
 `max_grad_norm` enables global L2 clipping after each backward pass. The norm uses a row-major sum of squares within each gradient, then sums those scalars in optimizer order. The multiplier is `min(1, max_grad_norm / (norm + 1e-6))`. Omit this argument to disable clipping.
 
-**Use symbolic objectives.** Python builds the whole schedule before the first update. Mask values and detached constants are fixed when each expression is built. Python reads such as `.item()`, data-dependent control flow and running-buffer updates during construction see the initial model. Use separate calls when these must see each new state. Boros commits parameters and slots only after a successful request and any required replay. Python side effects and random draws during graph construction are outside this transaction.
+**Use symbolic objectives.** Python builds the whole schedule before the first update. Explicit masks, dropout draws and detached constants are fixed when each expression is built. [Comparisons](#select-values-during-training) can follow the changing parameters. Python reads such as `.item()`, data-dependent control flow and running-buffer updates during construction see the initial model. Use separate calls when these must see each new state. Boros commits parameters and slots only after a successful request and any required replay. Python side effects and random draws during graph construction are outside this transaction.
 
 **Keep traces private.** A `.bgraph` contains initial weights, optimizer buffers, training data, targets, masks and the complete numerical schedule. The request, claim and replay header must fit in 512 MiB together. Use small groups for larger models. `save(path, sign_with=key_dir)` signs the record with the [same signing tools](weights.md) as checkpoints. For signed traces, supply the trusted public key file as `owner` and an independent file digest as `expect` when loading.
 

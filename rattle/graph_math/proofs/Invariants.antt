@@ -2,9 +2,27 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌≤◌, ◌-◌
-from Rattle.graph_math.crate.given use mapped-given
-from Rattle.graph_math.specs use mapped as values
+from Rattle.graph_math.crate.given use mapped-given, append_copies-given, columns-given, row_totals-given
+from Rattle.graph_math.specs use mapped as values, copies, expand_cols, totals
 from std.Path use ◌≡◌
+
+abbrev pub append_copies {𝓁} : append_copies-given {𝓁, _}
+append_copies = record {
+  loop-j = λ now. (now.j ≤ now.count) × (now.out ≡ copies now.args.prefix now.value now.j);
+  loop-j-measure = λ now. now.count - now.j;
+}
+
+abbrev pub columns {𝓁} : columns-given {𝓁, _}
+columns = record {
+  loop-i = λ now. (now.i ≤ now.m) × (now.xs ≡ expand_cols now.values.now now.width now.i);
+  loop-i-measure = λ now. now.m - now.i;
+}
+
+abbrev pub row_totals {𝓁} : row_totals-given {𝓁, _}
+row_totals = record {
+  loop-i = λ now. (now.i ≤ now.m) × (now.xs ≡ totals now.values.now now.n now.i);
+  loop-i-measure = λ now. now.m - now.i;
+}
 
 abbrev pub mapped {𝓁} : mapped-given {𝓁, _}
 mapped = record {
