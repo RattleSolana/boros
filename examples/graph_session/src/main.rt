@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Evaluate independent GRF1 and OPT1 requests over one byte stream.
+//! Evaluate independent graph, optimizer and training requests over one byte stream.
 //! Both directions prefix each message with its little-endian u64 size.
 //! An empty request asks the worker to exit. A short read is an error.
 
@@ -40,6 +40,19 @@ fn send(out: &[u8]) -> bool
     true
 }
 
+// Only choose a decoder here. Both programs check the entire packet.
+fn run(packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Evaluated packet.now out
+    }
+{
+    if packet.len() < 4 { return None; }
+    if packet[0] == b'D' || (packet[0] == b'G' && packet[1] == b'T') {
+        return graph_steps::dispatch(packet);
+    }
+    graph_packet::run(packet)
+}
+
 fn serve() -> u8
     requires io { io.old ≡ [] }
     always io { specs.Own specs.Processing io.log }
@@ -51,7 +64,7 @@ fn serve() -> u8
         if size == 0 { return 0; }
         if size > LIMIT { return 1; }
         let Some(packet) = receive(size) else { return 2; };
-        let Some(out) = graph_packet::run(&packet) else { return 1; };
+        let Some(out) = run(&packet) else { return 1; };
         if !send(&out) { return 2; }
     }
 }

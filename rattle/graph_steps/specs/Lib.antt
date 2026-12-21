@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- A successful trace computes a unit-seeded reverse pass on each newly
 -- evaluated scalar loss. Every step starts at its predecessor's exact state.
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from Prim.Native.Nat use ℕ, suc, zero, bit_xor, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
 pub from Rattle.dense_codec.specs use Bytes, Matrix, Parameter
 from Rattle.dense_codec.specs use parameter, append
 from Rattle.checkpoint.specs use pack, read_word
@@ -176,3 +176,25 @@ Trained packet out =
        × (ps : List Parameter) × (tail : Bytes) × (length ps ≡ count)
        × (18 ≤ length packet) × Initial (drop 18 packet) slots count ps tail
        × Executed version tail ps slots (read_word (drop 10 packet)) steps out)
+
+-- The replayed result determines one mask byte for each byte of the
+-- supplied claim. Equal-length inputs keep the positional correspondence.
+abbrev pub delta : Bytes → Bytes → Bytes
+delta [] _ = []
+delta (_ ∷ _) [] = []
+delta (a ∷ xs) (b ∷ ys) = bit_xor a b ∷ delta xs ys
+
+abbrev pub Reported : Bytes → Bytes → Type 0
+Reported packet out =
+    (lo : ℕ) × (mid : ℕ) × (hi : ℕ) × (top : ℕ)
+    × (take 8 packet ≡ [ 68, 71, 84, 49, lo, mid, hi, top ])
+    × (let n = lo + mid * 256 + hi * 65536 + top * 16777216 in
+       let payload = drop 8 packet in
+       let claim = take n payload in
+       (n ≤ length payload) × (expected : Bytes)
+       × Trained (drop n payload) expected
+       × (length expected ≡ length claim)
+       × (out ≡ delta expected claim))
+
+abbrev pub Processed : Bytes → Bytes → Type 0
+Processed packet out = Trained packet out ⊎ Reported packet out

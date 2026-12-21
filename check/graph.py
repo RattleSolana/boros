@@ -149,6 +149,31 @@ def check(binary):
         raw = graph(leaf(a, (2*m, k)), leaf(b, (2*k, n)), frame(25, 1, (2*m, n), 0, 1), seed=g)
         assert run(raw) == numbers(dx + dy + value)
 
+        # X.T @ G may compact logical rows directly from strided columns.
+        # Exercise mixed density, empty columns, signed zero, a subnormal
+        # and both sides of the fast path's alignment and size conditions.
+        for m, k, n in ((32, 33, 64), (33, 32, 96), (31, 32, 64), (32, 33, 65),
+                        (17, 37, 128), (128, 31, 64), (16, 32, 128)):
+            left, right, seed = matrix(m, k, 1), matrix(k, n, 7), matrix(m, n, 19)
+            for i, row in enumerate(left):
+                row[0] = 0. if i % 2 else -0.
+                for j in range(1, k):
+                    if i == 0 or (j % 2 and i % 5):
+                        row[j] = -0. if (i+j) % 2 else 0.
+            left[0][1] = math.ulp(0.)
+            left[1][1] = 2.0**54
+            left[5][1] = 1.0
+            left[10][1] = -(2.0**54)
+            for i in (1, 5, 10):
+                seed[i][0] = 1.0
+            dx = product(seed, zip(*right, strict=True))
+            dy = product(zip(*left, strict=True), seed)
+            value = product(left, right)
+            raw = graph(leaf(list(chain.from_iterable(left)), (m, k)),
+                        leaf(list(chain.from_iterable(right)), (k, n)),
+                        frame(4, 1, (m, n), 0, 1), seed=list(chain.from_iterable(seed)))
+            assert run(raw) == numbers(list(chain(dx, dy, value)))
+
     check_panels()
 
     # Two 2 by 3 planes times two 3 by 2 planes. Neither values nor

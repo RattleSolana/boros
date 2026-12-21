@@ -10,7 +10,7 @@ use crate::lanes;
 // compaction needs no branch and no unordered floating-point comparison.
 #[total]
 #[inline(always)]
-fn nonzero(value: f64) -> bool
+pub(super) fn nonzero(value: f64) -> bool
     ensures { result ≡ specs.nonzero value }
 {
     value.abs().to_bits() != 0
@@ -122,14 +122,20 @@ pub(super) fn group(
 #[inline(always)]
 pub(super) fn adjacent(
     a: &[f64], b: &[f64], base: usize, col: usize, k: usize, n: usize,
-    entries: &[(usize, f64)],
+    entries: &[(usize, f64)], transposed: bool, rows: usize,
 ) -> ([f64; 16], [f64; 16])
     requires bounds { k ≤ 4096 × n ≤ 4096 × col + 32 ≤ n }
     requires shape { base + k ≤ length a.now × length b.now ≡ k * n }
     requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
-    requires chosen { specs.Packed n k (specs.skip base a.now) entries.now }
-    ensures first { result.0 ≡ specs.one_row k n 16 (specs.skip base a.now) (specs.skip col b.now) }
-    ensures second { result.1 ≡ specs.one_row k n 16 (specs.skip base a.now) (specs.skip (col + 16) b.now) }
+    requires chosen { specs.Packed n k (specs.skip base (specs.source transposed k rows a.now)) entries.now }
+    ensures first {
+        result.0 ≡ specs.one_row k n 16 (specs.skip base (specs.source transposed k rows a.now))
+            (specs.skip col b.now)
+    }
+    ensures second {
+        result.1 ≡ specs.one_row k n 16 (specs.skip base (specs.source transposed k rows a.now))
+            (specs.skip (col + 16) b.now)
+    }
     ensures magnitude { specs.all_summed result.0 × specs.all_summed result.1 }
 {
     let mut left = Simd::<f64, 16>::splat(0.0);

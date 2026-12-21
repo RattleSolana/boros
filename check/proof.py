@@ -153,7 +153,7 @@ CONTROLS = [
         "allowing an extra word after a training schedule",
     ),
     (
-        "examples/graph_train/src/main.rt",
+        "rattle/graph_steps/src/lib.rt",
         "changes(&expected, claim)",
         "changes(claim, claim)",
         "goal returns-clause-sound",
@@ -287,6 +287,13 @@ CONTROLS = [
     ),
     (
         "examples/graph_session/src/main.rt",
+        "return graph_steps::dispatch(packet);",
+        "return graph_steps::dispatch(packet.split_at(1).1);",
+        "goal returns-then-packet-eq84-clause-sound",
+        "dropping the first byte of a session training assignment",
+    ),
+    (
+        "examples/graph_session/src/main.rt",
         "io::write_all(1, out)",
         "io::write_all(1, &header)",
         "rw (done.1, head.1, known.to_le_bytes-header.ensures.value",
@@ -314,9 +321,16 @@ CONTROLS = [
         "using the first moment correction for the second",
     ),
     (
+        "rattle/linalg/src/left.rt",
+        "let val = a[t * k + row];",
+        "let val = a[t * k];",
+        "get_elem? known.args.a.now (known.args.t * known.args.k + known.args.row)",
+        "read the first column for every weight gradient",
+    ),
+    (
         "rattle/dense/src/lib.rt",
-        "x.transpose().matmul(&grad)",
-        "x.transpose().matmul(x)",
+        "x.transpose_matmul(&grad)",
+        "x.transpose_matmul(x)",
         "goal returns-clause-sound",
         "using activations in place of the upstream gradient",
     ),
@@ -641,7 +655,10 @@ CONTROLS = [
 def sample(program):
     if program == "examples/graph_session":
         raw = sample("examples/graph")
-        return (struct.pack("<Q", len(raw)) + raw)*2 + bytes(8)
+        job = sample("examples/graph_train")
+        claim = output("examples/graph_train")
+        report = struct.pack("<4sI", b"DGT1", len(claim)) + claim + job
+        return b"".join(struct.pack("<Q", len(p)) + p for p in (raw, job, report, raw)) + bytes(8)
     if program == "examples/graph_train":
         # Two steps on p*p with p = 3 and learning rate 1/4.
         header = struct.pack("<4sHHBBdHHd", b"GTR1", 1, 2, 0, 0, -1., 1, 1, 3)
@@ -716,7 +733,8 @@ def sample(program):
 def output(program):
     if program == "examples/graph_session":
         raw = output("examples/graph")
-        return (struct.pack("<Q", len(raw)) + raw)*2
+        result = output("examples/graph_train")
+        return b"".join(struct.pack("<Q", len(p)) + p for p in (raw, result, bytes(len(result)), raw))
     if program == "examples/graph_train":
         return struct.pack("<3d", 9, 2.25, .75)
     if program == "examples/graph":

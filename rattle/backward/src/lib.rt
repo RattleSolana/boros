@@ -84,7 +84,7 @@ pub fn matmul(a: &Tensor, b: &Tensor, grad: &Tensor) -> Option<(Tensor, Tensor)>
 {
     if a.cols() != b.rows() { return None; }
     let Some(left) = grad.matmul(&b.transpose()) else { return None; };
-    let Some(right) = a.transpose().matmul(grad) else { return None; };
+    let Some(right) = a.transpose_matmul(grad) else { return None; };
     Some((left, right))
 }
 

@@ -323,3 +323,9 @@ Progress m k n base col width row a b out =
     (length out ≡ base + m * n)
     × Region 0 row k n base (col + width) a b out
     × Region row m k n base col a b out
+
+-- For an ordinary packed row the input already has the required layout.
+-- For a packed column the transpose exists only in the mathematical model.
+abbrev pub source : Bool → ℕ → ℕ → List Float → List Float
+source false _ _ a = a
+source true m k a = transpose m k a

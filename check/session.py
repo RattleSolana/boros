@@ -60,6 +60,62 @@ class Framing(TestCase):
             result = subprocess.run([path], input=valid+suffix, capture_output=True, timeout=5)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (status, output, b""))
 
+    def test_training_and_replay_frames(self):
+        path = runtime.executable("graph_session")
+        p = b.nn.Parameter(3.)
+        opt = b.optim.SGD([p], lr=.25)
+        run = opt.run(p*p, repeat=2)
+        claim = run.result[:-1] + bytes([run.result[-1] ^ 128])
+        diff = struct.pack("<4sI", b"DGT1", len(claim)) + claim + run.request
+        prefix = frame(leaf()) + frame(run.request) + frame(diff) + frame(leaf(flags=0))
+        output = (frame(struct.pack("<d", 3.)) + frame(run.result)
+                  + frame(bytes(len(claim)-1) + bytes([128])) + frame(b""))
+        for invalid in (b"DGT1", diff[:-1], diff + bytes(1), run.request[:-1],
+                        b"GTR1" + run.request[4:], b"GTR3" + run.request[4:]):
+            result = subprocess.run([path], input=prefix + frame(invalid) + frame(leaf()) + bytes(8),
+                                    capture_output=True, timeout=5)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (1, output, b""))
+
+    def test_one_worker_for_mixed_training(self):
+        def schedule():
+            p = b.nn.Parameter(3.)
+            opt = b.optim.AdamW([p], lr=.01)
+            opt.zero_grad()
+            (p*p).backward()
+            opt.step()
+            first = opt.run([p*p, p*p + .5], max_grad_norm=.1)
+            second = opt.run(p*p, repeat=3)
+            for run in (first, second):
+                self.assertTrue(run.verify(request_sha256=run.request_sha256))
+                claim = bytes([run.result[0] ^ 1]) + run.result[1:]
+                self.assertEqual(run.difference(claim).step, 1)
+            return first, second, (p*p).item()
+
+        expected = schedule()
+        with patch.object(runtime, "executable", wraps=runtime.executable) as lookup, b.session():
+            self.assertEqual(schedule(), expected)
+            lookup.assert_called_once_with("graph_session")
+            with TemporaryDirectory() as tmp:
+                path = Path(tmp) / "replay.bgraph"
+                head = expected[1].save(path)
+                self.assertEqual(b.GraphRun.load(path, expect=head), expected[1])
+            lookup.assert_called_once_with("graph_session")
+
+    def test_rejected_run_is_atomic(self):
+        p = b.nn.Parameter(3.)
+        opt = b.optim.SGD([p], lr=.25, momentum=.5)
+        with b.session():
+            p.grad = b.tensor(7.)
+            with self.assertRaisesRegex(ValueError, "rejected"):
+                opt.run([p*p, p/0])
+            self.assertEqual((p.item(), p.grad.item()), (3., 7.))
+            self.assertFalse(opt.state)
+            self.assertIsNone(_session.active().child)
+            accepted = opt.run(p*p, repeat=1)
+            self.assertEqual(accepted.losses, (9.,))
+            self.assertEqual(p.item(), 1.5)
+            self.assertTrue(accepted.verify())
+
     def test_mixed_outputs(self):
         with b.session():
             for size in (0, 1, 4095, 4096, 4097, 131072):

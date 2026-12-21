@@ -57,7 +57,7 @@ fn finish(
             out ≡ specs.finished layer.now x.now grad rule.now suffix
     }
 {
-    let Some(dw) = x.transpose().matmul(&grad) else { return None; };
+    let Some(dw) = x.transpose_matmul(&grad) else { return None; };
     let Some(db) = backward::broadcast_rows(&grad) else { return None; };
     let Some(w) = layer.0.step(&dw, rule) else { return None; };
     let Some(b) = layer.1.step(&db, rule) else { return None; };

@@ -145,6 +145,26 @@ impl Tensor {
         Some(Self { rows: self.rows, cols: other.cols, xs })
     }
 
+    /// Compute self transposed times other, preserving each ordered dot.
+    pub fn transpose_matmul(&self, other: &Self) -> Option<Self>
+        ensures accepts {
+            specs.can_multiply (self.now.1, self.now.0, specs.transpose self.now.0 self.now.1 self.now.2)
+                other.now → result ≡ Some (self.now.1, other.now.1,
+                    specs.matmul self.now.1 self.now.0 other.now.1
+                        (specs.transpose self.now.0 self.now.1 self.now.2) other.now.2)
+        }
+        ensures valid {
+            (v : specs.Matrix) → result ≡ Some v →
+                specs.can_multiply (self.now.1, self.now.0, specs.transpose self.now.0 self.now.1 self.now.2)
+                    other.now
+        }
+    {
+        if self.rows != other.rows { return None; }
+        let xs = linalg::transpose_matmul(&self.xs, &other.xs, self.rows, self.cols, other.cols);
+        if !linalg::all_moderate(&xs) { return None; }
+        Some(Self { rows: self.cols, cols: other.cols, xs })
+    }
+
     pub fn add(&self, other: &Self) -> Option<Self>
         ensures accepts {
             specs.can_combine self.now other.now (specs.zip_add self.now.2 other.now.2) →

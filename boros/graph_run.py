@@ -7,7 +7,7 @@ import struct
 from boros_run.records import (
     decode_record, digest, encode, fields, read, require, unhex, unique_write,
 )
-from . import optim, runtime
+from . import _session, optim, runtime
 from ._graph import MAX_NODES, Op, frame, matrix, ordered
 from .data import MAX_UPDATES, integer, number
 from .network import _signature_tools
@@ -20,6 +20,9 @@ _FIELDS = (("value",), ("value", "momentum_buffer"), ("value", "exp_avg", "exp_a
 
 def _invoke(packet, size):
     require(len(packet) <= _LIMIT, "graph run exceeds 512 MiB")
+    worker = _session.active()
+    if worker is not None:
+        return worker.request(packet, size)
     result = runtime.invoke(runtime.executable("graph_train"), packet)
     require(len(result) == size, "unexpected graph training response length")
     return result

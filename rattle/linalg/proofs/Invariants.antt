@@ -7,6 +7,7 @@ from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from native.List use length, take
 from std.List use ◌++◌
 from std.Path use ◌≡◌
+from Rattle.linalg.crate.given use left-collect-given, left-transpose_matmul-given
 from Rattle.linalg.crate.given use sparse-collect-given, sparse-group-given, sparse-adjacent-given
 from Rattle.linalg.crate.given use bounded-given, dot-given, product-given, lanes-group-given, lanes-pair-given
 from RattleIeee.Float use fin
@@ -242,4 +243,25 @@ sparse-adjacent = record {
       × specs.bounded (fin false now.i (pos 1000)) now.left
       × specs.bounded (fin false now.i (pos 1000)) now.right;
   loop-i-measure = λ now. length now.entries - now.i;
+}
+
+abbrev pub left-collect {𝓁} : left-collect-given {𝓁, _}
+left-collect = record {
+  loop-t = λ now. (now.t ≤ now.m) × (length now.entries ≡ now.m) × (now.used ≤ now.t)
+      × specs.Packed now.n now.t (specs.skip (now.row * now.m) (specs.transpose now.m now.k now.a.now))
+          (take now.used now.entries);
+  loop-t-measure = λ now. now.m - now.t;
+}
+
+abbrev pub left-transpose_matmul {𝓁} : left-transpose_matmul-given {𝓁, _}
+left-transpose_matmul = record {
+  loop-row = λ now. (now.row ≤ now.k)
+      × (now.out ≡ specs.rows now.row now.m now.n (specs.transpose now.m now.k now.a.now) now.b.now)
+      × specs.all_summed now.out × (length now.scratch ≡ now.m);
+  loop-row-measure = λ now. now.k - now.row;
+  loop-block = λ now. (now.block ≤ now.blocks)
+      × (now.out ≡ now.out-initial ++ specs.one_row now.m now.n (now.block * 32)
+          (specs.skip (now.row * now.m) (specs.transpose now.m now.k now.a.now)) now.b.now)
+      × specs.all_summed now.out;
+  loop-block-measure = λ now. now.blocks - now.block;
 }

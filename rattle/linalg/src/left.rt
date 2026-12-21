@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Compact columns directly for the sparse weight-gradient product.
+
+use crate::{matmul_lanes, sparse, tiled, transpose};
+
+#[total]
+#[inline(always)]
+fn record(
+    a: &[f64], row: usize, m: usize, k: usize, n: usize, t: usize, used: usize,
+    mut entries: Vec<(usize, f64)>,
+) -> (Vec<(usize, f64)>, usize)
+    requires bounds { t < m × row < k × m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
+    requires shape { length a.now ≡ m * k }
+    requires finite { specs.all_moderate a.now }
+    requires prior {
+        length entries ≡ m × used ≤ t
+        × specs.Packed n t (specs.skip (row * m) (specs.transpose m k a.now)) (take used entries)
+    }
+    ensures {
+        length result.0 ≡ m × result.1 ≤ t + 1
+        × specs.Packed n (t + 1) (specs.skip (row * m) (specs.transpose m k a.now)) (take result.1 result.0)
+    }
+{
+    let val = a[t * k + row];
+    entries[used] = (t * n, val);
+    let cursor = used + sparse::nonzero(val) as usize;
+    (entries, cursor)
+}
+
+#[total]
+#[inline(always)]
+fn collect(
+    a: &[f64], row: usize, m: usize, k: usize, n: usize, mut entries: Vec<(usize, f64)>,
+) -> (Vec<(usize, f64)>, usize)
+    requires bounds { row < k × m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
+    requires shape { length a.now ≡ m * k × length entries ≡ m }
+    requires finite { specs.all_moderate a.now }
+    ensures size { length result.0 ≡ m × result.1 ≤ m }
+    ensures {
+        specs.Packed n m (specs.skip (row * m) (specs.transpose m k a.now)) (take result.1 result.0)
+    }
+{
+    let mut t = 0;
+    let mut used = 0;
+    while t < m {
+        let (storage, next) = record(a, row, m, k, n, t, used, entries);
+        entries = storage;
+        used = next;
+        t += 1;
+    }
+    (entries, used)
+}
+
+/// Multiply an m by k input, read by columns, by an m by n gradient.
+#[total]
+pub fn transpose_matmul(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Vec<f64>
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
+    requires shape { length a.now ≡ m * k × length b.now ≡ m * n }
+    requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
+    ensures { result ≡ specs.matmul k m n (specs.transpose m k a.now) b.now }
+    ensures size { length result ≡ k * n }
+    ensures magnitude { specs.all_summed result }
+{
+    // The sparse path uses two complete 16-lane groups at a time.
+    // Keep the ordinary product for small shapes, tails and dense input.
+    let blocks = n / 32;
+    if n < 64 || blocks * 32 != n || m < 16 || k < 32 || m * n < 2048
+        || tiled::eligible(a, m, k, n)
+    {
+        let transposed = transpose(a, m, k);
+        return matmul_lanes(&transposed, b, k, m, n);
+    }
+    let mut out = Vec::with_capacity(k * n);
+    let mut scratch = vec![(0usize, 0.0); m];
+    let mut row = 0;
+    while row < k {
+        let (storage, used) = collect(a, row, m, k, n, scratch);
+        scratch = storage;
+        let entries = scratch.split_at(used).0;
+        let mut block = 0;
+        while block < blocks {
+            let col = block * 32;
+            let (lower, higher) = sparse::adjacent(a, b, row * m, col, m, n, entries, true, k);
+            out.extend_from_slice(&lower);
+            out.extend_from_slice(&higher);
+            block += 1;
+        }
+        row += 1;
+    }
+    out
+}

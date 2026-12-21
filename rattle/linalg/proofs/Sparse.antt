@@ -148,7 +148,7 @@ zero-step n t (suc width) a b (y ∷ ys) x same count safe bound =
         (omega only count) safe.1 bound.1 in
     λ i. exact i ∷ rest i
 
-empty : (n : ℕ) (a : List Float) → Packed n 0 a []
+pub empty : (n : ℕ) (a : List Float) → Packed n 0 a []
 empty n a = (omega only, λ _ item found. absurd (none-ne-some item found),
     λ col b _ _ _. let eqn = zeros n 16 a (specs.skip col b) in
         (eqn, subst (specs.bounded (limit 0)) eqn (zeros-small 16)))
@@ -194,7 +194,7 @@ wrote-next (head ∷ xs) (suc i) x inside =
 
 -- Only the prefix before the cursor participates in a product. Overwriting
 -- its successor leaves the prefix alone on either sign of zero.
-advance-cursor : (n t : ℕ) (a : List Float) (xs : List Entry) (i j : ℕ) (x : Float)
+pub advance-cursor : (n t : ℕ) (a : List Float) (xs : List Entry) (i j : ℕ) (x : Float)
     → t < 4096 → i < length xs → Packed n t a (take i xs) → get_elem? a t ≡ some x
     → specs.moderate x
     → (eq x specs.zero_f ≡ true → j ≡ i)

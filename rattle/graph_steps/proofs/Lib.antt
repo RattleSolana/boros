@@ -1,20 +1,21 @@
 -- SPDX-License-Identifier: Apache-2.0
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Rattle.graph_steps.crate.needs use inputs-loop-i-preserved-goal,
+from Rattle.graph_steps.crate.needs use changes-loop-i-preserved-goal, changes-returns-goal,
+    inputs-loop-i-preserved-goal,
     compute-returns-clause-sound-goal,
     squared_norm-loop-i-preserved-goal,
     updates-loop-i-preserved-goal,
     encode-loop-i-preserved-goal,
     train-returns-clause-sound-goal
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-from Rattle.graph_steps.specs use blank
+from Rattle.graph_steps.specs use blank, Bytes, delta
 from Rattle.tape.specs use input, empty
-from Prim.Native.Nat use ℕ, suc, ◌-◌
+from Prim.Native.Nat use ℕ, suc, zero, bit_xor, ◌-◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append, length
-from std.List use List
-from std.Option use some, some-injective
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append, length, take, take_of_length-le
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use some, some-injective, none-ne-some
 from std.Path use refl, sym, ◌∙◌, ◌≡◌, ap, subst
 
 found : {A : Type 0} (xs : List A) (i : ℕ) (v blank : A)
@@ -77,3 +78,32 @@ train-returns-clause-sound known out ok =
      (grind_qf, grind_qf, grind_qf, grind_qf,
       known.in-Some.field-0.0, known.in-Some.field-0.1.now,
       grind_qf, grind_qf, grind_qf, grind_qf))
+
+-- One output byte is the exact bitwise difference at this position.
+extend-delta : (i : ℕ) (xs ys : Bytes) (x y : ℕ)
+    → get_elem? xs i ≡ some x → get_elem? ys i ≡ some y
+    → delta (take (suc i) xs) (take (suc i) ys)
+        ≡ delta (take i xs) (take i ys) ++ [ bit_xor x y ]
+extend-delta _ [] _ x _ hx _ = absurd (none-ne-some x hx)
+extend-delta _ (_ ∷ _) [] _ y _ hy = absurd (none-ne-some y hy)
+extend-delta zero (a ∷ _) (b ∷ _) x y hx hy =
+    λ j. [ bit_xor (some-injective a x hx j) (some-injective b y hy j) ]
+extend-delta (suc i) (a ∷ xs) (b ∷ ys) x y hx hy =
+    ap (λ rest. bit_xor a b ∷ rest) (extend-delta i xs ys x y hx hy)
+
+pub changes-loop-i-preserved {𝓁} : changes-loop-i-preserved-goal {𝓁}
+changes-loop-i-preserved known =
+    let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+    let step = extend-delta known.loop-i.i known.args.xs.now known.args.ys.now
+        _ _ known.element-xs.is known.element-ys.is in
+    (omega only (known.i.is, known.len-count.ensures.value, known.loop-i-test.is),
+     rw (next, step, known.push.ensures.value, known.loop-i.invariant.1),
+     rw (known.push.ensures.value, length-append, known.loop-i.invariant.2, known.i.is))
+
+pub changes-returns {𝓁} : changes-returns-goal {𝓁}
+changes-returns known =
+    let done = take_of_length-le known.args.xs.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is)) in
+    let other = take_of_length-le known.args.ys.now {i = known.loop-i.i}
+        (omega only (known.len-count.ensures.value, known.loop-i-test.is, known.requires.lengths)) in
+    rw (done, other) at known.loop-i.invariant.1

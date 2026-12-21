@@ -6,56 +6,8 @@
 #![never_panics]
 
 use std::io;
-use core::slice::copy_chunk_at;
 
 const LIMIT: usize = 536870912;
-
-/// Mark every bit in which the proposed result differs from replay.
-/// All bytes participate, including the loss log and optimizer slots.
-#[total]
-fn changes(xs: &[u8], ys: &[u8]) -> Vec<u8>
-    requires lengths { length xs.now ≡ length ys.now }
-    ensures { result ≡ specs.delta xs.now ys.now }
-    ensures size { length result ≡ length xs.now }
-{
-    let count = xs.len();
-    let mut out = Vec::with_capacity(count);
-    let mut i = 0;
-    while i < count {
-        out.push(xs[i] ^ ys[i]);
-        i += 1;
-    }
-    out
-}
-
-fn diagnose(packet: &[u8]) -> Option<Vec<u8>>
-    ensures sound {
-        (out : specs.Bytes) → result ≡ Some out → specs.Reported packet.now out
-    }
-{
-    if packet.len() < 8 { return None; }
-    let [a, b, c, d, lo, mid, hi, top] = copy_chunk_at(packet, 0);
-    if a != b'D' || b != b'G' || c != b'T' || d != b'1' {
-        return None;
-    }
-    let len = lo as usize + mid as usize * 256 + hi as usize * 65536 + top as usize * 16777216;
-    let payload = packet.split_at(8).1;
-    if payload.len() < len { return None; }
-    let (claim, schedule) = payload.split_at(len);
-    let Some(expected) = graph_steps::train(schedule) else { return None; };
-    if expected.len() != claim.len() { return None; }
-    Some(changes(&expected, claim))
-}
-
-fn dispatch(packet: &[u8]) -> Option<Vec<u8>>
-    ensures sound {
-        (out : specs.Bytes) → result ≡ Some out → specs.Processed packet.now out
-    }
-{
-    if packet.len() == 0 { return None; }
-    if packet[0] == b'D' { return diagnose(packet); }
-    graph_steps::train(packet)
-}
 
 fn receive() -> u8
     requires io { io.old ≡ [] }
@@ -67,7 +19,7 @@ fn receive() -> u8
     loop {
         let Ok(count) = io::read(0, &mut block) else { return 2; };
         if count == 0 {
-            let Some(out) = dispatch(&packet) else { return 1; };
+            let Some(out) = graph_steps::dispatch(&packet) else { return 1; };
             let Ok(()) = io::write_all(1, &out) else { return 2; };
             return 0;
         }

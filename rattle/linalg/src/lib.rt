@@ -8,10 +8,12 @@
 mod layout;
 mod lanes;
 mod linear;
+mod left;
 mod pointwise;
 mod sparse;
 mod tiled;
 pub use layout::{broadcast_rows, full, transpose};
+pub use left::transpose_matmul;
 pub use linear::{checked_fit, checked_forward, fit, forward, step};
 pub use pointwise::{add, mul, relu, sgd, sub, sum};
 
@@ -200,7 +202,7 @@ fn product(
         let mut col = 0;
         while col < n {
             if packed && col + 32 <= n {
-                let (lower, higher) = sparse::adjacent(a, b, row * k, col, k, n, entries);
+                let (lower, higher) = sparse::adjacent(a, b, row * k, col, k, n, entries, false, m);
                 out.extend_from_slice(&lower);
                 out.extend_from_slice(&higher);
                 col += 32;

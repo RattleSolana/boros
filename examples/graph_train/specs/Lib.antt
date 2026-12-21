@@ -1,8 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
-from Rattle.graph_steps.specs use Trained
-pub from Rattle.graph_steps.specs use Bytes
-from Prim.Native.Nat use ℕ, ◌≤◌, ◌+◌, ◌*◌, bit_xor
-from native.List use take, drop, length
+pub from Rattle.graph_steps.specs use Bytes, Processed
 pub from Rattle.std.specs.System.Io use Own, all_calls
 from Rattle.std.specs.System.Io use Exchange, WritesOn, bytes_in, bytes_out, is_transfer
 from RattleIntegers.Integer use pos
@@ -11,28 +8,6 @@ from std.List use List, [], ◌∷◌, ◌++◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 from std.Bool use true
-
--- The replayed result determines one mask byte for each byte of the
--- supplied claim. Equal-length inputs keep the positional correspondence.
-abbrev pub delta : Bytes → Bytes → Bytes
-delta [] _ = []
-delta (_ ∷ _) [] = []
-delta (a ∷ xs) (b ∷ ys) = bit_xor a b ∷ delta xs ys
-
-abbrev pub Reported : Bytes → Bytes → Type 0
-Reported packet out =
-    (lo : ℕ) × (mid : ℕ) × (hi : ℕ) × (top : ℕ)
-    × (take 8 packet ≡ [ 68, 71, 84, 49, lo, mid, hi, top ])
-    × (let n = lo + mid * 256 + hi * 65536 + top * 16777216 in
-       let payload = drop 8 packet in
-       let claim = take n payload in
-       (n ≤ length payload) × (expected : Bytes)
-       × Trained (drop n payload) expected
-       × (length expected ≡ length claim)
-       × (out ≡ delta expected claim))
-
-abbrev pub Processed : Bytes → Bytes → Type 0
-Processed packet out = Trained packet out ⊎ Reported packet out
 
 abbrev pub Reading : List Exchange → Type 0
 Reading calls = (all (is_transfer "read" 0) calls ≡ true) × (bytes_out 1 calls ≡ [])

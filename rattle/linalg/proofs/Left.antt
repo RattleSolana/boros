@@ -1,0 +1,149 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Relate the strided read to the same transpose used by ordinary products.
+from RattleGenerated.Prelude use ThisTarget
+mod Left ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.linalg.crate.proofs.Bounds use bounded-append, moderate-at
+from Rattle.linalg.crate.proofs.Sparse use advance-cursor, empty
+from Rattle.linalg.crate.proofs.Steps use extend-many, extend-row, length-rows, lookup-skip
+from Rattle.linalg.specs use Float, column, columns, skip, transpose, zero_f
+from RattleIeee.Compare use eq
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-append_right,
+    length, length-append, length-set, set
+from native.Nat use le-suc_iff, mul-le-mul_right, suc-mul, zero-mul
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+use Rattle.linalg.specs
+from Rattle.linalg.crate.needs use
+    left-record-returns-goal,
+    left-collect-loop-t-init-goal,
+    left-transpose_matmul-loop-block-init-goal,
+    left-transpose_matmul-loop-block-preserved-goal,
+    left-transpose_matmul-loop-row-preserved-goal,
+    left-transpose_matmul-returns-clause-size-goal
+
+column-size : (m k row : ℕ) (a : List Float) → length (column m k row a) ≡ m
+column-size zero _ _ _ = refl
+column-size (suc m) k row a = rw (length-append, column-size m k row a) (omega only)
+
+columns-size : (q m k : ℕ) (a : List Float) → length (columns q m k a) ≡ q * m
+columns-size zero m _ _ = sym (zero-mul m)
+columns-size (suc q) m k a =
+    rw (length-append, columns-size q m k a, column-size m k q a, suc-mul q m)
+
+column-at : (m k row t : ℕ) (a : List Float) → t < m →
+    get_or (column m k row a) t zero_f ≡ get_or a (t * k + row) zero_f
+column-at zero _ _ _ _ bound = absurd (omega only bound)
+column-at (suc m) k row t a bound =
+    let prefix = column m k row a in
+    let last = [ get_or a (m * k + row) zero_f ] in
+    let size = column-size m k row a in
+    elim (le-suc_iff.0 bound)
+        [ inl earlier ↦
+            get_or-append prefix last zero_f t (omega only (size, earlier))
+                ∙ column-at m k row t a earlier
+        | inr final ↦
+            let here : t ≡ m = omega only final in
+            let local : t - length prefix ≡ 0 = omega only (size, here) in
+            get_or-append_right prefix last zero_f t (omega only (size, here)) ∙ rw (local, here) ]
+
+columns-at : (q m k row t : ℕ) (a : List Float) → row < q → t < m →
+    get_or (columns q m k a) (row * m + t) zero_f ≡ get_or a (t * k + row) zero_f
+columns-at zero _ _ _ _ _ bound _ = absurd (omega only bound)
+columns-at (suc q) m k row t a bound active =
+    let prefix = columns q m k a in
+    let last = column m k q a in
+    let size = columns-size q m k a in
+    let j = row * m + t in
+    elim (le-suc_iff.0 bound)
+        [ inl earlier ↦
+            let inside : j < length prefix =
+                omega only (size, active, suc-mul row m, mul-le-mul_right m earlier) in
+            get_or-append prefix last zero_f j inside ∙ columns-at q m k row t a earlier active
+        | inr final ↦
+            let here : row ≡ q = omega only final in
+            let local : j - length prefix ≡ t = rw here (omega only size) in
+            get_or-append_right prefix last zero_f j (rw here (omega only size))
+                ∙ rw (local, here) (column-at m k q t a active) ]
+
+strided : (m k row t : ℕ) (a : List Float) → row < k → t < m → length a ≡ m * k →
+    get_elem? (skip (row * m) (transpose m k a)) t ≡ get_elem? a (t * k + row)
+strided m k row t a bound active shape =
+    let inside : row * m + t < length (transpose m k a) =
+        omega only (columns-size k m k a, active, suc-mul row m, mul-le-mul_right m bound) in
+    let source : t * k + row < length a =
+        omega only (shape, bound, suc-mul t k, mul-le-mul_right k active) in
+    lookup-skip (row * m) t (transpose m k a)
+        ∙ get_elem?-eq-get_or (transpose m k a) zero_f inside
+        ∙ ap some (columns-at k m k row t a bound active)
+        ∙ sym (get_elem?-eq-get_or a zero_f source)
+
+pub left-record-returns {𝓁} : left-record-returns-goal {𝓁}
+left-record-returns known =
+    let old = known.args in
+    let t = old.t in
+    let i = old.used in
+    let j = known.cursor.result in
+    let selected = known.nonzero.ensures.value in
+    let a = old.a.now in
+    let logical = skip (old.row * old.m) (transpose old.m old.k a) in
+    let x = known.element-a.value in
+    let at = known.element-a.is in
+    let read = strided old.m old.k old.row t a known.requires.bounds.1
+        known.requires.bounds.0 known.requires.shape in
+    let next : t + 1 ≡ suc t = omega only in
+    let bound : j ≤ suc t = grind_qf only (known.requires.prior.1, known.cursor.is, selected) in
+    let wrote : known.borrow-deref_mut.new ≡ set old.entries i (t * old.n, x) =
+        rw (← known.deref_mut.ensures.after, known.end-value, known.deref_mut.ensures.before) in
+    (rw (wrote, length-set, known.requires.prior.0), rw next bound,
+     rw (next, wrote) (advance-cursor old.n t logical old.entries i j x
+        (omega only known.requires.bounds)
+        (omega only (known.requires.prior, known.requires.bounds))
+        known.requires.prior.2 (read ∙ at)
+        (moderate-at a (t * old.k + old.row) x known.requires.finite at)
+        (λ z. grind_qf only (known.cursor.is, selected, z))
+        (λ nz. grind_qf only (known.cursor.is, selected, nz))
+        (eq x zero_f) refl))
+
+pub left-collect-loop-t-init {𝓁} : left-collect-loop-t-init-goal {𝓁}
+left-collect-loop-t-init known =
+    let old = known.args in
+    (omega only, known.requires.shape.1, omega only,
+     empty old.n (skip (old.row * old.m) (transpose old.m old.k old.a.now)))
+
+pub left-transpose_matmul-loop-block-init {𝓁} : left-transpose_matmul-loop-block-init-goal {𝓁}
+left-transpose_matmul-loop-block-init known =
+    (omega, sym (append-nil known.loop-row.out), known.loop-row.invariant.2)
+
+pub left-transpose_matmul-loop-block-preserved {𝓁} : left-transpose_matmul-loop-block-preserved-goal {𝓁}
+left-transpose_matmul-loop-block-preserved known =
+    let first = equal_appends known.extend_from_slice.ensures.value in
+    let second = equal_appends known.extend_from_slice-2.ensures.value in
+    let block = known.adjacent-lower in
+    let col = known.loop-block.block * 32 in
+    let next : known.block.result * 32 ≡ col + 16 + 16 = omega only known.block.is in
+    let small = bounded-append specs.summed_bound known.loop-block.out block.result.0
+        known.loop-block.invariant.2 block.ensures.magnitude.0 in
+    (omega only (known.loop-block-test.is, known.block.is),
+     rw (next, extend-many, extend-many, second, first, known.loop-block.invariant.1,
+         block.ensures.first, block.ensures.second, known.col.is, ← append_assoc, ← append_assoc),
+     rw (second, first) (bounded-append specs.summed_bound
+         (known.loop-block.out ++ block.result.0) block.result.1 small block.ensures.magnitude.1))
+
+pub left-transpose_matmul-loop-row-preserved {𝓁} : left-transpose_matmul-loop-row-preserved-goal {𝓁}
+left-transpose_matmul-loop-row-preserved known =
+    let done : known.loop-block.block * 32 ≡ known.args.n = grind_qf in
+    let next : known.row.result ≡ suc known.loop-row.row = omega only known.row.is in
+    (omega only (known.row.is, known.loop-row-test.is),
+     rw (next, known.loop-block.invariant.1, known.loop-row.invariant.1, done, extend-row),
+     known.loop-block.invariant.2, known.collect-storage.ensures.size.0)
+
+pub left-transpose_matmul-returns-clause-size {𝓁} : left-transpose_matmul-returns-clause-size-goal {𝓁}
+left-transpose_matmul-returns-clause-size known =
+    let done : known.loop-row.row ≡ known.args.k =
+        omega only (known.loop-row.invariant.0, known.loop-row-test.is) in
+    rw (known.loop-row.invariant.1, done, length-rows)

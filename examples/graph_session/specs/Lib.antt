@@ -3,13 +3,19 @@
 -- with exactly one request in the same position in the stream.
 from Prim.Native.Nat use ℕ, zero, ◌≤◌, ◌<◌
 from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
-pub from Rattle.graph_packet.specs use Evaluated, Bytes
+pub from Rattle.graph_packet.specs use Bytes
+from Rattle.graph_packet.specs use Evaluated as Graph
+from Rattle.graph_steps.specs use Processed
 pub from Rattle.std.specs.System.Io use Own, all_calls
 from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_out
 from native.List use length, take
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
+
+-- The header and payload relations in the two decoders are disjoint.
+abbrev pub Evaluated : Bytes → Bytes → Type 0
+Evaluated packet out = Graph packet out ⊎ Processed packet out
 
 abbrev pub Calls : Type 0
 Calls = List Exchange

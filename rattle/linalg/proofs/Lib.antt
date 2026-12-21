@@ -43,6 +43,14 @@ pub from Rattle.linalg.crate.proofs.Lanes use lanes-group-loop-t-init, lanes-gro
     lanes-group-returns-clause-magnitude,
     lanes-pair-loop-t-init, lanes-pair-loop-t-preserved, lanes-pair-returns-clause-magnitude, lanes-within_group-returns
 from Rattle.linalg.crate.proofs.Lanes use drop-safe, take-safe
+pub mod Left
+pub from Rattle.linalg.crate.proofs.Left use
+    left-record-returns,
+    left-collect-loop-t-init,
+    left-transpose_matmul-loop-block-init,
+    left-transpose_matmul-loop-block-preserved,
+    left-transpose_matmul-loop-row-preserved,
+    left-transpose_matmul-returns-clause-size
 pub mod Layout
 pub from Rattle.linalg.crate.proofs.Layout use
     layout-full-loop-i-preserved, layout-transpose-loop-row-init,

@@ -2,10 +2,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌≤◌, ◌-◌
-from Rattle.graph_steps.crate.given use read-given, inputs-given, extend-given,
+from Rattle.graph_steps.crate.given use changes-given, read-given, inputs-given, extend-given,
     squared_norm-given, updates-given, encode-given, schedule-given, repeated-given
-from Rattle.graph_steps.specs use Initial, prefix, Frames, Updates, response, Trace, RepeatedTrace, squared_norm as norm
-from native.List use length
+from Rattle.graph_steps.specs use delta, Initial, prefix, Frames, Updates, response, Trace, RepeatedTrace, squared_norm as norm
+from native.List use length, take
 from std.Path use ◌≡◌
 
 abbrev pub read {𝓁} : read-given {𝓁, _}
@@ -60,4 +60,12 @@ repeated = record {
   loop-i = λ now. (now.i ≤ now.steps)
       × RepeatedTrace now.graph.now now.settings.now now.args.initial now.slots now.limit now.i now.ps now.log now.tail.now;
   loop-i-measure = λ now. now.steps - now.i;
+}
+
+abbrev pub changes {𝓁} : changes-given {𝓁, _}
+changes = record {
+  loop-i = λ now. (now.i ≤ length now.xs.now)
+      × (now.out ≡ delta (take now.i now.xs.now) (take now.i now.ys.now))
+      × (length now.out ≡ now.i);
+  loop-i-measure = λ now. length now.xs - now.i;
 }

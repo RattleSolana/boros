@@ -49,6 +49,8 @@ Add `--keep` to retain every window as a `.bgraph` file. The Transformer request
 
 ## What is checked
 
+Run training and replay inside [a session](../graph_session/README.md) to reuse one process. Each call still supplies its parameters, slots, objective and schedule. Both worker modes use the same checked decoder and produce interchangeable traces.
+
 The [Rattle training specification](../../rattle/graph_steps/specs/Lib.antt) connects the initial state, forward evaluations, scalar reverse passes, optional global clipping, per-parameter updates and encoded result. No external gradients enter the schedule. The [program specification](specs/Lib.antt) covers the successful I/O and the XOR of the replay with the claim. See [the Python API](../../docs/autograd.md#replay-custom-training) for a small example.
 
 The [Python verifier](one_bit.py) checks the request digest, reads SafeTensors and translates the first differing byte to a parameter name and bit positions. The names, dataset construction, metric and choice of request are outside the Rattle proof. Replay establishes consistency with the supplied request. It cannot establish who executed the original run, the origin of its inputs or performance on other tasks. See the [trust boundary](../../docs/verification.md#trust-boundary).

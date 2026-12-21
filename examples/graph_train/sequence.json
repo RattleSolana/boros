@@ -10,7 +10,7 @@
     "step": null,
     "xor": 1
   },
-  "graph_train_sha256": "c78e5ecb8655833f847cecdb44600c682c2177f7404663edecee2f27ece0be3a",
+  "graph_train_sha256": "a2b8eb9a781ff2744a877fdde84c214f206b66a1567b97016fc3f407c82b0a82",
   "losses_sha256": "1421eb0146272838f9e74897394ae7e108aa229038170168530f2df40ce14b22",
   "one_bit": {
     "changed_logits": 3072,

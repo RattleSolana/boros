@@ -30,9 +30,9 @@ with b.no_grad():
 
 ## Reuse a worker
 
-`with b.session():` starts a [checked graph worker](../examples/graph_session/README.md) on the first evaluation. It checks the executable once at startup and keeps it open for subsequent forward, backward and optimizer calls. This is particularly useful for small batches. The default outside the block is a new process per evaluation.
+`with b.session():` starts a [checked graph worker](../examples/graph_session/README.md) on the first evaluation. It checks the executable once at startup and keeps it open for subsequent forward, backward, optimizer, training and replay calls, including `optimizer.run`, `GraphRun.load` and `GraphRun.verify`. This is particularly useful for small batches. The default outside the block is a new process per evaluation.
 
-Each call sends its own input tensors and graph. The worker keeps no model state between requests. A rejected call raises an error and closes the worker. A later request starts a new checked process. Any updates you completed before the failure still stand. To commit a group of updates together and retain a replayable record, use [`optimizer.run`](#replay-custom-training).
+Each call sends its own input tensors and graph. The worker keeps no model state between requests. Training records produced inside and outside a session can be replayed in either mode. A rejected call raises an error and closes the worker. A later request starts a new checked process. Any updates you completed before the failure still stand. To commit a group of updates together and retain a replayable record, use [`optimizer.run`](#replay-custom-training).
 
 ## Build a residual network
 

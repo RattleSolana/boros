@@ -153,11 +153,11 @@ def active():
 
 @contextmanager
 def session():
-    """Reuse a checked worker for tensor and optimizer calls in this scope.
+    """Reuse a checked worker for tensor calls, updates, training and replay.
 
     The first evaluation starts the worker. Nested scopes share it. Each
     message is checked separately and no operation is retried on failure.
-    GraphRun training and replay still use their own pinned executable.
+    Training and replay send a complete assignment for every exchange.
     """
     if active() is not None:
         yield
