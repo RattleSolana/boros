@@ -1,0 +1,380 @@
+{
+  "setup": {
+    "format": "boros-density-1",
+    "dataset": "synthetic",
+    "rows": 60000,
+    "widths": [
+      784,
+      128,
+      10
+    ],
+    "parameters": 101770,
+    "dtype": "binary64",
+    "scale": 255,
+    "activation": "relu",
+    "loss": "cross_entropy",
+    "optimizer": "SGD",
+    "lr": 0.1,
+    "batch_size": 128,
+    "epochs": 1,
+    "updates": 469,
+    "prepared_dataset": true,
+    "seeds": {
+      "initial": 12345,
+      "shuffle": 1709,
+      "amplitudes": 9101,
+      "mask": 9102,
+      "labels": 9103
+    },
+    "warmups": 1,
+    "rounds": 10,
+    "methods": [
+      "boros",
+      "torch",
+      "candle",
+      "boros_packet",
+      "torch_explicit"
+    ]
+  },
+  "cases": [
+    {
+      "percent": 100,
+      "nonzero": 47040000,
+      "files": {
+        "images.u8": "c006fcbfe152cdbc120ec30a8ef40e2dfe70bbe8e903689af483b05212636588",
+        "labels.u8": "6dd0f8faae01eab653a0496d539ead14b12ad81fb1b271d0165e3d956761cd6f",
+        "order.u16": "8506103a1b337fc1bf87b60e5476b2a401a1e04e2e7085fa1a6547e9f29d62e9",
+        "initial.f64": "dce16c23f34c5ec458e894c2b626992608512c941aee6610f3450dcb42ea5fa4"
+      },
+      "packet_sha256": "3cd16c3932d8b89d1681caa6dc9bc2a29a743a0342a8603f545688a7710663d2",
+      "torch_intraop": 1,
+      "torch_interop": 1,
+      "output_sha256": {
+        "boros": "5ba901ff3c07d94bb5b03a660e4132500f055ed3e451091a7bbf41d7626873e6",
+        "torch": "ee8e18d41c982592ad3c5668b787d65148977bc06fb23887b664199ee3d124ad",
+        "candle": "f33c9a4b7500b44d2297d8ac8034f3b399eb81e8827cfa4f58b352f59a6b4fd6",
+        "boros_packet": "5ba901ff3c07d94bb5b03a660e4132500f055ed3e451091a7bbf41d7626873e6",
+        "torch_explicit": "2bae21bcb2fe4964627facf8ad2c2e7f22a1ff126e9e22336b156c5d3e3fa66e"
+      },
+      "max_absolute_error": {
+        "boros": 0.0,
+        "torch": 1.3877787807814457e-16,
+        "candle": 2.220446049250313e-16,
+        "boros_packet": 0.0,
+        "torch_explicit": 1.249000902703301e-16
+      },
+      "rounds": [
+        {
+          "boros": 713068112,
+          "torch": 576695078,
+          "torch_explicit": 509817987,
+          "candle": 1277884715,
+          "boros_packet": 708165523
+        },
+        {
+          "torch": 575091347,
+          "candle": 1273479111,
+          "boros": 712416729,
+          "boros_packet": 707819496,
+          "torch_explicit": 510278766
+        },
+        {
+          "candle": 1277781589,
+          "boros_packet": 707727371,
+          "torch": 575055493,
+          "torch_explicit": 509491330,
+          "boros": 712526209
+        },
+        {
+          "boros_packet": 707148305,
+          "torch_explicit": 510767090,
+          "candle": 1275937327,
+          "boros": 713022660,
+          "torch": 577164062
+        },
+        {
+          "torch_explicit": 509624925,
+          "boros": 711933126,
+          "boros_packet": 708411060,
+          "torch": 574930237,
+          "candle": 1278052177
+        },
+        {
+          "boros_packet": 708163188,
+          "candle": 1276979091,
+          "torch_explicit": 511210164,
+          "torch": 573208704,
+          "boros": 715918529
+        },
+        {
+          "torch_explicit": 510219660,
+          "boros_packet": 708274566,
+          "boros": 712964374,
+          "candle": 1277575937,
+          "torch": 574036555
+        },
+        {
+          "boros": 711480814,
+          "torch_explicit": 510847341,
+          "torch": 575475736,
+          "boros_packet": 708253481,
+          "candle": 1274920810
+        },
+        {
+          "torch": 573668093,
+          "boros": 712567119,
+          "candle": 1285565195,
+          "torch_explicit": 510157133,
+          "boros_packet": 707521340
+        },
+        {
+          "candle": 1274049978,
+          "torch": 574718507,
+          "boros_packet": 707904321,
+          "boros": 713137176,
+          "torch_explicit": 509903472
+        }
+      ]
+    },
+    {
+      "percent": 50,
+      "nonzero": 23515165,
+      "files": {
+        "images.u8": "48ac0e925bc17dbc8e6d62dfa8375518a6c6feed9457c70d4be24ed562626e49",
+        "labels.u8": "6dd0f8faae01eab653a0496d539ead14b12ad81fb1b271d0165e3d956761cd6f",
+        "order.u16": "8506103a1b337fc1bf87b60e5476b2a401a1e04e2e7085fa1a6547e9f29d62e9",
+        "initial.f64": "dce16c23f34c5ec458e894c2b626992608512c941aee6610f3450dcb42ea5fa4"
+      },
+      "packet_sha256": "6833c9bde9daa91c816004e10d70ef903c3f2efe979525f222a1cbf849af426d",
+      "torch_intraop": 1,
+      "torch_interop": 1,
+      "output_sha256": {
+        "boros": "0f033c300d326d274372e90dfd3b908220031bfc560e86a9b9224b90bda60a0d",
+        "torch": "a7001381c539d8a7c252b214788f63a3e9709f4bb912b3088d21a6ecba5b713c",
+        "candle": "483062da107013c9f3e636b47cae960c04741d9149d89aff1b06df414c7877e5",
+        "boros_packet": "0f033c300d326d274372e90dfd3b908220031bfc560e86a9b9224b90bda60a0d",
+        "torch_explicit": "33834a49b42a21397e7cc2e1361aac72c3bfc630d569ce71b321e8fd7fd27f1c"
+      },
+      "max_absolute_error": {
+        "boros": 0.0,
+        "torch": 1.249000902703301e-16,
+        "candle": 1.1102230246251565e-16,
+        "boros_packet": 0.0,
+        "torch_explicit": 1.1102230246251565e-16
+      },
+      "rounds": [
+        {
+          "boros": 650940060,
+          "torch": 574340610,
+          "torch_explicit": 519608662,
+          "candle": 1278202291,
+          "boros_packet": 648367567
+        },
+        {
+          "torch": 574626292,
+          "candle": 1277721877,
+          "boros": 653785190,
+          "boros_packet": 645603136,
+          "torch_explicit": 520336210
+        },
+        {
+          "candle": 1278585249,
+          "boros_packet": 640407616,
+          "torch": 575252903,
+          "torch_explicit": 520175414,
+          "boros": 649759696
+        },
+        {
+          "boros_packet": 639768878,
+          "torch_explicit": 521266387,
+          "candle": 1276520319,
+          "boros": 642070103,
+          "torch": 574489696
+        },
+        {
+          "torch_explicit": 519167419,
+          "boros": 644463244,
+          "boros_packet": 646422474,
+          "torch": 574418010,
+          "candle": 1276587865
+        },
+        {
+          "boros_packet": 640216475,
+          "candle": 1277634980,
+          "torch_explicit": 521636796,
+          "torch": 573847314,
+          "boros": 645675153
+        },
+        {
+          "torch_explicit": 520578542,
+          "boros_packet": 636274367,
+          "boros": 660679939,
+          "candle": 1281410371,
+          "torch": 573438853
+        },
+        {
+          "boros": 645298940,
+          "torch_explicit": 520644987,
+          "torch": 574731025,
+          "boros_packet": 634931397,
+          "candle": 1275167513
+        },
+        {
+          "torch": 573819476,
+          "boros": 643023836,
+          "candle": 1276229796,
+          "torch_explicit": 520550469,
+          "boros_packet": 640201806
+        },
+        {
+          "candle": 1282818651,
+          "torch": 573336963,
+          "boros_packet": 635583304,
+          "boros": 640584957,
+          "torch_explicit": 521292191
+        }
+      ]
+    },
+    {
+      "percent": 10,
+      "nonzero": 4700920,
+      "files": {
+        "images.u8": "7c7dc58d8f176023fe374d9cb2e8ea42d1a0b28215ba8dd489c4a30b4c33e3d5",
+        "labels.u8": "6dd0f8faae01eab653a0496d539ead14b12ad81fb1b271d0165e3d956761cd6f",
+        "order.u16": "8506103a1b337fc1bf87b60e5476b2a401a1e04e2e7085fa1a6547e9f29d62e9",
+        "initial.f64": "dce16c23f34c5ec458e894c2b626992608512c941aee6610f3450dcb42ea5fa4"
+      },
+      "packet_sha256": "b2a89d5ef6b2ea2cc948fe2575afe4563f85f6b5c8b5b9151f42aa1d7be95325",
+      "torch_intraop": 1,
+      "torch_interop": 1,
+      "output_sha256": {
+        "boros": "267165de59d28accf5f979c36c8147466bf1037521a5f189251b809d25d5ca7d",
+        "torch": "9681b7999493a89d1683180b875072122574df1f8a8f319ae8d58f326de29ff4",
+        "candle": "c4e5dce92ec1b7e347d7b2c81fa7d374575200c8cf03c9df3ba1c7aff8cf8263",
+        "boros_packet": "267165de59d28accf5f979c36c8147466bf1037521a5f189251b809d25d5ca7d",
+        "torch_explicit": "b7d10ce4365a8873f44d4fe52eebf8e73e0b733aedeb802cd117eb69228cd457"
+      },
+      "max_absolute_error": {
+        "boros": 0.0,
+        "torch": 6.938893903907228e-17,
+        "candle": 1.1102230246251565e-16,
+        "boros_packet": 0.0,
+        "torch_explicit": 8.326672684688674e-17
+      },
+      "rounds": [
+        {
+          "boros": 287230503,
+          "torch": 576680030,
+          "torch_explicit": 529660095,
+          "candle": 1276380715,
+          "boros_packet": 276038104
+        },
+        {
+          "torch": 575239788,
+          "candle": 1279417500,
+          "boros": 277666792,
+          "boros_packet": 273479515,
+          "torch_explicit": 530236638
+        },
+        {
+          "candle": 1277849873,
+          "boros_packet": 272103970,
+          "torch": 576708175,
+          "torch_explicit": 529965539,
+          "boros": 289132328
+        },
+        {
+          "boros_packet": 274045618,
+          "torch_explicit": 530015347,
+          "candle": 1276346927,
+          "boros": 285757723,
+          "torch": 575742303
+        },
+        {
+          "torch_explicit": 529293506,
+          "boros": 277000084,
+          "boros_packet": 273277486,
+          "torch": 575013715,
+          "candle": 1275662129
+        },
+        {
+          "boros_packet": 273138112,
+          "candle": 1275658091,
+          "torch_explicit": 530432522,
+          "torch": 574145532,
+          "boros": 276887664
+        },
+        {
+          "torch_explicit": 530443329,
+          "boros_packet": 277898659,
+          "boros": 277387871,
+          "candle": 1278595950,
+          "torch": 573779548
+        },
+        {
+          "boros": 278367100,
+          "torch_explicit": 529766063,
+          "torch": 573228054,
+          "boros_packet": 272974190,
+          "candle": 1276614325
+        },
+        {
+          "torch": 574405150,
+          "boros": 276880931,
+          "candle": 1278028132,
+          "torch_explicit": 530192043,
+          "boros_packet": 273156663
+        },
+        {
+          "candle": 1277970860,
+          "torch": 575677437,
+          "boros_packet": 271607622,
+          "boros": 278763571,
+          "torch_explicit": 529734426
+        }
+      ]
+    }
+  ],
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-14400",
+    "logical_cpu": 2,
+    "threads": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "RAYON_NUM_THREADS": "1",
+      "CANDLE_NUM_THREADS": "1"
+    },
+    "python": "3.14.5",
+    "boros": "0.2.0a17",
+    "numpy": "2.5.0",
+    "torch": "2.16.0+cpu",
+    "torch_mkl": true,
+    "candle_crates": {
+      "candle-core": "0.11.1",
+      "candle-nn": "0.11.1"
+    },
+    "source_sha256": {
+      "benchmark/mnist/measure.py": "738a32f81625c3d300c89f4f4e51a2cce9f608bbe1898bdca11e402ca39bc305",
+      "benchmark/mnist/candle/Cargo.toml": "d5ce44caed56ae71574f184d240deb71cef94c19ec67710fe8e5f535580024b1",
+      "benchmark/mnist/candle/Cargo.lock": "fff81e8113e4fac03dd958f981aa43da3e2c2eebd6d1f9dc6de414be40555b2f",
+      "benchmark/mnist/candle/src/main.rs": "c06592706fefaac71ad99079270e89e7e9f3430a019279551404c26ad2953361",
+      "boros/data.py": "87226629bbb9a8e43e5a54d5b88a6ba6375598223116ea3f614387de65f3acbf",
+      "boros/datasets.py": "5a88e1f736e48e8d1d23118db4eda594ccab9b3d6bd209e35db94e95009c11d5",
+      "boros/network.py": "d3d9e458b9f86bbd634caa290eadbfb01123467bddf8913e141fd76510196f50",
+      "boros/optim.py": "e02c89bae674daabdb7ba6c7cd4877199776682292a69ac8a1b1a7b0f7fe34ab",
+      "boros/runtime.py": "3bb60d9741f4e9350391dac6e4112aaaf5dac40584deab0cd08f28c069d0b93f",
+      "boros/wide.py": "9459c1e79d7925c50c8c67d0894deb9885211fb59ef22d593ae75e88c6ad2d31",
+      "boros/_transport.py": "557bc4547e7930a64ac3f5b8fe22303a37b3c175a1895b8bfab47f448106b9ec",
+      "boros/_version.py": "b264b86742771f9f2def251b9bf5ef8ce5f926297a4be7fd7b6cb10f4611fb0a",
+      "benchmark/density/measure.py": "79676019d041a239b3ce0b6ed6792c00a266c3d0344180a2c8fb93c5d7b2edf5",
+      "benchmark/density/workload.py": "87227829a4de5e055c961f47b763474528864ee6931f40d1beee4fe4b9cbeba0",
+      "benchmark/density/audit.py": "ff96e0a29da2ff21208e52af4ded4386e3fd861b27c8692154aade412ccdae79"
+    },
+    "program_sha256": {
+      "dense_net": "1403a4bf758723ec09d1e5a3fe00f933a0902f354c368daceb2e152b429a6aee",
+      "permutation": "b8ce41b38a1730808713b2043663d2cc88cb66697cf0c2cdd5154a949e945e6a",
+      "candle": "085f414772a0b824d4e5e3ee02680694608e9b624cc22cb4f03af05660ff404d"
+    }
+  }
+}

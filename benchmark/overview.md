@@ -1,11 +1,14 @@
 # Performance by workload
 
-The checked Boros trainer took **354 ms** for [469 MNIST updates](mnist/README.md) with prepared data. PyTorch autograd took **576 ms** and Candle **1,279 ms**. The ranking changes with the workload. PyTorch was faster on five of six [matrix and gradient jobs](graph/README.md), and Candle led on the [smaller regression network](mlp/README.md).
+The checked Boros trainer took **354 ms** for [469 MNIST updates](mnist/README.md) with prepared data. PyTorch autograd took **576 ms** and Candle **1,279 ms**. With [every input nonzero](density/README.md), explicit PyTorch took **510 ms** and Boros **713 ms**. PyTorch was faster on five of six [matrix and gradient jobs](graph/README.md), and Candle led on the [smaller regression network](mlp/README.md).
 
 | Workload on one CPU thread | Boros | PyTorch autograd | Candle |
 | --- | ---: | ---: | ---: |
 | [MNIST, prepared](mnist/README.md) | **353.93 ms** | 576.48 ms | 1,278.52 ms |
 | [MNIST, fresh data for Boros](mnist/README.md) | **400.48 ms** | 576.50 ms | 1,278.35 ms |
+| [Same network, 100% nonzero features](density/README.md) | 712.77 ms | **574.99 ms** | 1,277.28 ms |
+| [Same network, ~50% nonzero features](density/README.md) | 645.49 ms | **574.38 ms** | 1,277.68 ms |
+| [Same network, ~10% nonzero features](density/README.md) | **278.02 ms** | 575.13 ms | 1,277.23 ms |
 | [Small MLP, 16 fixed-batch updates](mlp/README.md) | 1.094 ms | 2.346 ms | **0.778 ms** |
 | [Medium MLP, 16 fixed-batch updates](mlp/README.md) | 8.299 ms | **6.551 ms** | 10.943 ms |
 | [256 small products and both gradients](graph/README.md) | 0.551 ms | **0.199 ms** | — |

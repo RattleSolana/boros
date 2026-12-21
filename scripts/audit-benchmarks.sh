@@ -43,3 +43,4 @@ python3 -B "$root/benchmark/replay/audit.py"
 python3 -B "$root/benchmark/mnist/audit.py"
 python3 -B "$root/benchmark/mlp/audit.py"
 python3 -B "$root/benchmark/graph/audit.py"
+python3 -B -S "$root/benchmark/density/audit.py" "$root/benchmark/density/results.json" --sha256 e4b69f026102c4880a5babd262638e41b257abc6db69bde4def880ab82c98e1c

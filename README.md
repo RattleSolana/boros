@@ -74,7 +74,7 @@ For custom models, use [`boros.nn` and autograd](docs/autograd.md). Try a [spira
 | [Convolutional classifier](examples/cnn/README.md) | 1,748 of 1,797 Optdigits images | Restarting mid-epoch reproduced 343 losses and the full checkpoint byte for byte. |
 | [Causal Transformer](examples/sequence/README.md) | 512 of 512 six-digit reversals | [PyTorch](examples/sequence/check_torch.py) loaded the same weights and generated all 3,072 digits identically. |
 
-On one CPU thread, a [prepared MNIST epoch](benchmark/mnist/README.md) took **354 ms** in Boros, **518 ms** in explicit PyTorch, **576 ms** in PyTorch autograd and **1,279 ms** in Candle. Including Boros data preparation took **400 ms**. This workload benefits from many zero pixels. Candle led on a [small regression network](benchmark/mlp/README.md), and PyTorch led on [five of six matrix jobs](benchmark/graph/README.md).
+On one CPU thread, a [prepared MNIST epoch](benchmark/mnist/README.md) took **354 ms** in Boros, **518 ms** in explicit PyTorch, **576 ms** in PyTorch autograd and **1,279 ms** in Candle. Including Boros data preparation took **400 ms**. This workload benefits from many zero pixels. PyTorch won on [fully dense inputs](benchmark/density/README.md). Candle led on a [small regression network](benchmark/mlp/README.md), and PyTorch led on [five of six matrix jobs](benchmark/graph/README.md).
 
 ## Run the proof
 
