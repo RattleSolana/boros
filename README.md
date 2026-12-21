@@ -14,6 +14,7 @@
   <a href="benchmark/README.md">Benchmarks</a> ·
   <a href="#use-your-own-data">CSV example</a> ·
   <a href="examples/mnist/README.md">MNIST</a> ·
+  <a href="examples/cnn/README.md">CNN</a> ·
   <a href="#recognize-handwritten-digits">Optdigits</a>
 </p>
 
@@ -64,6 +65,8 @@ for _ in range(60):
     loss.backward()
     optimizer.step()
 ```
+
+The [convolutional classifier](examples/cnn/README.md) uses two image convolutions, max pooling, dropout and AdamW. It scored **97.27%** on the UCI Optdigits test split. A restart partway through a shuffled epoch reproduced all 343 remaining losses, every checkpoint byte and [all 17,970 test scores](examples/cnn/evidence.json).
 
 The [spiral classifier](examples/graph/spirals.py) uses a residual connection and reuses one layer twice. It classified 597 of 600 held-out synthetic points correctly. Python constructs the graph and connects the [checked forward, backward and optimizer requests](examples/graph/README.md).
 

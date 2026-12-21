@@ -62,7 +62,11 @@ def _structure(model):
         if kind.__module__ == "boros.nn":
             for key in ("in_features", "out_features", "normalized_shape", "dim",
                         "p", "eps", "approximate", "start_dim", "end_dim", "reduction",
-                        "label_smoothing", "num_embeddings", "embedding_dim", "padding_idx"):
+                        "label_smoothing", "num_embeddings", "embedding_dim", "padding_idx",
+                        "in_channels", "out_channels", "kernel_size", "stride", "padding",
+                        "dilation", "groups", "ceil_mode", "return_indices", "count_include_pad",
+                        "divisor_override", "output_size", "num_features", "momentum",
+                        "track_running_stats", "affine", "num_groups", "num_channels"):
                 if hasattr(module, key):
                     value = getattr(module, key)
                     settings[key] = value.hex() if type(value) is float else value

@@ -69,7 +69,8 @@ assert x.grad is None
 | Shapes | Up to eight axes. `reshape`, `view`, `transpose`, `permute`, `T`, `squeeze`, `unsqueeze`, `flatten`, `expand` and singleton broadcasting |
 | Indexing | Integers, slices, ellipses, new axes and row lists. `index_select`, `gather`, `scatter_add`, `cat`, `stack` |
 | Arithmetic | `+`, `-`, `*`, `/`, `@`, `bmm`, square, integer powers from −64 to 64, `sum`, `mean`, `var`, `max`, `sqrt`, `exp`, `log` |
-| Layers | `Linear`, `Embedding`, `LayerNorm` over the final axis, `Dropout`, `Flatten`, `Identity`, `ReLU`, `Tanh`, `Sigmoid`, `SiLU`, tanh-approximate `GELU`, `Softmax`, `LogSoftmax` |
+| Images | `Conv2d`, `MaxPool2d`, `AvgPool2d`, `AdaptiveAvgPool2d`, `Unfold`, `Fold` |
+| Layers | `Linear`, `Embedding`, `LayerNorm` over trailing axes, `BatchNorm1d`, `BatchNorm2d`, `GroupNorm`, `Dropout`, `Flatten`, `Identity`, `ReLU`, `Tanh`, `Sigmoid`, `SiLU`, tanh-approximate `GELU`, `Softmax`, `LogSoftmax` |
 | Losses | `MSELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss` with indices or dense targets and optional label smoothing. Reductions are `mean`, `sum` and `none` |
 | Optimizers | `optim.SGD` with optional momentum, `optim.Adam`, `optim.AdamW`. Pass parameters directly or call `settings.bind(parameters)`. One parameter group. Change `optimizer.lr` between steps |
 | Output | `item()`, `tolist()`, `argmax()`. Optional `numpy()` and `from_numpy()` copy data |
@@ -88,6 +89,28 @@ assert table.weight.grad[0].tolist() == [0, 0, 0, 0]
 ```
 
 Indices must be exact integers. The host computes offsets from shapes, slices and strides. The [Rattle routing kernels](../routing/src/lib.rt) check each read and accumulate repeated contributions in input order. A slice or permutation materializes a new contiguous value. It does not alias mutable storage. Maxima select the earliest tied position for both values and gradients. `argmax` returns detached binary64 indices.
+
+## Train in batches
+
+```python
+from boros.utils.data import DataLoader, TensorDataset
+
+images = b.randn(23, 1, 8, 8)
+labels = b.tensor([i % 10 for i in range(23)])
+loader = DataLoader(TensorDataset(images, labels), batch_size=8, shuffle=True, seed=234)
+net = nn.Sequential(nn.Conv2d(1, 4, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+                    nn.Flatten(), nn.Linear(64, 10))
+optimizer = b.optim.AdamW(net.parameters(), lr=0.001)
+for x, y in loader:
+    optimizer.zero_grad()
+    loss = nn.functional.cross_entropy(net(x), y)
+    loss.backward()
+    optimizer.step()
+```
+
+Each new iterator advances the epoch. To reconstruct a saved position directly, call `loader.iter_epoch(epoch, start_batch=offset)` with zero-based indices. Save the next cursor with [the training snapshot](weights.md#resume-between-updates) and keep the same dataset, batch size, seed and `drop_last` setting. Iterating from a cursor does not advance the automatic counter. The single-process loader also accepts custom datasets with `__len__` and `__getitem__`, a custom `collate_fn`, `Subset` and integer-length `random_split`.
+
+The [Optdigits CNN](../examples/cnn/README.md) uses (batch, channels, height, width) images and (output channels, input channels per group, height, width) filters. `Conv2d` accepts stride, dilation, groups and zero padding. `padding="same"` requires unit stride. Filter and pooling windows support up to 4,096 elements per row. Convolution materializes patches, so the total graph limit can require smaller batches. `MaxPool2d` ignores padding and returns the first tied pixel. Its optional indices are detached offsets within the channel. `BatchNorm1d` and `BatchNorm2d` use population variance for training and update the running variance with the sample correction. Use `model.eval()` for inference.
 
 ## Scope and limits
 

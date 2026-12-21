@@ -8,6 +8,7 @@ from boros_run.records import require
 from ..data import integer, number
 from ..tensor import Tensor, _random, _RNG, as_tensor, ones, randn, zeros
 from . import functional as F
+from ._spatial import pair as _pair
 
 IncompatibleKeys = namedtuple("IncompatibleKeys", "missing_keys unexpected_keys")
 
@@ -218,8 +219,8 @@ class LayerNorm(Module):
     def __init__(self, normalized_shape, eps=1e-5, elementwise_affine=True, bias=True):
         super().__init__()
         shape = (normalized_shape,) if type(normalized_shape) is int else tuple(normalized_shape)
-        require(len(shape) == 1, "LayerNorm supports the last axis")
-        self.normalized_shape = (integer("normalized dimension", shape[0], 1, 4096),)
+        require(1 <= len(shape) <= 8, "expected 1 to 8 normalized axes")
+        self.normalized_shape = tuple(integer("normalized dimension", d, 1, 4096) for d in shape)
         self.eps = number("epsilon", eps, 0)
         require(self.eps > 0, "expected positive epsilon")
         self.weight = Parameter(ones(shape)) if elementwise_affine else None
@@ -318,6 +319,7 @@ class BCEWithLogitsLoss(_Loss):
     def forward(self, input, target):
         return F.binary_cross_entropy_with_logits(input, target, self.reduction)
 
+
 class Embedding(Module):
     """A trainable lookup table. Inputs are exact, detached class indices."""
 
@@ -341,3 +343,179 @@ class Embedding(Module):
 
     def extra_repr(self):
         return f"{self.num_embeddings}, {self.embedding_dim}, padding_idx={self.padding_idx}"
+
+
+class Conv2d(Module):
+    """NCHW cross-correlation with OIHW weights and zero padding."""
+
+    def __init__(self, in_channels, out_channels, kernel_size, stride=1, padding=0,
+                 dilation=1, groups=1, bias=True, padding_mode="zeros"):
+        super().__init__()
+        require(padding_mode == "zeros", "only zero padding is supported")
+        self.in_channels = integer("input channels", in_channels, 1, 4096)
+        self.out_channels = integer("output channels", out_channels, 1, 4096)
+        self.groups = integer("groups", groups, 1, in_channels)
+        require(in_channels % groups == out_channels % groups == 0,
+                "groups must divide the input and output channel counts")
+        self.kernel_size = _pair(kernel_size, "kernel size")
+        self.stride = _pair(stride, "stride")
+        self.dilation = _pair(dilation, "dilation")
+        if padding in ("valid", "same"):
+            require(padding != "same" or self.stride == (1, 1), "same padding requires stride one")
+            self.padding = padding
+        else:
+            self.padding = _pair(padding, "padding", low=0)
+        shape = (out_channels, in_channels // groups, *self.kernel_size)
+        size = integer("filter size", math.prod(shape[1:]), 1, 4096)
+        limit = 1.0 / math.sqrt(size)
+
+        def draw():
+            return _RNG.uniform(-limit, limit)
+
+        self.weight = Parameter(_random(shape, draw))
+        self.bias = Parameter(_random((out_channels,), draw)) if bias else None
+
+    def forward(self, input):
+        return F.conv2d(input, self.weight, self.bias, self.stride, self.padding,
+                        self.dilation, self.groups)
+
+    def extra_repr(self):
+        return (f"{self.in_channels}, {self.out_channels}, kernel_size={self.kernel_size}, "
+                f"stride={self.stride}, padding={self.padding}, dilation={self.dilation}, "
+                f"groups={self.groups}, bias={self.bias is not None}")
+
+
+class Unfold(Module):
+    def __init__(self, kernel_size, dilation=1, padding=0, stride=1):
+        super().__init__()
+        self.kernel_size = _pair(kernel_size, "kernel size")
+        self.dilation = _pair(dilation, "dilation")
+        self.padding = _pair(padding, "padding", low=0)
+        self.stride = _pair(stride, "stride")
+
+    def forward(self, input):
+        return F.unfold(input, self.kernel_size, self.dilation, self.padding, self.stride)
+
+
+class Fold(Unfold):
+    def __init__(self, output_size, kernel_size, dilation=1, padding=0, stride=1):
+        super().__init__(kernel_size, dilation, padding, stride)
+        self.output_size = _pair(output_size, "output size")
+
+    def forward(self, input):
+        return F.fold(input, self.output_size, self.kernel_size, self.dilation,
+                      self.padding, self.stride)
+
+
+class MaxPool2d(Module):
+    def __init__(self, kernel_size, stride=None, padding=0, dilation=1,
+                 return_indices=False, ceil_mode=False):
+        super().__init__()
+        self.kernel_size = _pair(kernel_size, "kernel size")
+        self.stride = self.kernel_size if stride is None else _pair(stride, "stride")
+        self.padding = _pair(padding, "padding", low=0)
+        self.dilation = _pair(dilation, "dilation")
+        self.return_indices = bool(return_indices)
+        self.ceil_mode = bool(ceil_mode)
+
+    def forward(self, input):
+        return F.max_pool2d(input, self.kernel_size, self.stride, self.padding,
+                            self.dilation, self.ceil_mode, self.return_indices)
+
+
+class AvgPool2d(Module):
+    def __init__(self, kernel_size, stride=None, padding=0, ceil_mode=False,
+                 count_include_pad=True, divisor_override=None):
+        super().__init__()
+        self.kernel_size = _pair(kernel_size, "kernel size")
+        self.stride = self.kernel_size if stride is None else _pair(stride, "stride")
+        self.padding = _pair(padding, "padding", low=0)
+        self.ceil_mode = bool(ceil_mode)
+        self.count_include_pad = bool(count_include_pad)
+        self.divisor_override = divisor_override
+
+    def forward(self, input):
+        return F.avg_pool2d(input, self.kernel_size, self.stride, self.padding,
+                            self.ceil_mode, self.count_include_pad, self.divisor_override)
+
+
+class AdaptiveAvgPool2d(Module):
+    def __init__(self, output_size):
+        super().__init__()
+        self.output_size = output_size
+
+    def forward(self, input):
+        return F.adaptive_avg_pool2d(input, self.output_size)
+
+
+class _BatchNorm(Module):
+    def __init__(self, num_features, eps=1e-5, momentum=0.1, affine=True,
+                 track_running_stats=True, *, bias=True):
+        super().__init__()
+        n = self.num_features = integer("number of features", num_features, 1, 4096)
+        self.eps = number("epsilon", eps, 0)
+        require(self.eps > 0, "expected positive epsilon")
+        self.momentum = None if momentum is None else number("momentum", momentum, 0, 1)
+        self.affine = bool(affine)
+        self.track_running_stats = bool(track_running_stats)
+        self.weight = Parameter(ones(n)) if affine else None
+        self.bias = Parameter(zeros(n)) if affine and bias else None
+        if self.track_running_stats:
+            self.register_buffer("running_mean", zeros(n))
+            self.register_buffer("running_var", ones(n))
+            self.register_buffer("num_batches_tracked", Tensor(0))
+        else:
+            self.running_mean = self.running_var = self.num_batches_tracked = None
+
+    def reset_running_stats(self):
+        if self.track_running_stats:
+            self.running_mean.copy_(zeros(self.num_features))
+            self.running_var.copy_(ones(self.num_features))
+            self.num_batches_tracked.copy_(0)
+
+    def forward(self, input):
+        require(input.ndim in self._ranks and input.shape[1] == self.num_features,
+                "unexpected batch normalization input shape")
+        update = self.training and self.track_running_stats
+        factor = self.momentum or 0.0
+        if update:
+            count = self.num_batches_tracked.item()
+            require(count.is_integer() and 0 <= count < 2**53, "invalid batch count")
+            next_count = Tensor(count + 1)
+            if self.momentum is None:
+                factor = 1 / (count + 1)
+        out = F.batch_norm(input, self.running_mean, self.running_var, self.weight,
+                           self.bias, self.training or not self.track_running_stats,
+                           factor, self.eps)
+        if update:
+            self.num_batches_tracked.copy_(next_count)
+        return out
+
+    def extra_repr(self):
+        return (f"{self.num_features}, eps={self.eps}, momentum={self.momentum}, "
+                f"affine={self.affine}, track_running_stats={self.track_running_stats}")
+
+
+class BatchNorm1d(_BatchNorm):
+    _ranks = (2, 3)
+
+
+class BatchNorm2d(_BatchNorm):
+    _ranks = (4,)
+
+
+class GroupNorm(Module):
+    def __init__(self, num_groups, num_channels, eps=1e-5, affine=True, *, bias=True):
+        super().__init__()
+        self.num_channels = integer("channels", num_channels, 1, 4096)
+        self.num_groups = integer("groups", num_groups, 1, num_channels)
+        require(num_channels % num_groups == 0, "channels must be divisible by groups")
+        self.eps = number("epsilon", eps, 0)
+        require(self.eps > 0, "expected positive epsilon")
+        self.affine = bool(affine)
+        self.weight = Parameter(ones(num_channels)) if affine else None
+        self.bias = Parameter(zeros(num_channels)) if affine and bias else None
+
+    def forward(self, input):
+        require(input.ndim >= 2 and input.shape[1] == self.num_channels, "unexpected channel count")
+        return F.group_norm(input, self.num_groups, self.weight, self.bias, self.eps)

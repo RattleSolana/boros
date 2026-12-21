@@ -5,7 +5,16 @@ from array import array
 import math
 
 from boros_run.records import require
+from .._graph import evaluate
 from ..data import classes, integer, number
+from ._spatial import (
+    adaptive_avg_pool2d as adaptive_avg_pool2d,
+    avg_pool2d as avg_pool2d,
+    conv2d as conv2d,
+    fold as fold,
+    max_pool2d as max_pool2d,
+    unfold as unfold,
+)
 from .. import _layout
 from ..tensor import Tensor, _indices, _RNG, _random, as_tensor
 
@@ -50,13 +59,14 @@ def gelu(input, *, approximate="tanh"):
 
 
 def layer_norm(input, normalized_shape, weight=None, bias=None, eps=1e-5):
-    """Normalize the last axis, using population variance."""
+    """Normalize trailing axes, using population variance."""
     dims = (normalized_shape,) if type(normalized_shape) is int else tuple(normalized_shape)
-    require(input.ndim and dims == input.shape[-1:], "expected a matching final dimension")
+    require(dims and dims == input.shape[-len(dims):], "expected matching trailing dimensions")
+    axes = tuple(range(input.ndim-len(dims), input.ndim))
     eps = number("epsilon", eps, 0)
     require(eps > 0, "layer norm needs a positive epsilon")
-    centered = input - input.mean(-1, keepdim=True)
-    out = centered / (centered.square().mean(-1, keepdim=True) + eps).sqrt()
+    centered = input - input.mean(axes, keepdim=True)
+    out = centered / (centered.square().mean(axes, keepdim=True) + eps).sqrt()
     if weight is not None:
         require(weight.shape == dims, "layer norm weight shape mismatch")
         out = out * weight
@@ -64,6 +74,70 @@ def layer_norm(input, normalized_shape, weight=None, bias=None, eps=1e-5):
         require(bias.shape == dims, "layer norm bias shape mismatch")
         out = out + bias
     return out
+
+
+def _affine(value, weight, bias, shape):
+    if weight is not None:
+        value = value * weight.reshape(shape)
+    if bias is not None:
+        value = value + bias.reshape(shape)
+    return value
+
+
+def _channels(input, weight, bias, eps):
+    require(input.ndim >= 2, "expected a batch and a channels dimension")
+    c = input.shape[1]
+    for param in (weight, bias):
+        require(param is None or param.shape == (c,), "expected one parameter per channel")
+    eps = number("epsilon", eps, 0)
+    require(eps > 0, "expected positive epsilon")
+    return c, (1, c) + (1,)*(input.ndim-2), eps
+
+
+def batch_norm(input, running_mean, running_var, weight=None, bias=None,
+               training=False, momentum=0.1, eps=1e-5):
+    """Normalize each channel. Update both running estimates together."""
+    c, shape, eps = _channels(input, weight, bias, eps)
+    momentum = number("momentum", momentum, 0, 1)
+    if running_mean is None and running_var is None:
+        require(training, "evaluation needs running statistics")
+    else:
+        for stat in (running_mean, running_var):
+            require(isinstance(stat, Tensor) and stat.shape == (c,) and stat.is_leaf
+                    and not stat.requires_grad, "expected detached running statistics per channel")
+        require(running_mean is not running_var, "running statistics must be distinct")
+    if training:
+        count = input.numel() // c
+        require(count > 1, "batch normalization needs multiple values per channel")
+        axes = (0, *range(2, input.ndim))
+        mean = input.mean(axes, True)
+        centered = input - mean
+        variance = centered.square().mean(axes, True)
+    else:
+        centered = input - running_mean.reshape(shape)
+        variance = running_var.reshape(shape)
+    value = _affine(centered / (variance + eps).sqrt(), weight, bias, shape)
+    if training and running_mean is not None:
+        # Normalization uses the population variance. The running estimate
+        # uses the sample variance, including the sample-count correction.
+        m = running_mean * (1-momentum) + mean.reshape(c) * momentum
+        v = running_var * (1-momentum) + variance.reshape(c) * (count/(count-1)) * momentum
+        evaluate([value._node, m._node, v._node])
+        running_mean._replace(m._node.read())
+        running_var._replace(v._node.read())
+    return value
+
+
+def group_norm(input, num_groups, weight=None, bias=None, eps=1e-5):
+    c, shape, eps = _channels(input, weight, bias, eps)
+    groups = integer("groups", num_groups, 1, c)
+    require(c % groups == 0, "channels must be divisible by groups")
+    require(input.numel() // groups > 1, "expected multiple values per group across the batch")
+    rows = input.reshape(input.shape[0], groups, c//groups, *input.shape[2:])
+    axes = tuple(range(2, rows.ndim))
+    centered = rows - rows.mean(axes, True)
+    out = centered / (centered.square().mean(axes, True) + eps).sqrt()
+    return _affine(out.reshape(input.shape), weight, bias, shape)
 
 
 def dropout(input, p=0.5, training=True):
@@ -121,6 +195,7 @@ def binary_cross_entropy_with_logits(input, target, reduction="mean"):
     positive = input.relu()
     softplus = positive + (1 + (input - 2 * positive).exp()).log()
     return _reduce(softplus - input * target, reduction)
+
 
 def embedding(input, weight, padding_idx=None):
     """Select rows. Repeated IDs add their gradients in occurrence order."""
