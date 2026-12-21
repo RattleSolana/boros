@@ -1,0 +1,22 @@
+[build-system]
+requires = []
+build-backend = "boros_wheel"
+backend-path = ["scripts"]
+
+[project]
+name = "boros-rattle"
+dynamic = ["version"]
+description = "Boros machine learning with checked Rattle CPU programs"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+
+[project.urls]
+Source = "https://github.com/RattleSolana/boros"
+
+[project.optional-dependencies]
+signing = ["cryptography>=46.0.0"]
+
+[project.scripts]
+boros = "boros.__main__:entrypoint"
+boros-run = "boros_run.__main__:entrypoint"

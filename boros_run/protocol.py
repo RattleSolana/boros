@@ -6,7 +6,7 @@ from pathlib import Path
 import secrets
 import struct
 
-from verify.packet import BOUND, Batch, layer, read, size, zeros
+from ._resources import BOUND, Batch, layer, read, size, zeros
 from .execution import join, shard, train
 from .records import decode_record, digest, encode, fields, require, unhex, unique_write
 from .signing import authenticate, key_id, sign

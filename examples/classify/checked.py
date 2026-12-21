@@ -109,7 +109,7 @@ def reproduce(out, archive=None, handoff=False):
         raise ValueError("choose a new output directory")
     if handoff:
         try:
-            from examples.handoff.check import exercise
+            from ..handoff.check import exercise
         except ImportError as exc:
             raise ValueError("install boros_run/requirements.txt for --handoff") from exc
     files = dataset(archive)

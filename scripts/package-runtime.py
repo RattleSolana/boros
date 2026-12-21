@@ -5,32 +5,18 @@
 import argparse
 from hashlib import sha256
 from pathlib import Path
+import runpy
 import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGETS = {
-    "dense_net": "examples/dense_net",
-    "dense_verify": "examples/dense_verify",
-    "dense_predict": "examples/dense_predict",
-    "dense_diff": "examples/dense_diff",
-    "train_net": "examples/sequential_fit/train_net",
-    "verify_net": "examples/sequential_fit/verify_net",
-    "predict_net": "examples/sequential_fit/predict_net",
-    "diff_net": "examples/sequential_fit/diff_net",
-    "classify_net": "examples/classify_net",
-    "indexed_fit": "examples/indexed_fit",
-    "indexed_verify_net": "examples/indexed_verify_net",
-    "permutation": "examples/permutation",
-    "linear_fit": "examples/linear_fit",
-    "verify": "verify",
-}
+TARGETS = runpy.run_path(str(ROOT / "boros_run/_programs.py"))["TARGETS"]
 FILES = (
     "LICENSE", "NOTICE", "RATTLE_COMPILER.sha256", "RATTLE_REVISION",
-    "boros/__init__.py", "boros/__main__.py", "boros/data.py", "boros/network.py", "boros/runtime.py",
+    "boros/_version.py", "boros/__init__.py", "boros/__main__.py", "boros/data.py", "boros/network.py", "boros/runtime.py",
     "boros/datasets.py", "examples/mnist/checked.py",
     "boros/classification.py", "boros/submission.py", "boros/optim.py", "boros/wide.py",
-    "boros_run/__init__.py", "boros_run/__main__.py", "boros_run/requirements.txt",
+    "boros_run/__init__.py", "boros_run/_resources.py", "boros_run/_programs.py", "boros_run/__main__.py", "boros_run/requirements.txt",
     "boros_run/records.py", "boros_run/signing.py", "boros_run/protocol.py", "boros_run/execution.py",
     "verify/__init__.py", "verify/packet.py", "verify/differences.py",
     "examples/csv/train.csv", "examples/csv/predict.csv", "examples/__init__.py",
@@ -110,6 +96,16 @@ def programs(directory):
     return checked
 
 
+def payload(checked):
+    """Allowlist shared by the portable kit and Python wheel."""
+    for name in FILES:
+        yield name, (ROOT / name).read_bytes(), False
+    for name, target in TARGETS.items():
+        yield f"runtime/{name}", checked[name], True
+        pin = f"{target}/verdict.sha256"
+        yield pin, (ROOT / pin).read_bytes(), False
+
+
 def bundle(out, checked):
     def add(name, data, program=False):
         path = out / name
@@ -120,12 +116,8 @@ def bundle(out, checked):
 
     out.mkdir(mode=0o700)
     try:
-        for name in FILES:
-            add(name, (ROOT / name).read_bytes())
-        for name, target in TARGETS.items():
-            add(f"runtime/{name}", checked[name], True)
-            pin = f"{target}/verdict.sha256"
-            add(pin, (ROOT / pin).read_bytes())
+        for name, data, program in payload(checked):
+            add(name, data, program)
         add("README.md", README.encode())
         add("entry.py", ENTRY.encode())
         for module in ("boros", "boros_run"):

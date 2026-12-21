@@ -9,7 +9,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 from boros_run.records import digest, require, unique_write
-from verify.packet import read
+from boros_run._resources import read
 
 
 MNIST = {

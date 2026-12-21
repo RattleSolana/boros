@@ -6,10 +6,9 @@ import struct
 import subprocess
 from tempfile import TemporaryDirectory
 
-from verify.packet import Batch, HEADER, MAX_LAYER, layer, read
+from ._resources import ROOT, Batch, HEADER, MAX_LAYER, layer, read
 from .records import digest, require
 
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def columns(data, width, start, end):

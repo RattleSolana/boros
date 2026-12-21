@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from verify.packet import read
+from ._resources import read
 
 
 def require(condition, message):

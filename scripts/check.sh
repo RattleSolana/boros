@@ -47,6 +47,12 @@ if python3 -c 'import torch' 2>/dev/null; then
     BOROS_BIN_DIR="$out/verified" python3 -B check/dense_torch.py
 fi
 python3 -B check/runtime.py --verified "$out/verified"
+python3 -I -B scripts/boros_wheel.py "$out/dist" --verified "$out/verified"
+if python3 -I -m pip --help 2>/dev/null | grep -q -- '--python'; then
+    python3 -B check/wheel.py --verified "$out/verified"
+else
+    echo "Offline wheel built. Install pip 22.3+ to include the clean install test."
+fi
 echo "=== Unproved example executables ==="
 sh scripts/build-unproved.sh "$rattle" "$out/unproved"
 python3 check/binaries.py "$out/unproved"
@@ -67,7 +73,7 @@ for test in matmul_differential tensor_bounds model_errors linear_errors linear_
 done
 (
     cd "$out"
-    sha256sum verified/* unproved/* > SHA256SUMS
+    sha256sum verified/* unproved/* dist/*.whl > SHA256SUMS
     sha256sum --check SHA256SUMS
 )
 echo "Boros release checks passed"

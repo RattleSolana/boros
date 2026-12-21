@@ -2,6 +2,7 @@
 """Host interface to Boros' proof-enabled x86-64 Rattle programs."""
 
 from . import optim
+from ._version import __version__
 from .data import Dataset
 from .network import Sequential
 

@@ -1,29 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """Choose discrete labels and count matches with the checked CLS1 program."""
 
-from pathlib import Path
-import os
 import struct
 
-from boros_run.execution import _Pinned
 from boros_run.records import require
 from . import runtime
 from .data import number, rows
 
-TARGET = Path("examples/classify_net")
-
 
 def executable():
-    runtime.check_host()
-    location = runtime.ROOT / "runtime"
-    if os.environ.get("BOROS_BIN_DIR"):
-        location = Path(os.environ["BOROS_BIN_DIR"])
-    elif not location.is_dir():
-        location = runtime.ROOT / "bazel-bin" / TARGET
-    path = location / "classify_net"
-    require(path.is_file() and os.access(path, os.X_OK),
-            'classify_net unavailable. Run sh scripts/build-runtime.sh "$RATTLE" first')
-    return _Pinned(path, TARGET, "classify_net").path
+    return runtime.executable("classify_net")
 
 
 def _references(values, count, width):

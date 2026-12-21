@@ -8,19 +8,9 @@ import sys
 import struct
 import subprocess
 
+from boros_run._programs import TARGETS as PROGRAMS
 from boros_run.records import digest, require
-from verify.packet import layer, read, size
-
-ROOT = Path(__file__).resolve().parents[1]
-TARGET = Path("examples/sequential_fit")
-PROGRAMS = {
-    "dense_net": Path("examples/dense_net"), "dense_predict": Path("examples/dense_predict"),
-    "dense_verify": Path("examples/dense_verify"), "dense_diff": Path("examples/dense_diff"),
-    "train_net": TARGET / "train_net", "verify_net": TARGET / "verify_net",
-    "predict_net": TARGET / "predict_net", "diff_net": TARGET / "diff_net",
-    "permutation": Path("examples/permutation"), "indexed_fit": Path("examples/indexed_fit"),
-    "indexed_verify_net": Path("examples/indexed_verify_net"),
-}
+from boros_run._resources import ROOT, layer, read, size
 
 
 @cache

@@ -11,9 +11,11 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from examples.handoff.handoff import STAGES, XOR, dataset, recipe
+if __package__:
+    from .handoff import STAGES, XOR, dataset, recipe
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from examples.handoff.handoff import STAGES, XOR, dataset, recipe
 from boros import Sequential, load
 from boros_run.records import decode_record, digest, encode, require
 from boros_run.signing import generate, private_key, sign

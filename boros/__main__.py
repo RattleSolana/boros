@@ -127,23 +127,27 @@ def _optimizer(args):
 
 
 def main(args):
+    from boros_run._resources import INSTALLED
     if args.command == "mnist":
-        from examples.mnist.checked import reproduce
+        if INSTALLED:
+            from boros_run._data.examples.mnist.checked import reproduce
+        else:
+            from examples.mnist.checked import reproduce
         reproduce(args.out, args.data, args.download)
         return
     if args.command == "digits":
-        from examples.classify.checked import reproduce
+        if INSTALLED:
+            from boros_run._data.examples.classify.checked import reproduce
+        else:
+            from examples.classify.checked import reproduce
         for name in PROGRAMS:
             executable(name)
-        classification.executable()
         reproduce(args.out, args.archive, args.handoff)
         return
     if args.command == "doctor":
         for name in PROGRAMS:
             executable(name)
             print(f"{name} matches the pinned verdict")
-        classification.executable()
-        print("classify_net matches the pinned verdict")
         return
     if args.command in ("train", "resume", "submit", "verify-submission"):
         options = dict(epochs=args.epochs, lr=args.lr, batch_size=args.batch_size)

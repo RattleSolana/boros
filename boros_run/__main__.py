@@ -8,13 +8,18 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-from verify.packet import Batch, zeros
+from ._resources import ROOT, Batch, zeros
 from .execution import Verifier, Worker, train
-from .protocol import Assignment, History
 from .records import digest, encode, load_record, require, unique_write
-from .signing import generate, key_id, private_key, public_id
 
-ROOT = Path(__file__).resolve().parents[1]
+try:
+    from .protocol import Assignment, History
+    from .signing import generate, key_id, private_key, public_id
+except ModuleNotFoundError as missing:
+    if missing.name != "cryptography":
+        raise
+    raise SystemExit("boros-run requires the signing extra. Install cryptography>=46.0.0.") from None
+
 RUNTIME = Path(os.environ.get("BOROS_BIN_DIR") or ROOT / "runtime")
 DEFAULT_VERIFIER = (RUNTIME / "verify" if RUNTIME.is_dir() else ROOT / "bazel-bin/verify/verify")
 
@@ -169,9 +174,13 @@ def arguments():
     return parser
 
 
-if __name__ == "__main__":
+def entrypoint():
     cli = arguments()
     try:
         run(cli.parse_args())
     except (OSError, ValueError, OverflowError, subprocess.SubprocessError) as exc:
         cli.error(str(exc))
+
+
+if __name__ == "__main__":
+    entrypoint()

@@ -25,6 +25,30 @@ python3 -I -B scripts/package-runtime.py --verified "$run/artifacts/verified" "$
 
 Copy the **whole directory** to another compatible host with Python and GNU coreutils. No compiler is needed there. Verify its origin independently. In the copied directory run `sha256sum -c SHA256SUMS` and `bin/boros doctor`. The bundled manifest detects accidental changes. Anyone with permission to replace the kit could also replace its manifest. Leave `BOROS_BIN_DIR` unset unless you intend to select a separate trusted directory of pinned programs.
 
+## Install an offline wheel
+
+A build host needs the [pinned Rattle checkout](../README.md#run-the-proof). Once the checked executables exist, the package build uses only Python 3.11+ and its standard library. From a clean source tree after the build, run
+
+```sh
+python3 -I -B scripts/boros_wheel.py dist
+sha256sum dist/*.whl
+```
+
+Alternatively, use `python3 -I -B scripts/boros_wheel.py dist --verified "$run/verified"` with the verified directory from `scripts/check.sh`. The builder requires every executable to match its source pin. It refuses an unexpected axiom list and preserves existing wheels. The local [PEP 517 backend](https://peps.python.org/pep-0517/) also supports `python3 -m pip wheel --no-index --no-deps .` after the same build.
+
+Transfer the wheel to another AVX2 x86-64 Linux machine. Check its digest against a trusted copy and install it from an otherwise empty directory containing that one wheel.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install --no-index --no-deps ./*.whl
+.venv/bin/boros doctor
+.venv/bin/python -I -c 'import boros; print(boros.__version__)'
+```
+
+The wheel includes Python modules, the CLI, example helpers, runtime executables, verdict pins, compiler identity, license and notices. It contains no dataset, keys, trained checkpoints or build paths. `doctor` checks every shipped executable, including the two programs for Linear worker assignments. Install the optional signing dependency from [requirements.txt](../boros_run/requirements.txt) to use signed checkpoints and `boros-run`. Standard training and verification work offline without PyTorch, NumPy, Rust or Rattle installed.
+
+To exercise the package tests with pip 22.3 or newer, run `python3 -B check/wheel.py`. The test compares two independent builds, checks the [wheel records](https://packaging.python.org/en/latest/specifications/binary-distribution-format/), installs into a clean temporary environment, resumes training across processes, verifies the result, rejects changed executables and uninstalls the wheel.
+
 ## Learn XOR in Python
 
 Run from the checkout after building, or from a trusted copy of the kit.

@@ -7,8 +7,7 @@ import struct
 from boros_run.records import (
     decode_record, digest, encode, fields, require, unhex, unique_write,
 )
-from verify.packet import read, size
-from verify.differences import explain
+from boros_run._resources import explain, read, size
 from . import optim, runtime, wide
 from .data import (
     Dataset, LIMIT, MAX_EPOCHS, MAX_ROWS, MAX_UPDATES, MODULUS, Phase,

@@ -7,14 +7,17 @@ from dataclasses import asdict, replace
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+if __package__:
+    from ..classify.demo import FILES
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from examples.classify.demo import FILES
 
 from boros import Sequential, load
 from boros.data import Phase
 from boros_run.records import digest, require
 from boros_run.signing import public_id
-from examples.classify.demo import FILES
-from verify.packet import read
+from boros_run._resources import read
 
 
 STAGES = (0, 40, 80, 120)

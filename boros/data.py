@@ -7,7 +7,7 @@ import math
 import struct
 
 from boros_run.records import require
-from verify.packet import pack, read
+from boros_run._resources import pack, read
 
 MAX_ROWS = 1 << 20
 MAX_EPOCHS = 1 << 20

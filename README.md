@@ -27,7 +27,16 @@ Train a neural network, save its parameters and check someone else's result by r
 
 ## Try it with Python
 
-With the [pinned Rattle compiler](#run-the-proof) available, run `sh scripts/build-runtime.sh "$RATTLE"` once. From the Boros checkout, train a two-layer network on XOR.
+Build the pinned programs once on x86-64 Linux with AVX2. Python 3.11 or newer can then install the verified executables and the host API together in a virtual environment.
+
+```sh
+sh scripts/build-runtime.sh "$RATTLE"
+python3 -m venv .venv
+.venv/bin/python -m pip install --no-index --no-deps .
+.venv/bin/boros doctor
+```
+
+The [offline wheel instructions](docs/runtime.md#install-an-offline-wheel) cover moving this installation to a machine without the compiler. You can also use the source checkout directly after the build. Try training a two-layer network on XOR.
 
 ```python
 from boros import Sequential
