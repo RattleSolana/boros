@@ -253,9 +253,7 @@ class Linear(Module):
 class LayerNorm(Module):
     def __init__(self, normalized_shape, eps=1e-5, elementwise_affine=True, bias=True):
         super().__init__()
-        shape = (normalized_shape,) if type(normalized_shape) is int else tuple(normalized_shape)
-        require(1 <= len(shape) <= 8, "expected 1 to 8 normalized axes")
-        self.normalized_shape = tuple(integer("normalized dimension", d, 1, 4096) for d in shape)
+        shape = self.normalized_shape = F._norm_shape(normalized_shape)
         self.eps = number("epsilon", eps, 0)
         require(self.eps > 0, "expected positive epsilon")
         self.weight = Parameter(ones(shape)) if elementwise_affine else None
@@ -263,6 +261,29 @@ class LayerNorm(Module):
 
     def forward(self, input):
         return F.layer_norm(input, self.normalized_shape, self.weight, self.bias, self.eps)
+
+
+class RMSNorm(Module):
+    """Root mean square normalization over the last normalized_shape axes."""
+
+    def __init__(self, normalized_shape, eps=None, elementwise_affine=True, device=None, dtype=None):
+        super().__init__()
+        _options(dtype, device)
+        require(type(elementwise_affine) is bool, "expected boolean elementwise_affine")
+        self.normalized_shape = F._norm_shape(normalized_shape)
+        self.eps = None if eps is None else number("epsilon", eps, 0)
+        self.elementwise_affine = elementwise_affine
+        self.weight = Parameter(ones(self.normalized_shape)) if elementwise_affine else None
+
+    def reset_parameters(self):
+        if self.weight is not None:
+            init.ones_(self.weight)
+
+    def forward(self, input):
+        return F.rms_norm(input, self.normalized_shape, self.weight, self.eps)
+
+    def extra_repr(self):
+        return f"{self.normalized_shape}, eps={self.eps}, elementwise_affine={self.elementwise_affine}"
 
 
 class Identity(Module):

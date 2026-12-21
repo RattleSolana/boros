@@ -121,6 +121,20 @@ def train(compare):
             compare(model.eval()(bx), ref.eval()(x), ("eval", step))
 
 
+def rms_norm(compare, cases):
+    for shape, dims in (((17,), (17,)), ((3, 5, 11), (11,)),
+                        ((3, 2, 5, 7), (5, 7)), ((5, 4, 7), (5, 4, 7)),
+                        ((2, 1, 3, 1, 2, 2, 1, 5), (2, 1, 5))):
+        for eps in (None, 1e-6, 0.):
+            x = torch.randn(shape)
+            check(compare, cases, "rms with weight", [x, torch.randn(dims)],
+                  lambda t, v, w, d=dims, e=eps: t.nn.functional.rms_norm(v, d, w, e))
+            check(compare, cases, "rms without weight", [x],
+                  lambda t, v, d=dims, e=eps: t.nn.RMSNorm(d, eps=e, elementwise_affine=False)(v))
+    check(compare, cases, "rms at zero", [torch.zeros(7, 31)],
+          lambda t, v: t.nn.RMSNorm(31)(v))
+
+
 def main():
     torch.manual_seed(425)
     b.manual_seed(235)
@@ -130,7 +144,8 @@ def main():
     spatial(compare, cases)
     normalization(compare, cases)
     train(compare)
-    print(f"PyTorch {torch.__version__}: {len(cases)} vision cases, 12 CNN AdamW steps, "
+    rms_norm(compare, cases)
+    print(f"PyTorch {torch.__version__}: {len(cases)} vision and normalization cases, 12 CNN AdamW steps, "
           f"{compare.values:,} values, max absolute error {compare.peak:.6g}")
 
 

@@ -82,7 +82,7 @@ assert x.grad is None
 | Attention | `nn.functional.scaled_dot_product_attention`, `MultiheadAttention`, `TransformerEncoderLayer`, `TransformerDecoderLayer`, `TransformerEncoder`, `TransformerDecoder`, `Transformer` |
 | [Signals](conv1d.md) | `Conv1d`, `MaxPool1d`, `AvgPool1d`, `AdaptiveAvgPool1d` |
 | Images | `Conv2d`, `MaxPool2d`, `AvgPool2d`, `AdaptiveAvgPool2d`, `Unfold`, `Fold` |
-| Layers | `Linear`, `Embedding`, `LayerNorm` over trailing axes, `BatchNorm1d`, `BatchNorm2d`, `GroupNorm`, `Dropout`, `Flatten`, `Identity`, `ReLU`, `Tanh`, `Sigmoid`, `SiLU`, tanh-approximate `GELU`, `Softmax`, `LogSoftmax` |
+| Layers | `Linear`, `Embedding`, `LayerNorm` and `RMSNorm` over trailing axes, `BatchNorm1d`, `BatchNorm2d`, `GroupNorm`, `Dropout`, `Flatten`, `Identity`, `ReLU`, `Tanh`, `Sigmoid`, `SiLU`, tanh-approximate `GELU`, `Softmax`, `LogSoftmax` |
 | Losses | `MSELoss`, [`L1Loss`, `SmoothL1Loss`, `HuberLoss`](#fit-a-line-with-an-outlier), `NLLLoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss` with indices or dense targets and optional label smoothing. Reductions are `mean`, `sum` and `none` |
 | Optimizers | `optim.SGD` with optional momentum, `optim.Adam`, `optim.AdamW`. Pass parameters directly or call `settings.bind(parameters)`. Use [parameter groups](parameter-groups.md) for separate rates and AdamW decay. Advance all rates with a [learning-rate schedule](schedules.md) |
 | Output | `item()`, `tolist()`, `argmax()`. Optional `numpy()` and `from_numpy()` copy numeric tensors and boolean masks |
@@ -178,6 +178,23 @@ assert encoded.shape == (3, 12, 32)
 The [sequence example](../examples/sequence/README.md) learns token and position embeddings, uses causal attention, clips the global gradient norm and generates held-out answers one token at a time. `nn.TransformerDecoder` adds attention to encoder memory. `nn.Transformer` combines both stacks and expects embedded inputs. Each layer accepts ReLU or a callable activation such as `nn.GELU(approximate="tanh")`. Nested tensors are unsupported.
 
 For token or image labels pass logits shaped `(N,C,...)` and class indices shaped `(N,...)` to `nn.CrossEntropyLoss`. Numeric class weights and label smoothing are optional. `ignore_index` excludes positions from the loss and the denominator. An empty mean is rejected. `nn.NLLLoss` takes log probabilities. Apply `nn.utils.clip_grad_norm_(model.parameters(), 1.0)` after backward and before the update for global clipping. It returns the original norm. L1, L2 and infinity norms are supported.
+
+## Normalize a sequence
+
+`nn.RMSNorm(64)` divides each length-64 vector by the square root of its mean square plus epsilon, then applies a learned scale. The default epsilon is binary64 machine epsilon (2⁻⁵²). To reuse weights from another model, match its epsilon explicitly. Set `elementwise_affine=False` to omit the scale. The functional equivalent is `nn.functional.rms_norm(x, (64,), weight, eps)`.
+
+```python
+import boros as b
+
+x = b.randn(4, 16, 64, requires_grad=True)
+norm = b.nn.RMSNorm(64, eps=1e-6)
+out = norm(x)
+out.mean().backward()
+assert x.grad.shape == x.shape
+assert norm.weight.grad.shape == (64,)
+```
+
+A tuple such as `(16, 64)` normalizes both trailing axes together and uses a weight of that shape. The checked graph rejects divisions by zero and out-of-range intermediate values, including an excessive sum of squares.
 
 ## Fit a line with an outlier
 

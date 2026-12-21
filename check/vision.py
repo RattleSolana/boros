@@ -79,6 +79,57 @@ class Images(TestCase):
             with self.assertRaises(ValueError):
                 fn()
 
+    def test_rms_norm(self):
+        x = b.tensor([[3., 4.], [0., 0.]], requires_grad=True)
+        layer = nn.RMSNorm(2, device="cpu", dtype=b.float64)
+        self.assertEqual(layer.normalized_shape, (2,))
+        self.assertEqual(layer.weight.tolist(), [1., 1.])
+        self.assertEqual(list(layer.state_dict()), ["weight"])
+        out = layer(x)
+        out.sum().backward()
+        self.assertEqual(out.tolist()[1], [0., 0.])
+        self.assertEqual(x.grad.tolist()[1], [2.**26]*2)
+        self.assertEqual(layer.weight.grad.tolist(), out.tolist()[0])
+        self.assertEqual(F.rms_norm(b.tensor([2.]), 1, eps=0.).item(), 1.)
+        nn.init.zeros_(layer.weight)
+        self.assertEqual(layer(x).sum().item(), 0.)
+        layer.reset_parameters()
+        self.assertEqual(layer.weight.tolist(), [1., 1.])
+        fixed = nn.RMSNorm((2, 2), eps=1., elementwise_affine=False)
+        self.assertFalse(list(fixed.parameters()))
+        self.assertEqual(fixed(x).tolist(), (x / (1. + x.square().mean()).sqrt()).tolist())
+
+        for bad in ((), False, 0, 1.5, (2, True), (2, 0), (1,)*9):
+            with self.assertRaises(ValueError):
+                nn.RMSNorm(bad)
+        for eps in (-1., True, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                F.rms_norm(x, (2,), eps=eps)
+        with self.assertRaisesRegex(ValueError, "trailing"):
+            nn.RMSNorm(3)(x)
+        with self.assertRaisesRegex(ValueError, "weight"):
+            F.rms_norm(x, (2,), b.ones(1, 2))
+        with self.assertRaises(ValueError):
+            F.rms_norm(x, (2,), eps=0).tolist()
+
+    def test_rms_resume(self):
+        def model(eps):
+            layer = nn.RMSNorm((3, 2), eps=eps)
+            return layer, b.optim.Adam(layer.parameters(), lr=.03)
+
+        x = b.arange(12).reshape(2, 3, 2) / 10
+        norm, opt = model(.01)
+        opt.run(norm(x).square().mean(), repeat=3)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scale.safetensors"
+            head = b.save_checkpoint(path, norm, opt)
+            with self.assertRaisesRegex(ValueError, "structure"):
+                b.load_checkpoint(path, *model(None), expect=head)
+            other, step = model(.01)
+            b.load_checkpoint(path, other, step, expect=head)
+            self.assertEqual(opt.run(norm(x).square().mean(), repeat=4),
+                             step.run(other(x).square().mean(), repeat=4))
+
     def test_stats(self):
         layer = nn.BatchNorm1d(1, momentum=None, affine=False)
         layer(b.tensor([[1], [3]]))

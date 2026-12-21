@@ -66,11 +66,37 @@ def gelu(input, *, approximate="tanh"):
     return (input * 0.5) * (1.0 + (math.sqrt(2 / math.pi) * (input + .044715 * input**3)).tanh())
 
 
+def _norm_shape(normalized_shape):
+    if type(normalized_shape) is int:
+        normalized_shape = (normalized_shape,)
+    try:
+        dims = tuple(normalized_shape)
+    except TypeError as exc:
+        raise ValueError("expected an integer or a sequence of normalized dimensions") from exc
+    require(1 <= len(dims) <= 8, "expected 1 to 8 normalized axes")
+    return _layout.shape(dims)
+
+
+def _norm_axes(input, normalized_shape):
+    dims = _norm_shape(normalized_shape)
+    require(isinstance(input, Tensor) and dims == input.shape[-len(dims):],
+            "expected matching trailing dimensions")
+    return dims, tuple(range(input.ndim-len(dims), input.ndim))
+
+
+def rms_norm(input, normalized_shape, weight=None, eps=None):
+    """Scale trailing axes by their root mean square and an optional weight."""
+    dims, axes = _norm_axes(input, normalized_shape)
+    eps = math.ulp(1.) if eps is None else number("epsilon", eps, 0)
+    if weight is not None:
+        require(isinstance(weight, Tensor) and weight.shape == dims, "RMS norm weight shape mismatch")
+    scaled = input / (input.square().mean(axes, keepdim=True) + eps).sqrt()
+    return scaled if weight is None else scaled * weight
+
+
 def layer_norm(input, normalized_shape, weight=None, bias=None, eps=1e-5):
     """Normalize trailing axes, using population variance."""
-    dims = (normalized_shape,) if type(normalized_shape) is int else tuple(normalized_shape)
-    require(dims and dims == input.shape[-len(dims):], "expected matching trailing dimensions")
-    axes = tuple(range(input.ndim-len(dims), input.ndim))
+    dims, axes = _norm_axes(input, normalized_shape)
     eps = number("epsilon", eps, 0)
     require(eps > 0, "layer norm needs a positive epsilon")
     centered = input - input.mean(axes, keepdim=True)
