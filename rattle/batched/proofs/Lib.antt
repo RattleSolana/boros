@@ -1,19 +1,41 @@
 -- SPDX-License-Identifier: Apache-2.0
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Rattle.batched.crate.needs use products-loop-i-preserved-goal
+from Rattle.batched.crate.needs use batch-loop-i-preserved-goal, batch-overflow_mul-out-2-goal,
+    plane-returns-clause-domain-goal
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
-from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
-from Prim.Native.Nat use suc
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌≤◌
+from native.Nat use mul-le-mul
+from Rattle.batched.specs use Float, all_moderate
+from native.List use drop, take
+from std.List use List, [], ◌∷◌
 from std.Path use ◌≡◌
 
-pub products-loop-i-preserved {𝓁} : products-loop-i-preserved-goal {𝓁}
-products-loop-i-preserved known =
+-- Restrict the parent tensor's magnitude proof to one contiguous block.
+block-safe : (start size : ℕ) (xs : List Float)
+    → all_moderate xs → all_moderate (take size (drop start xs))
+block-safe zero zero _ _ = tt
+block-safe zero (suc _) [] _ = tt
+block-safe zero (suc n) (_ ∷ xs) ok = (ok.0, block-safe zero n xs ok.1)
+block-safe (suc _) zero [] _ = tt
+block-safe (suc _) (suc _) [] _ = tt
+block-safe (suc i) n (_ ∷ xs) ok = block-safe i n xs ok.1
+
+pub plane-returns-clause-domain {𝓁} : plane-returns-clause-domain-goal {𝓁}
+plane-returns-clause-domain known =
+    let safe = block-safe (known.args.i * known.args.size) known.args.size known.args.xs.now
+        known.requires.finite in
+    grind_qf
+
+pub batch-overflow_mul-out-2 {𝓁} : batch-overflow_mul-out-2-goal {𝓁}
+batch-overflow_mul-out-2 known =
+    let cols : known.if-ty.cols ≤ 4096 = grind_qf only
+        (known.if-ty.branch, known.if-br-gt4096.is, known.if-bc-gt4096.is) in
+    omega only (known.wide_words.address_space, mul-le-mul known.if-rows-gt4096.is cols)
+
+pub batch-loop-i-preserved {𝓁} : batch-loop-i-preserved-goal {𝓁}
+batch-loop-i-preserved known =
     let old = known.loop-i in
     let next : known.i.result ≡ suc old.i = omega only known.i.is in
-    let a = known.plane-a.ensures.sound _ known.in-Some.is in
-    let b = known.plane-b.ensures.sound _ known.in-Some-plane.is in
-    let c = known.matmul-c.ensures.accepts (known.matmul-c.ensures.valid _ known.in-Some-matmul.is) in
-    let stored = equal_appends known.extend_from_slice.ensures.value in
-    (omega only (known.i.is, known.loop-i-test.is), rw next grind_qf)
+    (omega only (known.i.is, known.loop-i-test.is), rw next grind_qf, grind_qf)

@@ -12,7 +12,7 @@ MODULES = (
     "boros/_bundle.py", "boros/_version.py", "boros/__init__.py", "boros/data.py",
     "boros/network.py", "boros/runtime.py", "boros/project.py", "boros/_starter.py",
     "boros/_tabular.py", "boros/portable.py", "boros/_transport.py", "boros/_layout.py",
-    "boros/_mask.py", "boros/_graph.py", "boros/tensor.py", "boros/autograd.py",
+    "boros/_session.py", "boros/_mask.py", "boros/_graph.py", "boros/tensor.py", "boros/autograd.py",
     "boros/nn/__init__.py", "boros/nn/functional.py", "boros/nn/_spatial.py",
     "boros/nn/_attention.py", "boros/nn/_transformer.py", "boros/nn/utils.py",
     "boros/utils/__init__.py", "boros/utils/data.py", "boros/safetensors.py",

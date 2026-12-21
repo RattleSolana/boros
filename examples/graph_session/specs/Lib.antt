@@ -1,0 +1,71 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A successful exchange retains no graph state. Every output is paired
+-- with exactly one request in the same position in the stream.
+from Prim.Native.Nat use ℕ, zero, ◌≤◌, ◌<◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+pub from Rattle.graph_packet.specs use Evaluated, Bytes
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_out
+from native.List use length, take
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub Calls : Type 0
+Calls = List Exchange
+
+abbrev pub History : Type 0
+History = List (Bytes × Bytes × Bytes)
+
+abbrev pub Header : Bytes → ℕ → Type 0
+Header h size = (length h ≡ 8) × (of_little_endian (take 8 h) ≡ size)
+
+abbrev pub prefix : Bytes → Bytes
+prefix out = little_endian 8 (length out)
+
+-- Newest first, so that the step after any number of replies extends
+-- exactly the old transcript on both file descriptors.
+abbrev pub requests : History → Bytes
+requests [] = []
+requests ((h, packet, out) ∷ rest) = (requests rest ++ h) ++ packet
+
+abbrev pub responses : History → Bytes
+responses [] = []
+responses ((h, packet, out) ∷ rest) = (responses rest ++ prefix out) ++ out
+
+abbrev pub valid : History → Type 0
+valid [] = zero ≡ zero
+valid ((h, packet, out) ∷ rest) = valid rest × Header h (length packet)
+    × (0 < length packet) × (length packet ≤ 536870912) × Evaluated packet out
+
+abbrev pub Ready : Calls → Type 0
+Ready calls = (past : History) × valid past × (bytes_in 0 calls ≡ requests past)
+    × (bytes_out 1 calls ≡ responses past)
+
+abbrev pub Received : Calls → Calls → Bytes → Type 0
+Received old new chunk = (bytes_in 0 new ≡ bytes_in 0 old ++ chunk)
+    × (bytes_out 1 new ≡ bytes_out 1 old)
+
+abbrev pub Incoming : Calls → Calls → Type 0
+Incoming old new = (chunk : Bytes) × Received old new chunk
+
+abbrev pub Sent : Calls → Calls → Bytes → Type 0
+Sent old new out = (bytes_in 0 new ≡ bytes_in 0 old)
+    × (bytes_out 1 new ≡ (bytes_out 1 old ++ prefix out) ++ out)
+
+abbrev pub Sending : Calls → Bytes → Calls → Type 0
+Sending old out new = (bytes_in 0 new ≡ bytes_in 0 old)
+    × ((left : Bytes) × (bytes_out 1 new ++ left ≡ (bytes_out 1 old ++ prefix out) ++ out))
+
+-- While waiting for an input there is no further output. While sending a
+-- reply, even a partial write must be a prefix of the checked transcript.
+abbrev pub Processing : Calls → Type 0
+Processing calls = (past : History) × valid past ×
+    (((chunk : Bytes) × (bytes_in 0 calls ≡ requests past ++ chunk)
+        × (bytes_out 1 calls ≡ responses past))
+     ⊎ ((left : Bytes) × (bytes_in 0 calls ≡ requests past)
+        × (bytes_out 1 calls ++ left ≡ responses past)))
+
+abbrev pub Completed : Calls → Type 0
+Completed calls = (past : History) × valid past × (h : Bytes) × Header h 0
+    × (bytes_in 0 calls ≡ requests past ++ h) × (bytes_out 1 calls ≡ responses past)

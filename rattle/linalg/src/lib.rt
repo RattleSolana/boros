@@ -109,7 +109,7 @@ pub fn matmul(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Vec<f64>
     ensures size { length result ≡ m * n }
     ensures magnitude { specs.all_summed result }
 {
-    product(a, b, m, k, n, false)
+    product(a, b, m, k, n, false, Vec::with_capacity(m * n))
 }
 
 /// Adjacent groups of columns with the scalar order within each lane.
@@ -123,20 +123,41 @@ pub fn matmul_lanes(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Vec<f
     ensures magnitude { specs.all_summed result }
 {
     if n < 2 { return matmul(a, b, m, k, n); }
-    product(a, b, m, k, n, true)
+    product(a, b, m, k, n, true, Vec::with_capacity(m * n))
+}
+
+/// Append a row-major product directly to an existing output buffer. Each
+/// dot starts at zero, independent of any products already in the prefix.
+#[total]
+pub fn append_matmul_lanes(
+    prefix: Vec<f64>, a: &[f64], b: &[f64], m: usize, k: usize, n: usize,
+) -> Vec<f64>
+    requires shape { length a.now ≡ m * k × length b.now ≡ k * n }
+    requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
+    requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
+    requires prior { specs.all_summed prefix }
+    ensures { result ≡ prefix ++ specs.matmul m k n a.now b.now }
+    ensures size { length result ≡ length prefix + m * n }
+    ensures magnitude { specs.all_summed result }
+{
+    if n < 2 { return product(a, b, m, k, n, false, prefix); }
+    product(a, b, m, k, n, true, prefix)
 }
 
 #[inline(always)]
 #[total]
-fn product(a: &[f64], b: &[f64], m: usize, k: usize, n: usize, lanes: bool) -> Vec<f64>
+fn product(
+    a: &[f64], b: &[f64], m: usize, k: usize, n: usize, lanes: bool, prefix: Vec<f64>,
+) -> Vec<f64>
     requires shape { length a.now ≡ m * k × length b.now ≡ k * n }
     requires bounds { m ≤ 4096 × k ≤ 4096 × n ≤ 4096 }
     requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
-    ensures { result ≡ specs.matmul m k n a.now b.now }
-    ensures size { length result ≡ m * n }
+    requires prior { specs.all_summed prefix }
+    ensures { result ≡ prefix ++ specs.matmul m k n a.now b.now }
+    ensures size { length result ≡ length prefix + m * n }
     ensures magnitude { specs.all_summed result }
 {
-    let mut out: Vec<f64> = Vec::with_capacity(m * n);
+    let mut out = prefix;
     let mut row = 0;
     while row < m {
         // A short row uses just one or two AVX2 registers. Pair whole

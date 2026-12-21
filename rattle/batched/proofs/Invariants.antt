@@ -2,13 +2,14 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌≤◌, ◌-◌
-from Rattle.batched.crate.given use products-given
+from Rattle.batched.crate.given use batch-given
 from std.Path use ◌≡◌
 use Rattle.batched.specs
 
-abbrev pub products {𝓁} : products-given {𝓁, _}
-products = record {
+abbrev pub batch {𝓁} : batch-given {𝓁, _}
+batch = record {
   loop-i = λ now. (now.i ≤ now.count)
-      × (now.out ≡ specs.products now.x.now now.y.now now.count now.tx now.ty now.i);
+      × (now.out ≡ specs.products now.x.now now.y.now now.count now.tx now.ty now.i)
+      × specs.all_summed now.out;
   loop-i-measure = λ now. now.count - now.i;
 }

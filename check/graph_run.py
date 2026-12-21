@@ -213,6 +213,34 @@ class Closed(TestCase):
             c.step()
         self.assertEqual(snapshot(a), snapshot(c))
 
+    def test_live_padding(self):
+        p, q = (nn.Embedding(3, 1, padding_idx=0) for _ in range(2))
+        p.load_state_dict({"weight": b.tensor([[2.], [3.], [4.]])})
+        q.load_state_dict(p.state_dict())
+        rule = optim.AdamW(lr=.25, weight_decay=1.)
+        fast, eager = rule.bind(p.parameters()), rule.bind(q.parameters())
+        run = fast.run([p([0, 1]).sum()] * 3)
+        for loss in run.losses:
+            eager.zero_grad()
+            value = q([0, 1]).sum()
+            value.backward()
+            self.assertEqual(q.weight.grad.tolist(), [[0.], [1.], [0.]])
+            self.assertEqual(loss, value.item())
+            eager.step()
+        self.assertEqual(snapshot(fast), snapshot(eager))
+        self.assertTrue(run.verify())
+
+    def test_shared_padding_row(self):
+        table = nn.Embedding(2, 1, padding_idx=0)
+        table.load_state_dict({"weight": b.tensor([[2.], [3.]])})
+        opt = optim.SGD(table.parameters(), lr=.25)
+        # A second use updates the row. Only that use contributes a gradient.
+        loss = table([0, 0]).sum() + table.weight[0].square().sum()
+        run = opt.run([loss] * 3)
+        self.assertEqual(run.losses, (8., 3., 1.25))
+        self.assertEqual(table.weight.tolist(), [[.25], [3.]])
+        self.assertTrue(run.verify())
+
     def test_no_partial_publish(self):
         p, q = nn.Parameter(2.), nn.Parameter(4.)
         rule = optim.AdamW([p, q])

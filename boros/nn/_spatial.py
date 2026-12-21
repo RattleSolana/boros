@@ -141,8 +141,8 @@ def conv2d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
     for group in range(groups):
         src = (group*depth, (group+1)*depth)
         selected = slice(group*chunk, (group+1)*chunk)
-        w = kernels[selected].T
-        b = bias[selected] if bias is not None else None
+        w = (kernels if groups == 1 else kernels[selected]).T
+        b = bias if groups == 1 or bias is None else bias[selected]
         pieces = []
         for i in range(0, rows, 4096):
             count = min(4096, rows-i)

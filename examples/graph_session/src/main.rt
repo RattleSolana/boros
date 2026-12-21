@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Evaluate independent GRF1 and OPT1 requests over one byte stream.
+//! Both directions prefix each message with its little-endian u64 size.
+//! An empty request asks the worker to exit. A short read is an error.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use core::slice::copy_chunk_at;
+use std::io;
+
+const LIMIT: usize = 536870912;
+
+fn receive(size: usize) -> Option<Vec<u8>>
+    requires limit { size ≤ 536870912 }
+    ensures size { (xs : specs.Bytes) → result ≡ Some xs → length xs ≡ size }
+    always io { specs.Own (specs.Incoming io.old) io.log }
+    ensures io { (xs : specs.Bytes) → result ≡ Some xs → specs.Received io.old io.new xs }
+{
+    let mut packet = Vec::with_capacity(size);
+    let mut block = [0; 16384];
+    while packet.len() < size {
+        let needed = size - packet.len();
+        let cap = if needed > 16384 { 16384 } else { needed };
+        let part = block.split_at_mut(cap).0;
+        let Ok(count) = io::read(0, part) else { return None; };
+        if count == 0 { return None; }
+        packet.extend_from_slice(part.split_at(count).0);
+    }
+    Some(packet)
+}
+
+fn send(out: &[u8]) -> bool
+    always io { specs.Own (specs.Sending io.old out.now) io.log }
+    ensures io { result ≡ true → specs.Sent io.old io.new out.now }
+{
+    let header = (out.len() as u64).to_le_bytes();
+    let Ok(()) = io::write_all(1, &header) else { return false; };
+    let Ok(()) = io::write_all(1, out) else { return false; };
+    true
+}
+
+fn serve() -> u8
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.Processing io.log }
+    ensures io { result ≡ 0 → specs.Completed io.new }
+{
+    loop {
+        let Some(header) = receive(8) else { return 2; };
+        let size = u64::from_le_bytes(copy_chunk_at(&header, 0)) as usize;
+        if size == 0 { return 0; }
+        if size > LIMIT { return 1; }
+        let Some(packet) = receive(size) else { return 2; };
+        let Some(out) = graph_packet::run(&packet) else { return 1; };
+        if !send(&out) { return 2; }
+    }
+}
+
+fn main() -> u8
+    always io { specs.Own specs.Processing io.log }
+    ensures io { result ≡ 0 → specs.Completed (specs.all_calls io.log) }
+{
+    serve()
+}

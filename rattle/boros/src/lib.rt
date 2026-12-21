@@ -69,6 +69,7 @@ impl Tensor {
 
     pub fn values(&self) -> &[f64]
         ensures { result.now ≡ self.now.2 }
+        ensures domain { specs.all_moderate result.now }
     {
         &self.xs
     }

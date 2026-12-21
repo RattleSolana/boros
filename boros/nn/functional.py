@@ -2,10 +2,11 @@
 """Functional layers and losses built from the checked graph operations."""
 
 from array import array
+from warnings import warn
 import math
 
 from boros_run.records import require
-from .._graph import evaluate
+from .._graph import Node, Op, evaluate
 from .._mask import Mask
 from ..data import integer, number
 from ._attention import scaled_dot_product_attention as scaled_dot_product_attention
@@ -161,7 +162,12 @@ def _reduce(values, reduction):
 
 
 def mse_loss(input, target, reduction="mean"):
-    return _reduce((input - as_tensor(target)).square(), reduction)
+    input, target = as_tensor(input), as_tensor(target)
+    error = input - target
+    if input.shape != target.shape:
+        warn(f"mse_loss broadcasts input {input.shape} and target {target.shape} "
+             f"to {error.shape}. Use matching shapes for elementwise targets.", stacklevel=2)
+    return _reduce(error.square(), reduction)
 
 
 def one_hot(labels, num_classes=-1):
@@ -188,7 +194,7 @@ def _categorical(input, target, weight, ignore_index, reduction, smooth, log_inp
     integer("ignore index", ignore_index, -(2**53), 2**53)
     axis = 0 if input.ndim == 1 else 1
     order = tuple(i for i in range(input.ndim) if i != axis) + (axis,)
-    logits = input.permute(order)
+    logits = input if axis == input.ndim-1 else input.permute(order)
     width = logits.shape[-1]
     if weight is not None:
         weight = as_tensor(weight)
@@ -197,7 +203,7 @@ def _categorical(input, target, weight, ignore_index, reduction, smooth, log_inp
     logp = logits if log_input else logits.log_softmax(-1)
     if target.shape == input.shape and not log_input:
         require(ignore_index < 0, "ignore_index requires index targets")
-        prob = target.permute(order)
+        prob = target if axis == input.ndim-1 else target.permute(order)
         if smooth:
             prob = prob * (1-smooth) + smooth / width
         weighted = prob if weight is None else prob * weight
@@ -268,9 +274,11 @@ def embedding(input, weight, padding_idx=None):
     if padding_idx is None:
         return out
     pad = integer("padding index", padding_idx, -rows, rows-1) % rows
-    if pad not in ids:
+    if pad not in ids or not out.requires_grad:
         return out
-    # Keep the stored row for padding, even if imported weights made it
-    # nonzero. Its value is a constant as far as the pullback is concerned.
+    # Weight decay or another use of the table can change this row between
+    # optimizer.run steps. Read it on the tape while blocking its pullback.
+    row = weight[pad]
+    padding = Tensor._from(Node(Op.STOP_GRADIENT, row.shape, (row._node,), False))
     mask = Tensor._leaf(shape[:-1] + (1,), array("d", (float(i == pad) for i in ids)).tobytes())
-    return out * (1.0 - mask) + weight.detach()[pad] * mask
+    return out * (1.0 - mask) + padding * mask

@@ -113,7 +113,7 @@ dot = record {
 abbrev pub product {𝓁} : product-given {𝓁, _}
 product = record {
   loop-row = λ now. (now.row ≤ now.m)
-      × (now.out ≡ specs.rows now.row now.k now.n now.a.now now.b.now)
+      × (now.out ≡ now.args.prefix ++ specs.rows now.row now.k now.n now.a.now now.b.now)
       × specs.all_summed now.out;
   loop-row-measure = λ now. now.m - now.row;
   loop-col = λ now. (now.col ≤ now.n)

@@ -9,7 +9,7 @@ import math
 import struct
 
 from boros_run.records import require
-from . import runtime
+from . import _session, runtime
 from ._layout import MAX_CELLS, matrix
 
 MAX_NODES = 4096
@@ -44,6 +44,7 @@ class Op(IntEnum):
     ARGMAX = 24
     BATCH_MATMUL = 25
     MASKED_SOFTMAX = 26
+    STOP_GRADIENT = 27
 
 
 def is_grad_enabled():
@@ -119,6 +120,9 @@ def ordered(outputs, reverse):
 
 def invoke(packet, expected):
     require(len(packet) <= 512 << 20, "request exceeds 512 MiB")
+    worker = _session.active()
+    if worker is not None:
+        return worker.request(packet, expected)
     result = runtime.invoke(runtime.executable("graph"), packet)
     require(len(result) == expected, "unexpected graph response length")
     return result

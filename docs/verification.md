@@ -17,6 +17,7 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//rattle/graph_steps`](../rattle/graph_steps/specs/Lib.antt) | A scalar loss, reverse pass, optional global L2 clipping and update for each graph, carrying state between steps |
 | [`//examples/graph_train`](../examples/graph_train/README.md) | The entire training request and loss log plus final parameters and optimizer slots, or the bytewise XOR against a supplied claim, through EOF |
 | [`//examples/graph`](../examples/graph/README.md) | Graph evaluation with selected values and gradients, or a complete optimizer update, from the input bytes through EOF to the emitted bytes |
+| [`//examples/graph_session`](../examples/graph_session/README.md) | Framed input and output for repeated graph and optimizer calls. Each complete reply matches its own request. The output during a short write is a prefix of the checked response |
 | [`//rattle/dense`](../rattle/dense/src/lib.rt) | Predictions and simultaneous updates of a stack using the original forward weights |
 | [`//rattle/dense_codec`](../rattle/dense_codec/src/lib.rt) | Framed binary64 values and slots, byte-to-feature conversion and exact emitted state |
 | [`//examples/dense_net` and companion programs](../examples/dense_net/README.md) | On success, the training request fixes the complete returned state. Verification checks every proposed byte and diagnosis reports the exact XOR mask. Inference supports normalized predictions and checked u16 class decisions |

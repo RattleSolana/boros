@@ -7,44 +7,45 @@
 
 use boros::Tensor;
 
-fn plane(x: &Tensor, count: usize, i: usize, flip: bool) -> Option<Tensor>
-    ensures sound {
-        (out : specs.Matrix) → result ≡ Some out → out ≡ specs.plane x.now count i flip
-    }
+// The tensor invariant already bounds every entry of this borrowed block.
+fn plane(xs: &[f64], size: usize, i: usize) -> &[f64]
+    requires fits { i * size + size ≤ length xs.now }
+    requires finite { specs.all_moderate xs.now }
+    ensures { result.now ≡ take size (drop (i * size) xs.now) }
+    ensures size { length result.now ≡ size }
+    ensures domain { specs.all_moderate result.now }
 {
-    if count == 0 || count > 4096 || i >= count { return None; }
-    let m = x.rows() / count;
-    let n = x.cols();
-    if m == 0 || m > 4096 || n == 0 || n > 4096 || m * count != x.rows() { return None; }
-    let size = m * n;
-    let start = i * size;
-    let xs = x.values();
-    if start > xs.len() || size > xs.len() - start { return None; }
-    let row = xs.split_at(start).1.split_at(size).0;
-    let Some(value) = Tensor::cpu(row, m, n) else { return None; };
-    if flip { return Some(value.transpose()); }
-    Some(value)
+    xs.split_at(i * size).1.split_at(size).0
 }
 
-fn products(
-    x: &Tensor, y: &Tensor, count: usize, tx: bool, ty: bool,
-) -> Option<Vec<f64>>
-    ensures sound {
-        (out : List specs.Float) → result ≡ Some out →
-            out ≡ specs.products x.now y.now count tx ty count
+// Only a transposed operand needs its own contiguous storage.
+fn append_product(
+    prefix: Vec<f64>,
+    a: &[f64], b: &[f64], ar: usize, ac: usize, br: usize, bc: usize, tx: bool, ty: bool,
+) -> Vec<f64>
+    requires shape { length a.now ≡ ar * ac × length b.now ≡ br * bc }
+    requires bounds { ar ≤ 4096 × ac ≤ 4096 × br ≤ 4096 × bc ≤ 4096 }
+    requires inner { specs.cond tx ar ac ≡ specs.cond ty bc br }
+    requires finite { specs.all_moderate a.now × specs.all_moderate b.now }
+    requires prior { specs.all_summed prefix }
+    ensures {
+        result ≡ prefix ++ specs.product (specs.orient ar ac a.now tx) (specs.orient br bc b.now ty)
     }
+    ensures magnitude { specs.all_summed result }
 {
-    if count > 4096 { return None; }
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < count {
-        let Some(a) = plane(x, count, i, tx) else { return None; };
-        let Some(b) = plane(y, count, i, ty) else { return None; };
-        let Some(c) = a.matmul(&b) else { return None; };
-        out.extend_from_slice(c.values());
-        i += 1;
+    if tx {
+        let at = linalg::transpose(a, ar, ac);
+        if ty {
+            let bt = linalg::transpose(b, br, bc);
+            return linalg::append_matmul_lanes(prefix, &at, &bt, ac, ar, br);
+        }
+        return linalg::append_matmul_lanes(prefix, &at, b, ac, ar, bc);
     }
-    Some(out)
+    if ty {
+        let bt = linalg::transpose(b, br, bc);
+        return linalg::append_matmul_lanes(prefix, a, &bt, ar, ac, br);
+    }
+    linalg::append_matmul_lanes(prefix, a, b, ar, ac, bc)
 }
 
 /// Forward uses X and Y, left uses G and Y^T, right uses X^T and G.
@@ -60,10 +61,30 @@ pub fn batch(
     if inner == 0 || inner > 4096 || height == 0 || height > 4096 { return None; }
     let count = height / inner;
     if count == 0 || count > 4096 || count * inner != height { return None; }
-    let rows = if tx { x.cols() } else { x.rows() / count };
-    let cols = if ty { y.rows() / count } else { y.cols() };
-    if rows == 0 || rows > 4096 || cols == 0 || cols > 4096 { return None; }
-    if rows * count > 4096 { return None; }
-    let Some(out) = products(x, y, count, tx, ty) else { return None; };
+    let ar = x.rows() / count;
+    let ac = x.cols();
+    let br = y.rows() / count;
+    let bc = y.cols();
+    if ar == 0 || ar > 4096 || ac == 0 || ac > 4096 || ar * count != x.rows() { return None; }
+    if br == 0 || br > 4096 || bc == 0 || bc > 4096 || br * count != y.rows() { return None; }
+    let rows = if tx { ac } else { ar };
+    let cols = if ty { br } else { bc };
+    let left = if tx { ar } else { ac };
+    let right = if ty { bc } else { br };
+    if left != right || rows * count > 4096 { return None; }
+    let xs = x.values();
+    let ys = y.values();
+    let xsize = ar * ac;
+    let ysize = br * bc;
+    if xs.len() != count * xsize || ys.len() != count * ysize { return None; }
+    let mut out = Vec::with_capacity(rows * count * cols);
+    let mut i = 0;
+    while i < count {
+        let a = plane(xs, xsize, i);
+        let b = plane(ys, ysize, i);
+        out = append_product(out, a, b, ar, ac, br, bc, tx, ty);
+        i += 1;
+    }
+    // Check the complete output once, including every plane of both pullbacks.
     Tensor::from_vec(out, rows * count, cols)
 }

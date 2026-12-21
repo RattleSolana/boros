@@ -183,10 +183,15 @@ class Tensor:
         return Tensor._leaf(self.shape, self._node.read())
 
     def _identity(self):
-        # A shape-preserving fast path must cut the same edge as _result.
-        if self.requires_grad and not is_grad_enabled():
-            return self.detach()
-        return self
+        # A public identity operation needs its own retained gradient. A
+        # detached view of a mutable leaf must keep its original value.
+        if self.requires_grad and is_grad_enabled():
+            return self.clone()
+        return self.detach() if self.requires_grad or self.is_leaf else self
+
+    def _reshape_if_needed(self, shape):
+        """Internal layout changes need no extra edge when the shape already fits."""
+        return self if self.shape == shape else self.reshape(shape)
 
     def clone(self):
         return _result(Op.RESHAPE, self.shape, self)
@@ -536,7 +541,8 @@ class Tensor:
             return self * 0.0 + 1.0
         if exponent == 1:
             return self._identity()
-        y = (self ** (exponent // 2)).square()
+        half = exponent // 2
+        y = (self if half == 1 else self ** half).square()
         return y * self if exponent % 2 else y
 
     pow = __pow__
@@ -564,14 +570,14 @@ class Tensor:
 
         # Batch planes are stacked along the physical row axis. For each
         # block the checked program infers the plane count from B.rows/K.
-        left = a.expand(batch + (m, k))
-        right = b.expand(batch + (k, n))
+        left = a if a.shape[:-2] == batch else a.expand(batch + (m, k))
+        right = b if b.shape[:-2] == batch else b.expand(batch + (k, n))
         planes = math.prod(batch)
         limit = 4096 // max(m, k)
         require(planes <= limit * 1024, "batched product exceeds graph node limit")
         if planes <= limit:
             z = _result(Op.BATCH_MATMUL, batch + (m, n), left, right)
-            return z.reshape(shape)
+            return z._reshape_if_needed(shape)
         pieces = []
         for start in range(0, planes, limit):
             size = min(limit, planes-start)
@@ -635,12 +641,12 @@ class Tensor:
         if self.ndim == 0:
             return _result(op, (), self)
         order = tuple(i for i in range(self.ndim) if i != axis) + (axis,)
-        moved = self.permute(order)
+        moved = self if axis == self.ndim-1 else self.permute(order)
         width = moved.shape[-1]
         rows = moved.numel() // width
         out_width = 1 if reduce else width
         if rows <= 4096:
-            out = _result(op, (rows, out_width), moved.reshape(rows, width))
+            out = _result(op, (rows, out_width), moved._reshape_if_needed((rows, width)))
         else:
             pieces = []
             for i in range(0, rows, 4096):
@@ -650,9 +656,12 @@ class Tensor:
                 pieces.append(_result(op, (m, out_width), tile))
             out = _join(pieces, moved.shape[:-1] + (out_width,))
         if reduce:
-            result = out.reshape(moved.shape[:-1])
+            result = out._reshape_if_needed(moved.shape[:-1])
             return result.unsqueeze(axis) if keepdim else result
-        return out.reshape(moved.shape).permute(tuple(order.index(i) for i in range(self.ndim)))
+        result = out._reshape_if_needed(moved.shape)
+        if axis == self.ndim-1:
+            return result
+        return result.permute(tuple(order.index(i) for i in range(self.ndim)))
 
     def softmax(self, dim=-1):
         return self._rows(Op.SOFTMAX, dim)
@@ -664,7 +673,7 @@ class Tensor:
         """Detached binary64 indices. The earliest position wins a tie."""
         if dim is not None:
             return self._rows(Op.ARGMAX, dim, keepdim)
-        raw = self.reshape(matrix(self.shape))
+        raw = self._reshape_if_needed(matrix(self.shape))
         row = int(raw._rows(Op.MAX, 1)._rows(Op.ARGMAX, 0).item())
         col = raw[row]._rows(Op.ARGMAX, 0)
         return (col + row*raw.shape[1]).reshape((1,)*self.ndim if keepdim else ())
@@ -673,8 +682,8 @@ class Tensor:
         """First-maximum pullback. A dimensional reduction also returns indices."""
         if dim is not None:
             return Maximum(self._rows(Op.MAX, dim, keepdim), self.argmax(dim, keepdim))
-        best = self.reshape(matrix(self.shape))._rows(Op.MAX, 1)._rows(Op.MAX, 0)
-        return best.reshape((1,)*self.ndim if keepdim else ())
+        best = self._reshape_if_needed(matrix(self.shape))._rows(Op.MAX, 1)._rows(Op.MAX, 0)
+        return best._reshape_if_needed((1,)*self.ndim if keepdim else ())
 
 
 def _lower_bound(value, bound):
@@ -690,7 +699,7 @@ def _lower_bound(value, bound):
 
 def _matrix_block(t, start, rows, cols):
     if not start and rows*cols == t.numel():
-        return t.reshape(rows, cols)
+        return t._reshape_if_needed((rows, cols))
     mapping = array("I", range(start*cols, (start+rows)*cols)).tobytes()
     return t._route((rows, cols), mapping)
 
@@ -708,7 +717,7 @@ def _join(parts, shape):
         if len(parts) % 2:
             merged.append(parts[-1])
         parts = merged
-    return parts[0].reshape(shape)
+    return parts[0]._reshape_if_needed(shape)
 
 
 def cat(tensors, dim=0):
@@ -717,10 +726,12 @@ def cat(tensors, dim=0):
     rank = values[0].ndim
     axis = _axis(dim, rank)
     order = (axis,) + tuple(i for i in range(rank) if i != axis)
-    parts = [x.permute(order) for x in values]
+    parts = [x.permute(order) for x in values] if axis else values
     tail = parts[0].shape[1:]
-    require(all(x.shape[1:] == tail for x in parts), "incompatible concatenation shapes")
+    require(all(x.ndim == rank and x.shape[1:] == tail for x in parts), "incompatible concatenation shapes")
     joined = _join(parts, (sum(x.shape[0] for x in parts),) + tail)
+    if not axis:
+        return joined if len(values) > 1 else joined._identity()
     return joined.permute(tuple(order.index(i) for i in range(rank)))
 
 

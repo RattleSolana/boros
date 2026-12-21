@@ -68,6 +68,7 @@ pub fn forward(op: u8, x: &Tensor, y: &Tensor, m: usize, n: usize) -> Option<Ten
         (z : specs.Matrix) → result ≡ Some z → z ≡ specs.forward op x.now y.now m n
     }
 {
+    if op == 27 { return copy(x); }
     if op == 26 { return attention::softmax(x, y); }
     if op == 25 { return batched::batch(x, y, x.cols(), y.rows(), false, false); }
     if op == 22 { return routing::join(x, y, m, n); }

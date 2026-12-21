@@ -3,5 +3,5 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "batched",
     visibility = ["//visibility:public"],
-    deps = ["//rattle/boros", "@rattle//library/std"],
+    deps = ["//rattle/boros", "//rattle/linalg", "@rattle//library/std"],
 )

@@ -1,0 +1,177 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Compose the exact input and output traces of successive evaluations.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌-◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.Lemmas.Io use
+    append_nothing, count_is, read_adds_input, read_adds_no_output, append_assoc,
+    take-drop, write_adds_no_input, write_adds_output
+from Rattle.std.specs.System.Io use
+    Exchange, Reads, StartsWith, bytes_in, decode, WritesOn, bytes_out, bytes_read, count_of,
+    no_write_yet, one_more_write
+from Rattle.std.types use io-Errno
+from Rattle.graph_session.crate.needs use
+    main-returns-goal, receive-loop-packet-init-goal, receive-read-count-always-goal,
+    receive-loop-packet-preserved-goal, send-write_all-always-goal, send-write_all-2-always-goal,
+    send-returns-goal, serve-loop-header-init-goal, serve-receive-packet-always-goal,
+    serve-send-always-goal, serve-loop-header-preserved-goal
+from Rattle.graph_session.specs use
+    Bytes, Calls, Evaluated, Header, valid
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use length, length-append, length-take, take
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev as_error : ℕ → Result ℕ io-Errno
+as_error n = Err (record { field-0 = n })
+
+count_of_ok : (answer : ℤ) (count : ℕ) → decode Ok as_error answer ≡ Ok count → answer ≡ pos count
+count_of_ok (pos n) count ok = let same : n ≡ count = cc only ok in ap pos same
+count_of_ok (negsuc n) _ ok = absurd (cc only ok)
+
+input : {old new : List Exchange} {size : ℕ} (buffer : List ℕ) (count : ℕ)
+    → (event : Reads 0 size old new) → StartsWith buffer event.call → event.call.result ≡ pos count
+    → bytes_in 0 new ≡ bytes_in 0 old ++ take count buffer
+input {old} buffer count event starts answered =
+    read_adds_input event ∙ ap (bytes_in 0 old ++◌)
+        (sym starts ∙ ap (λ i. take i buffer) (count_is event.call count answered))
+
+pub receive-loop-packet-init {𝓁} : receive-loop-packet-init-goal {𝓁}
+receive-loop-packet-init known =
+    rw known.with_capacity-packet.ensures.value ((sym (append_nothing _), refl), omega)
+
+pub receive-read-count-always {𝓁} : receive-read-count-always-goal {𝓁}
+receive-read-count-always known =
+    let old = known.loop-packet in
+    own_steps λ _ event. (old.packet ++ bytes_read event.call,
+        (read_adds_input event ∙ ap (◌++ bytes_read event.call) old.invariant.0.0
+            ∙ append_assoc (bytes_in 0 known.io.old) old.packet (bytes_read event.call),
+        read_adds_no_output event 1 ∙ append_nothing _ ∙ old.invariant.0.1))
+
+pub receive-loop-packet-preserved {𝓁} : receive-loop-packet-preserved-goal {𝓁}
+receive-loop-packet-preserved known =
+    let old = known.loop-packet in
+    let n = known.in-Ok.field-0 in
+    let event = known.read-count.ensures.io.0 in
+    let answered = count_of_ok event.call.result n
+          (sym known.read-count.ensures.io.2 ∙ known.in-Ok.is) in
+    let grew = equal_appends known.extend_from_slice.ensures.value in
+    let front = known.split_at.ensures.front in
+    let same = input known.borrow-read.new n event known.read-count.ensures.io.1 answered in
+    let fits : known.if-needed-gt16384.cap ≤ known.needed.result =
+          grind_qf only known.if-needed-gt16384.branch in
+    let bound = known.read-count.ensures.plain.at_most n known.in-Ok.is in
+    let chunk = known.split_at_mut-part.ensures.front in
+    ((rw (grew, front, same, old.invariant.0.0, append_assoc),
+      read_adds_no_output event 1 ∙ append_nothing _ ∙ old.invariant.0.1),
+     rw (grew, front, length-append) (omega only (known.len-2.ensures.value, known.needed.is,
+         known.len.ensures.value, known.loop-packet-test.is, fits,
+         length-take known.if-needed-gt16384.cap old.block, rw chunk at bound,
+         length-take n known.borrow-read.new)))
+
+-- Each short write transfers a prefix of the pending bytes. The suffix
+-- remains available for the next call, and the input trace stays fixed.
+progress : {out : Bytes} {before after : List Exchange} {left : Bytes}
+    → WritesOn 1 out before after left
+    → (bytes_in 0 after ≡ bytes_in 0 before)
+    × (bytes_out 1 after ++ left ≡ bytes_out 1 before ++ out)
+progress no_write_yet = (refl, refl)
+progress (one_more_write middle after left earlier event) =
+    let prev = progress earlier in
+    (write_adds_no_input event 0 ∙ append_nothing _ ∙ prev.0,
+     rw (write_adds_output event, append_assoc, take-drop (count_of event.call) left) prev.1)
+
+written : {old new : Calls} {out : Bytes}
+    → WritesOn 1 out old new []
+    → (bytes_in 0 new ≡ bytes_in 0 old) × (bytes_out 1 new ≡ bytes_out 1 old ++ out)
+written {new = new} writes =
+    let done = progress writes in
+    (done.0, sym (append_nothing (bytes_out 1 new)) ∙ done.1)
+
+pub send-write_all-always {𝓁} : send-write_all-always-goal {𝓁}
+send-write_all-always known = own_steps λ calls step.
+    let done = progress step.1 in
+    (done.0, (step.0 ++ known.args.out.now,
+     sym (append_assoc (bytes_out 1 calls) step.0 known.args.out.now)
+         ∙ ap (◌++ known.args.out.now) done.1 ∙
+         rw (known.to_le_bytes-header.ensures.value, known.len.ensures.value)))
+
+pub send-write_all-2-always {𝓁} : send-write_all-2-always-goal {𝓁}
+send-write_all-2-always known =
+    let head = written (rw known.in-Ok.is at known.write_all.ensures.io) in
+    own_steps λ calls step.
+    let done = progress step.1 in
+    (done.0 ∙ head.0, (step.0,
+     rw (done.1, head.1, known.to_le_bytes-header.ensures.value, known.len.ensures.value)))
+
+pub send-returns {𝓁} : send-returns-goal {𝓁}
+send-returns known =
+    let head = written (rw known.in-Ok.is at known.write_all.ensures.io) in
+    let body = written (rw known.in-Ok-write_all.is at known.write_all-2.ensures.io) in
+    record { plain = tt; io = λ _. (body.0 ∙ head.0,
+        rw (body.1, head.1, known.to_le_bytes-header.ensures.value, known.len.ensures.value)) }
+
+pub serve-loop-header-init {𝓁} : serve-loop-header-init-goal {𝓁}
+serve-loop-header-init known = rw known.requires.io ([], refl, refl, refl)
+
+pub serve-receive-packet-always {𝓁} : serve-receive-packet-always-goal {𝓁}
+serve-receive-packet-always known =
+    let past = known.loop-header.invariant in
+    let h = known.receive-header.ensures.io _ known.in-Some.is in
+    own_steps λ calls piece.
+    (past.0, past.1, inl (known.in-Some.field-0 ++ piece.0,
+        rw (piece.1.0, h.0, past.2, append_assoc), piece.1.1 ∙ h.1 ∙ past.3))
+
+pub serve-send-always {𝓁} : serve-send-always-goal {𝓁}
+serve-send-always known =
+    let past = known.loop-header.invariant in
+    let header = known.in-Some.field-0 in
+    let packet = known.in-Some-receive.field-0 in
+    let out = known.deref-3.result.now in
+    let h = known.receive-header.ensures.io _ known.in-Some.is in
+    let p = known.receive-packet.ensures.io _ known.in-Some-receive.is in
+    let size = known.receive-packet.ensures.plain.size _ known.in-Some-receive.is in
+    let frame : Header header (length packet) =
+        (known.receive-header.ensures.plain.size _ known.in-Some.is,
+         rw (size, known.size.is, known.from_le_bytes.ensures.value.0,
+             known.copy_chunk_at.ensures.value, known.deref.ensures.value)) in
+    let step : Evaluated packet out =
+        rw (known.deref-2.ensures.value, ← known.deref-3.ensures.value) at
+            (known.run-out.ensures.sound _ known.in-Some-run.is) in
+    let history = (header, packet, out) ∷ past.0 in
+    let proof : valid history = (past.1, frame, omega only (size, known.if-size-eq0.is),
+        omega only (size, known.if-size-gt536870912.is), step) in
+    own_steps λ calls part.
+    (history, proof, inr (part.1.0, rw (part.0, p.0, h.0, past.2),
+        rw (part.1.1, p.1, h.1, past.3)))
+
+pub serve-loop-header-preserved {𝓁} : serve-loop-header-preserved-goal {𝓁}
+serve-loop-header-preserved known =
+    let past = known.loop-header.invariant in
+    let header = known.in-Some.field-0 in
+    let packet = known.in-Some-receive.field-0 in
+    let out = known.deref-3.result.now in
+    let h = known.receive-header.ensures.io _ known.in-Some.is in
+    let p = known.receive-packet.ensures.io _ known.in-Some-receive.is in
+    let size = known.receive-packet.ensures.plain.size _ known.in-Some-receive.is in
+    let frame : Header header (length packet) =
+        (known.receive-header.ensures.plain.size _ known.in-Some.is,
+         rw (size, known.size.is, known.from_le_bytes.ensures.value.0,
+             known.copy_chunk_at.ensures.value, known.deref.ensures.value)) in
+    let step : Evaluated packet out =
+        rw (known.deref-2.ensures.value, ← known.deref-3.ensures.value) at
+            (known.run-out.ensures.sound _ known.in-Some-run.is) in
+    let history = (header, packet, out) ∷ past.0 in
+    let proof : valid history = (past.1, frame, omega only (size, known.if-size-eq0.is),
+        omega only (size, known.if-size-gt536870912.is), step) in
+    let sent = known.send.ensures.io known.if-not-send.is in
+    (history, proof, rw (sent.0, p.0, h.0, past.2), rw (sent.1, p.1, h.1, past.3))
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known _ ends = rw (only_own ends) known.serve.ensures

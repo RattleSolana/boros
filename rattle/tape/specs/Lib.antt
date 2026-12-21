@@ -28,14 +28,17 @@ at nodes i = get_or nodes i (input empty 0)
 abbrev pub binary : ℕ → Bool
 binary op = ltb op 6 || eqb op 22 || eqb op 25 || eqb op 26
 
+abbrev pub detached : ℕ → Bool
+detached op = eqb op 24 || eqb op 27
+
 abbrev pub Applied : List Node → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Node → Type 0
 Applied nodes op a b m n flags z =
-    (0 < op) × (op ≤ 26) × ((ltb op 20 || ltb 21 op) ≡ true) × (a < length nodes) × (b < length nodes)
-    × (binary op ≡ false → b ≡ a) × (op ≡ 24 → flags < 2) × (op ≡ 26 → (at nodes b).4 ≡ false)
+    (0 < op) × (op ≤ 27) × ((ltb op 20 || ltb 21 op) ≡ true) × (a < length nodes) × (b < length nodes)
+    × (binary op ≡ false → b ≡ a) × (detached op ≡ true → flags < 2) × (op ≡ 26 → (at nodes b).4 ≡ false)
     × (flags ≤ 3) × (z.5.0 ≡ m) × (z.5.1 ≡ n)
     × (let x = at nodes a in
        let y = at nodes b in
-       let active = cond (eqb op 24) false true && (ltb 1 flags || x.4 || (binary op && y.4)) in
+       let active = cond (detached op) false true && (ltb 1 flags || x.4 || (binary op && y.4)) in
        z ≡ (op, a, b, flags, active, forward op x.5 y.5 m n, []))
 
 abbrev pub Routed : List Node → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Node → ℕ → Type 0
@@ -49,7 +52,7 @@ Routed nodes op a b m n flags raw z used =
 
 abbrev pub contribution : Node → Node → Node → Matrix → Bool → Matrix
 contribution node x y g true = cond (binary node.0 && y.4) (right node.0 x.5 y.5 node.5 g) empty
-contribution node x y g false = cond (cond (eqb node.0 24) false x.4)
+contribution node x y g false = cond (cond (detached node.0) false x.4)
     (cond (eqb node.0 20 || eqb node.0 21)
         (route g node.6 x.5.0 x.5.1 (eqb node.0 20))
         (left node.0 x.5 y.5 node.5 g)) empty

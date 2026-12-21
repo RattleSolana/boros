@@ -54,7 +54,8 @@ from Rattle.linalg.crate.needs use
     dot-returns-clause-magnitude-goal,
     product-loop-col-init-goal, product-loop-col-preserved-goal, product-loop-col-preserved-2-goal,
     product-loop-col-preserved-3-goal, product-loop-col-preserved-4-goal, product-loop-col-preserved-5-goal,
-    product-loop-row-preserved-goal, product-loop-row-preserved-2-goal, product-loop-row-preserved-3-goal,
+    product-loop-row-init-goal, product-loop-row-preserved-goal, product-loop-row-preserved-2-goal,
+    product-loop-row-preserved-3-goal,
     product-loop-t-preserved-goal, product-not_nan_add-acc-goal, product-not_nan_mul-acc-goal,
     product-returns-clause-size-goal
 from RattleSep.Proofs.Ieee.Class use NotNan, finite_no_nan
@@ -163,6 +164,9 @@ dot-returns-clause-magnitude known =
     accumulated known.loop-i.i known.loop-i.acc
         (omega only (known.loop-i.invariant.0, known.requires.short)) known.loop-i.invariant.3
 
+pub product-loop-row-init {𝓁} : product-loop-row-init-goal {𝓁}
+product-loop-row-init known = (omega, sym (append-nil known.args.prefix), known.requires.prior)
+
 pub product-loop-col-init {𝓁} : product-loop-col-init-goal {𝓁}
 product-loop-col-init known = (omega, sym (append-nil known.loop-row.out), known.loop-row.invariant.2)
 
@@ -264,7 +268,7 @@ product-loop-row-preserved known =
         known.loop-row.invariant.2 block.ensures.magnitude.0 in
     (omega only (known.if-row-m.is, known.row.is),
      rw (next, second, first, known.loop-row.invariant.1, block.ensures.first, block.ensures.second,
-         extend-row, extend-row, suc-mul row known.args.k, width),
+         extend-row, extend-row, suc-mul row known.args.k, width, ← append_assoc, ← append_assoc),
      rw (second, first) (bounded-append specs.summed_bound
          (known.loop-row.out ++ block.result.0) block.result.1 ok block.ensures.magnitude.1))
 
@@ -280,7 +284,7 @@ product-loop-row-preserved-2 known =
         known.loop-row.invariant.2 block.ensures.magnitude.0 in
     (omega only (known.if-row-m-then-n-eq8.is, known.row.is),
      rw (next, second, first, known.loop-row.invariant.1, block.ensures.first, block.ensures.second,
-         extend-row, extend-row, suc-mul row known.args.k, width),
+         extend-row, extend-row, suc-mul row known.args.k, width, ← append_assoc, ← append_assoc),
      rw (second, first) (bounded-append specs.summed_bound
          (known.loop-row.out ++ block.result.0) block.result.1 ok block.ensures.magnitude.1))
 
@@ -290,14 +294,14 @@ product-loop-row-preserved-3 known =
         omega only (known.loop-col.invariant.0, known.loop-col-test.is) in
     let next : known.row.result ≡ suc known.loop-row.row = omega only known.row.is in
     (omega only (known.row.is, known.loop-row-test.is),
-     rw (next, known.loop-col.invariant.1, known.loop-row.invariant.1, done, extend-row),
+     rw (next, known.loop-col.invariant.1, known.loop-row.invariant.1, done, extend-row, append_assoc),
      known.loop-col.invariant.2)
 
 pub product-returns-clause-size {𝓁} : product-returns-clause-size-goal {𝓁}
 product-returns-clause-size known =
     let done : known.loop-row.row ≡ known.args.m =
         omega only (known.loop-row.invariant.0, known.loop-row-test.is) in
-    rw (known.loop-row.invariant.1, done, length-rows)
+    rw (known.loop-row.invariant.1, done, lists.length-append, length-rows)
 
 -- If a run of `steps` updates is accepted, the particular transition at
 -- index i must be admissible. The loop can return None only if it is not.

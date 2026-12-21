@@ -2,7 +2,7 @@
 
 For the [Python training API](../../docs/autograd.md), try [spirals.py](spirals.py). It trains a network with a shared layer. For a single checked execution across multiple steps, try [graph training and replay](../graph_train/README.md).
 
-A single `graph` process interprets a topologically ordered dataflow graph, optionally propagates one vector-Jacobian product, and writes the requested values. A second request can update a list of parameters and optimizer buffers. Both paths use the [same checked executable](verdict.sha256).
+A single `graph` process interprets a topologically ordered dataflow graph, optionally propagates one vector-Jacobian product, and writes the requested values. A second request can update a list of parameters and optimizer buffers. Both paths use the [same checked executable](verdict.sha256). For a training loop, [reuse a checked worker](../graph_session/README.md) across requests.
 
 For example, take `x = 3`, `z = x * x` and an upstream derivative of −2. Each use of x contributes −6. Losing either edge is a bug, even though the forward result is still 9.
 
@@ -50,8 +50,11 @@ All multi-byte fields are little-endian. Dimensions are 1 through 4,096. Each te
 | 23, 24 | Maximum value and first maximum index per row |
 | 25 | Multiply corresponding stacked matrices |
 | 26 | Row softmax over positive entries of a detached mask |
+| 27 | Stop gradient. Copy the live input without a reverse edge |
 
 For opcode 25, stack the rows of all left planes to make a `(B*M, K)` matrix and all right planes to make a `(B*K, N)` matrix. The result has shape `(B*M, N)`. Both stacked heights must be divisible by the inferred batch count `B = right.rows / left.cols`. The right height must also divide exactly by the inner extent. Each plane uses its own operands and cotangents.
+
+Opcode 27 keeps the input shape and rejects a request for its own gradient. This lets an embedding lookup read the current padding row even when another use of the weight updates that row.
 
 Opcode 26 takes equal-shaped scores and flags. A flag greater than zero includes that entry in the maximum and normalization. The remaining probabilities are zero. A completely hidden row returns all zeros. The right operand must have no requested gradient in its ancestry. The left pullback uses the returned probabilities in the ordinary softmax formula.
 

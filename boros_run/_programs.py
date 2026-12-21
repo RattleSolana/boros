@@ -3,6 +3,7 @@
 
 TARGETS = {
     "graph": "examples/graph",
+    "graph_session": "examples/graph_session",
     "graph_train": "examples/graph_train",
     "dense_net": "examples/dense_net",
     "dense_verify": "examples/dense_verify",

@@ -26,6 +26,7 @@ LIBRARIES = [
 ]
 PROGRAMS = [
     "examples/graph",
+    "examples/graph_session",
     "examples/graph_train",
     "examples/products",
     "examples/dense_net",
@@ -97,10 +98,17 @@ CONTROLS = [
     ),
     (
         "rattle/batched/src/lib.rt",
-        "plane(y, count, i, ty)",
-        "plane(y, count, 0, ty)",
-        "goal fails, where it asks for `known.borrow-extend_from_slice.new ≡ products",
+        "plane(ys, ysize, i)",
+        "plane(ys, ysize, 0)",
+        "goal fails, where it asks for `known.append_product-out.result ≡ products",
         "using the first right plane for every product",
+    ),
+    (
+        "rattle/linalg/src/lib.rt",
+        "product(a, b, m, k, n, true, prefix)",
+        "product(a, b, m, k, n, true, Vec::new())",
+        "goal returns-clause-size",
+        "discarding the products of earlier planes",
     ),
     (
         "rattle/graph_math/src/lib.rt",
@@ -213,6 +221,20 @@ CONTROLS = [
         "io::write_all(2, &out)",
         "expected type `WritesOn 1",
         "writing gradients to the wrong stream",
+    ),
+    (
+        "examples/graph_session/src/main.rt",
+        "io::write_all(1, out)",
+        "io::write_all(1, &header)",
+        "rw (done.1, head.1, known.to_le_bytes-header.ensures.value",
+        "repeating the session header instead of writing a checked response",
+    ),
+    (
+        "rattle/tape/src/lib.rt",
+        "if detached(node.op) || !x.active",
+        "if node.op == 24 || !x.active",
+        "goal returns-clause-sound",
+        "leaking a gradient through a stopped edge",
     ),
     (
         "rattle/objective/src/lib.rt",
@@ -540,6 +562,9 @@ CONTROLS = [
 
 
 def sample(program):
+    if program == "examples/graph_session":
+        raw = sample("examples/graph")
+        return (struct.pack("<Q", len(raw)) + raw)*2 + bytes(8)
     if program == "examples/graph_train":
         # Two steps on p*p with p = 3 and learning rate 1/4.
         header = struct.pack("<4sHHBBdHHd", b"GTR1", 1, 2, 0, 0, -1., 1, 1, 3)
@@ -612,6 +637,9 @@ def sample(program):
 
 
 def output(program):
+    if program == "examples/graph_session":
+        raw = output("examples/graph")
+        return (struct.pack("<Q", len(raw)) + raw)*2
     if program == "examples/graph_train":
         return struct.pack("<3d", 9, 2.25, .75)
     if program == "examples/graph":
@@ -683,7 +711,7 @@ def check(rattle, work, artifacts):
             if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net",
                           "momentum_fit", "linear_fit", "indexed_fit", "indexed_verify_net",
                           "permutation", "classify_net", "dense_net", "dense_verify",
-                          "dense_diff", "dense_predict", "graph", "graph_train"):
+                          "dense_diff", "dense_predict", "graph", "graph_session", "graph_train"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
                     raise RuntimeError(f"Review the new verdict before updating the {target} pin")

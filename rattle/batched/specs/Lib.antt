@@ -1,10 +1,15 @@
 -- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.Nat use ℕ, zero, suc, ◌*◌, ◌/◌
-pub from Rattle.boros.specs use Matrix, Float
-from Rattle.boros.specs use product, transpose
+pub from Rattle.boros.specs use Matrix, Float, product, all_moderate
+pub from Rattle.linalg.specs use all_summed
+from Rattle.boros.specs use transpose
 from native.List use drop, take
 from std.List use List, [], ◌++◌
-from std.Bool use Bool, cond
+from std.Bool use Bool
+pub from std.Bool use cond
+
+abbrev pub orient : ℕ → ℕ → List Float → Bool → Matrix
+orient m n values flip = cond flip (n, m, transpose m n values) (m, n, values)
 
 abbrev pub plane : Matrix → ℕ → ℕ → Bool → Matrix
 plane x count i flip =
@@ -12,7 +17,7 @@ plane x count i flip =
     let n = x.1 in
     let size = m * n in
     let values = take size (drop (i * size) x.2) in
-    cond flip (n, m, transpose m n values) (m, n, values)
+    orient m n values flip
 
 mod _ (x y : Matrix) (count : ℕ) (tx ty : Bool) where
   abbrev pub products : ℕ → List Float

@@ -141,6 +141,14 @@ def check(binary):
     b = frame(3, 3, s)
     shared = graph(a, b, leaf([4], s, 1), frame(1, 1, s, 1, 0), seed=[-2])
     assert run(shared) == numbers([3, -14, 9, -2, 4, 12])
+    # x * stop(x) uses x twice in the primal and once in the pullback.
+    stop = frame(27, 1, s)
+    assert run(graph(a, stop, frame(3, 1, s, 0, 1), seed=[-2])) == numbers([3, -6, 3, 9])
+    assert run(graph(leaf([-0.0], s, 0), stop)) == numbers([-0.0])
+    run(graph(a, stop, seed=[1]), True)
+    run(graph(a, frame(27, 2, s), seed=[1]), True)
+    run(graph(leaf([1, 2], (1, 2), 0), frame(27, 1, (2, 1))), True)
+    run(graph(a, a, frame(27, 1, s, 0, 1)), True)
     assert run(graph(leaf([-0.0], s, 1))) == numbers([-0.0])
     assert run(graph(leaf([3], s, 2), seed=[-0.0])) == numbers([-0.0])
     # Every selected VJP, even zero, must have a path to the target.

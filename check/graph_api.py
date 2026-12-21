@@ -30,6 +30,15 @@ class Tensors(TestCase):
         self.assertEqual(s.grad.item(), 42)
         self.assertEqual(out.argmax(-1).tolist(), [0]*3)
 
+    def test_mse_broadcast_warning(self):
+        prediction = b.tensor([[1.], [2.], [3.]])
+        target = b.tensor([1., 2., 3.])
+        with self.assertWarnsRegex(UserWarning, r"mse_loss broadcasts .*to \(3, 3\)"):
+            losses = nn.MSELoss(reduction="none")(prediction, target)
+        self.assertEqual(losses.shape, (3, 3))
+        self.assertEqual(losses.mean().item(), 4/3)
+        self.assertEqual(F.mse_loss(prediction, target.unsqueeze(1)).item(), 0.)
+
     def test_shapes(self):
         x = b.tensor([[1, 2, 3], [4, 5, 6]])
         self.assertEqual(x.T.shape, (3, 2))
@@ -111,6 +120,20 @@ class Tensors(TestCase):
             x.copy_([4., 5.])
         for copy in copies:
             self.assertEqual(copy.tolist(), [2., 3.])
+
+    def test_identity_gradients(self):
+        x = b.tensor([2., 3.], requires_grad=True)
+        views = (x[:], x.view(2), x.squeeze(), x.expand(2), x.permute(0), x**1)
+        for view in views:
+            view.retain_grad()
+        sum(views, x).sum().backward()
+        self.assertEqual(x.grad.tolist(), [7., 7.])
+        for view in views:
+            self.assertEqual(view.grad.tolist(), [1., 1.])
+        source = x.detach()
+        snapshot = source[:]
+        source.copy_([4., 5.])
+        self.assertEqual(snapshot.tolist(), [2., 3.])
 
     def test_clamp_ties(self):
         x = b.tensor([-2., -1., 0., 1., 2.], requires_grad=True)

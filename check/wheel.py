@@ -117,6 +117,8 @@ def test(tmp, verified, interpreter, archive):
     command([python, "-I", "-B", ROOT / "check/vision.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/attention.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/transport.py"], tmp)
+    command([python, "-I", "-B", ROOT / "check/session.py"], tmp)
+    command([python, "-I", "-B", ROOT / "check/schedulers.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/transformer.py"], tmp)
     assert runtime.resolve().is_relative_to(venv.resolve())
     command([binary, "resume", "first.bnet", "xor.csv", "--epochs", "30", "--out", "end.bnet"], tmp)
@@ -126,7 +128,7 @@ def test(tmp, verified, interpreter, archive):
     from starter import installed
     installed(binary, tmp)
     check_digits(tmp, binary, archive, False)
-    for name in ("dense_net", "verify", "graph"):
+    for name in ("dense_net", "verify", "graph", "graph_session"):
         program = runtime / name
         original = program.read_bytes()
         program.write_bytes(original + b"!")

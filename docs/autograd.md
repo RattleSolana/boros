@@ -15,17 +15,24 @@ y = [0, 1, 1, 0]
 net = nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2))
 optimizer = optim.AdamW(net.parameters(), lr=0.05)
 
-for _ in range(60):
-    optimizer.zero_grad()
-    loss = F.cross_entropy(net(x), y)
-    loss.backward()
-    optimizer.step()
+with b.session():
+    for _ in range(60):
+        optimizer.zero_grad()
+        loss = F.cross_entropy(net(x), y)
+        loss.backward()
+        optimizer.step()
 
 with b.no_grad():
     logits = net.eval()(x)
     assert logits.argmax(dim=1).tolist() == y
     print(F.cross_entropy(logits, y).item())  # approximately 0.00427
 ```
+
+## Reuse a worker
+
+`with b.session():` starts a [checked graph worker](../examples/graph_session/README.md) on the first evaluation. It checks the executable once at startup and keeps it open for subsequent forward, backward and optimizer calls. This is particularly useful for small batches. The default outside the block is a new process per evaluation.
+
+Each call sends its own input tensors and graph. The worker keeps no model state between requests. A rejected call raises an error and closes the worker. A later request starts a new checked process. Any updates you completed before the failure still stand. To commit a group of updates together and retain a replayable record, use [`optimizer.run`](#replay-custom-training).
 
 ## Build a residual network
 
@@ -89,6 +96,8 @@ batch.sum().backward()
 assert table.weight.grad[3].tolist() == [3, 3, 3, 3]
 assert table.weight.grad[0].tolist() == [0, 0, 0, 0]
 ```
+
+An embedding lookup reads the current padding row on every step of `optimizer.run` and contributes zero gradient to that row. Weight decay and other uses of the table can still change it.
 
 Indices must be exact integers. The host computes offsets from shapes, slices and strides. The [Rattle routing kernels](../rattle/routing/src/lib.rt) check each read and accumulate repeated contributions in input order. A slice or permutation materializes a new contiguous value. It does not alias mutable storage. Maxima select the earliest tied position for both values and gradients. `x.clamp(min, max)` passes the gradient through when the input equals either bound. The bounds are checked again on every step of `optimizer.run`. `argmax` returns detached binary64 indices.
 

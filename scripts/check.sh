@@ -55,6 +55,7 @@ BOROS_BIN_DIR="$out/verified" python3 -B check/vision.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/attention.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/transformer.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/transport.py
+BOROS_BIN_DIR="$out/verified" python3 -B check/session.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/checkpoints.py
 BOROS_BIN_DIR="$out/verified" python3 -B examples/graph/spirals.py
 if python3 -c 'import torch' 2>/dev/null; then

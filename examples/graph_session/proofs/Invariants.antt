@@ -1,0 +1,18 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌
+from Rattle.graph_session.crate.given use receive-given, serve-given
+from Rattle.graph_session.specs use Received, Ready
+from native.List use length
+
+abbrev pub receive {𝓁} : receive-given {𝓁, _}
+receive = record {
+  loop-packet = λ now. Received now.io.old now.io.now now.packet
+      × (length now.packet ≤ now.size);
+}
+
+abbrev pub serve {𝓁} : serve-given {𝓁, _}
+serve = record {
+  loop-header = λ now. Ready now.io.now;
+}
