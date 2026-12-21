@@ -47,6 +47,71 @@ def train():
 
 
 class Framing(TestCase):
+    def test_threads(self):
+        self.assertEqual(b.get_num_threads(), 1)
+        for value in (False, True, 0, 1., 3, "2"):
+            with self.assertRaisesRegex(ValueError, "threads"), b.session(threads=value):
+                self.fail("invalid thread budget")
+        with b.session(threads=2):
+            with b.session(), b.session(threads=2):
+                self.assertEqual(b.get_num_threads(), 2)
+                self.assertEqual(_graph.invoke(leaf(), 8), struct.pack("<d", 3.))
+                child = _session.active().child
+            with self.assertRaisesRegex(ValueError, "nested"), b.session(threads=1):
+                self.fail("conflicting nested thread budgets")
+            self.assertIs(_session.active().child, child)
+            self.assertEqual(b.get_num_threads(), 2)
+        self.assertEqual(b.get_num_threads(), 1)
+
+    def test_parallel_wire(self):
+        binary = runtime.executable("graph_session")
+        prefix = frame(b"PAR2"+leaf()) + frame(leaf(-0.)) + frame(b"PAR2"+leaf(flags=0))
+        output = frame(struct.pack("<d", 3.)) + frame(struct.pack("<d", -0.)) + frame(b"")
+        for payload, status in [(b"", 0), (b"PAR2", 1), (b"PAR1"+leaf(), 1),
+                                (b"PAR2PAR2"+leaf(), 1), (b"PAR2"+leaf()+b"x", 1)]:
+            result = subprocess.run([binary], input=prefix+frame(payload), capture_output=True, timeout=5)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (status, output, b""))
+
+    def test_parallel_products(self):
+        b.manual_seed(641)
+        for m, k, n in ((3, 1, 2), (257, 256, 129), (384, 512, 256), (511, 383, 513)):
+            x, y, seed = b.randn(m, k), b.randn(k, n), b.randn(m, n)
+
+            def compute(x=x, y=y, seed=seed):
+                left = x.detach().requires_grad_()
+                right = y.detach().requires_grad_()
+                out = left @ right
+                out.backward(seed)
+                return tuple(t._node.read() for t in (out, left.grad, right.grad))
+
+            serial = compute()
+            with b.session(threads=2):
+                self.assertEqual(compute(), serial)
+                self.assertEqual(compute(), serial)
+
+    def test_cross_mode_replay(self):
+        b.manual_seed(81)
+        x, y = b.randn(256, 384), b.randn(256, 256)
+
+        def train_model(repeat, verify=None):
+            w = b.nn.Parameter(b.zeros(384, 256))
+            optimizer = b.optim.AdamW([w], lr=.001)
+            loss = (x @ w - y).square().mean()
+            steps = loss if repeat else [loss, loss]
+            run = optimizer.run(steps, repeat=2 if repeat else None, verify=verify)
+            return run, w._node.read()
+
+        for repeat in (True, False):
+            serial, weight = train_model(repeat)
+            with b.session(threads=2):
+                threaded = train_model(repeat)
+                self.assertEqual(threaded, (serial, weight))
+                self.assertEqual(train_model(repeat, verify=serial), threaded)
+                altered = bytes([serial.result[0] ^ 4]) + serial.result[1:]
+                self.assertEqual(serial.difference(altered).xor, 4)
+            self.assertTrue(threaded[0].verify())
+            self.assertEqual(train_model(repeat, verify=threaded[0]), threaded)
+
     def test_protocol(self):
         path = runtime.executable("graph_session")
         valid = frame(leaf()) + frame(leaf(flags=0)) + frame(leaf(-0.))

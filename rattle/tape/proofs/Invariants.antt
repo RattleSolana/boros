@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌≤◌, ◌-◌
-from Rattle.tape.crate.given use initialize-given, backward-given
+from Rattle.tape.crate.given use initialize-given, backward_with_threads-given
 from Rattle.tape.specs use absent, reversed
 from std.Path use ◌≡◌
 
@@ -12,8 +12,8 @@ initialize = record {
   loop-j-measure = λ now. now.count - now.j;
 }
 
-abbrev pub backward {𝓁} : backward-given {𝓁, _}
-backward = record {
+abbrev pub backward_with_threads {𝓁} : backward_with_threads-given {𝓁, _}
+backward_with_threads = record {
   loop-done = λ now. (now.done ≤ now.count)
       × (now.slots ≡ reversed now.nodes.now now.args.seed now.done);
   loop-done-measure = λ now. now.count - now.done;

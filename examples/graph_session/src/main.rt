@@ -41,16 +41,40 @@ fn send(out: &[u8]) -> bool
 }
 
 // Only choose a decoder here. Both programs check the entire packet.
+fn compute(threaded: bool, packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Computed packet.now out
+    }
+{
+    if packet.len() < 4 { return None; }
+    if packet[0] == b'D' || (packet[0] == b'G' && packet[1] == b'T') {
+        return graph_steps::dispatch_with_threads(threaded, packet);
+    }
+    graph_packet::run_with_threads(threaded, packet)
+}
+
+// Specify the extracted bytes even when the following decoder would reject
+// them. An off-by-one split must fail the proof independently of the payload.
+#[inline(always)]
+fn parallel_payload(packet: &[u8]) -> &[u8]
+    requires { 4 ≤ length packet.now }
+    ensures { result.now ≡ drop 4 packet.now }
+{
+    packet.split_at(4).1
+}
+
+/// PAR2 only selects the product implementation. Training and replay keep
+/// the original input bytes and numerical specification.
 fn run(packet: &[u8]) -> Option<Vec<u8>>
     ensures sound {
         (out : specs.Bytes) → result ≡ Some out → specs.Evaluated packet.now out
     }
 {
     if packet.len() < 4 { return None; }
-    if packet[0] == b'D' || (packet[0] == b'G' && packet[1] == b'T') {
-        return graph_steps::dispatch(packet);
-    }
-    graph_packet::run(packet)
+    if packet[0] != b'P' { return compute(false, packet); }
+    let [a, b, c, d] = copy_chunk_at(packet, 0);
+    if a != b'P' || b != b'A' || c != b'R' || d != b'2' { return None; }
+    compute(true, parallel_payload(packet))
 }
 
 fn serve() -> u8

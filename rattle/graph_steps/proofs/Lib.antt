@@ -7,7 +7,7 @@ from Rattle.graph_steps.crate.needs use changes-loop-i-preserved-goal, changes-r
     squared_norm-loop-i-preserved-goal,
     updates-loop-i-preserved-goal,
     encode-loop-i-preserved-goal,
-    train-returns-clause-sound-goal
+    train_with_threads-returns-clause-sound-goal
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Rattle.graph_steps.specs use blank, Bytes, delta
 from Rattle.tape.specs use input, empty
@@ -37,7 +37,7 @@ compute-returns-clause-sound known gs out tail ok =
     let loss = found known.deref.result.now (known.len-3.result - 1) _ (input empty 0) known.element-value-3.is in
     let log = known.append_values-out.ensures.sound _ known.in-Some-append_values.is in
     let seed = known.full-seed.ensures.accepts (known.full-seed.ensures.valid _ known.in-Some-full.is) in
-    let result = known.backward-gs.ensures.sound _ known.in-Some-backward.is in
+    let result = known.backward_with_threads-gs.ensures.sound _ known.in-Some-backward_with_threads.is in
     (known.element-value.value, known.element-value-2.value, grind_qf,
      (grind_qf, grind_qf, known.in-Some.field-0.0, grind_qf,
       (grind_qf, grind_qf, grind_qf, grind_qf)))
@@ -69,8 +69,8 @@ encode-loop-i-preserved known =
     (omega only (known.i.is, known.len.ensures.value, known.loop-i-test.is),
      rw (next, p, result, old.invariant.1))
 
-pub train-returns-clause-sound {𝓁} : train-returns-clause-sound-goal {𝓁}
-train-returns-clause-sound known out ok =
+pub train_with_threads-returns-clause-sound {𝓁} : train_with_threads-returns-clause-sound-goal {𝓁}
+train_with_threads-returns-clause-sound known out ok =
     let parsed = known.read-ps.ensures.sound _ _ known.in-Some.is in
     let finished = known.execute.ensures.sound _ ok in
     (known.element-value-4.value, known.element-value-5.value, known.element-value-6.value, known.element-value-7.value,

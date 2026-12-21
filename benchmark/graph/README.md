@@ -2,6 +2,32 @@
 
 Measure `z = a @ b` and `z.backward(seed)` with gradients for both inputs. The times include Python graph construction, forward evaluation, both gradient products and returning the gradients. [Raw samples](session.json) · [Driver](session.py) · [Independent audit](audit.py)
 
+## One and two core products
+
+[One core](one_core.json) · [Two cores](two_cores.json) · [Driver](parallel.py) · [Audit](parallel_audit.py)
+
+With `b.session(threads=2)`, Boros can split a two-dimensional product between two threads. The two gradient products use the same rule. These medians include the complete Python call and transfers, in milliseconds.
+
+| M × K × N | Boros 1 | PyTorch 1 | Boros 2 | PyTorch 2 | Boros speedup |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8 × 16 × 8 | 0.052 | 0.030 | 0.049 | 0.030 | 1.06× |
+| 127 × 512 × 255 | 5.211 | 1.932 | 3.755 | 1.175 | 1.39× |
+| 256 × 256 × 256 | 4.485 | 1.893 | 3.209 | 1.085 | 1.40× |
+| 512 × 512 × 512 | 29.473 | 14.127 | 21.235 | 7.479 | 1.39× |
+| 1,024 × 1,024 × 1,024 | 211.739 | 110.008 | 145.168 | 56.812 | 1.46× |
+
+The largest product and its gradients were **1.46× faster** at a two-thread budget. PyTorch remained faster at each matching CPU budget. The smallest shape runs serially in both modes. The small timing difference there reflects run-to-run variability.
+
+Boros 0.2.0a21 and PyTorch 2.16.0+cpu with MKL use binary64, on logical CPU 2 or on CPUs 2 and 4 on distinct cores of an Intel Core i5-14400. Each budget runs in a separate process. Each method has three warm-ups. Fifteen blocks alternate which method runs first, giving 30 measured calls per method and shape. Both workers are warm. Gradient clearing and output comparisons are outside the clock. PyTorch uses one inter-op thread and passive OpenMP waiting.
+
+Every Boros value and both gradients matched the serial worker **byte for byte**, with a maximum absolute difference from PyTorch below 1.64 × 10⁻¹³. For the repeated shapes, the audit checks the same input, output and gradient digests independently recomputed by `audit.py` on the stacked interface below. For the rectangular shape it recomputes all three products with ordered scalar loops.
+
+```sh
+python3 -B benchmark/graph/parallel.py one.json --cpus 2
+python3 -B benchmark/graph/parallel.py two.json --cpus 2 4
+python3 -B -S benchmark/graph/parallel_audit.py one.json two.json
+```
+
 ## Reusing the worker
 
 Each entry is the median of 30 single-threaded calls in milliseconds. Every plane multiplies an M × K matrix by a K × N matrix. The second row has 32 examples with eight heads each. The last three rows are single square products.

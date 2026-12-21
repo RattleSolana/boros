@@ -3,6 +3,7 @@
 -- cross-worker sum or change to the binary64 order within a column.
 pub from Rattle.boros.specs use Matrix, Layer, can_multiply, can_fit, trained, can_predict, prediction
 from Rattle.boros.specs use product
+pub from Rattle.linalg.specs use matrix_input, product_inputs, matmul
 
 abbrev pub multiplied : Matrix → Matrix → Matrix
 multiplied x right = (x.0, right.1, product x right)

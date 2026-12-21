@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Split one row-major product without changing any dot product's order.
+
+use boros::Tensor;
+use std::thread;
+
+// Below this many scalar products the cost of a thread can dominate the work.
+const MIN_TERMS: usize = 1_048_576;
+
+// Match the shape cutoff in linalg::tiled::eligible. Splitting a dense
+// product across that boundary would disable packing on the shorter side.
+#[inline(always)]
+fn tile_shape(m: usize, k: usize, n: usize) -> bool
+    requires { m ≤ 4096 × n ≤ 4096 }
+{
+    m >= 8 && k >= 32 && n >= 32 && m * n >= 2048
+}
+
+fn split(a: &[f64], top: usize, bottom: usize, k: usize) -> (&[f64], &[f64])
+    requires source { specs.matrix_input (top + bottom) k a.now }
+    ensures front { result.0.now ≡ take (top * k) a.now }
+    ensures rest { result.1.now ≡ drop (top * k) a.now }
+    ensures halves {
+        specs.matrix_input top k result.0.now × specs.matrix_input bottom k result.1.now
+    }
+{
+    a.split_at(top * k)
+}
+
+fn paired(a: &[f64], b: &[f64], m: usize, k: usize, n: usize) -> Vec<f64>
+    total_if { 2 < this-call.lock_limit }
+    requires inputs { specs.product_inputs m k n a.now b.now }
+    ensures { result ≡ specs.matmul m k n a.now b.now }
+    ensures size { length result ≡ m * n }
+{
+    let bottom = m / 2;
+    let top = m - bottom;
+    let (first, last) = split(a, top, bottom, k);
+    let capacity = m * n;
+
+    // The worker owns the suffix. The caller keeps the extra row for odd m
+    // and reserves the final result once, so only the suffix is copied.
+    let (suffix, mut out) = thread::join(
+        move ||
+            requires { specs.product_inputs bottom k n last.now b.now }
+            ensures { result ≡ specs.matmul bottom k n last.now b.now }
+            ensures size { length result ≡ bottom * n }
+        { linalg::matmul_lanes(last, b, bottom, k, n) },
+        move ||
+            requires { specs.product_inputs top k n first.now b.now }
+            ensures { result ≡ specs.matmul top k n first.now b.now }
+            ensures size { length result ≡ top * n }
+        { linalg::append_matmul_lanes(Vec::with_capacity(capacity), first, b, top, k, n) },
+    );
+    out.extend_from_slice(&suffix);
+    out
+}
+
+/// Compute X · Y with the same acceptance and ordered binary64 result as
+/// Tensor::matmul. Small products stay on the caller.
+pub fn product(x: &Tensor, y: &Tensor) -> Option<Tensor>
+    total_if { 2 < this-call.lock_limit }
+    ensures accepts {
+        specs.can_multiply x.now y.now → result ≡ Some (specs.multiplied x.now y.now)
+    }
+    ensures valid { (v : specs.Matrix) → result ≡ Some v → specs.can_multiply x.now y.now }
+{
+    let m = x.rows();
+    let k = x.cols();
+    if k != y.rows() { return None; }
+    let n = y.cols();
+    let a = x.values();
+    let b = y.values();
+    // For very short dots, copying the worker's suffix can cost more than
+    // the arithmetic saved by the second thread.
+    if m < 2 || k < 8 || m * k * n < MIN_TERMS { return x.matmul(y); }
+    if tile_shape(m, k, n) && !tile_shape(m / 2, k, n) { return x.matmul(y); }
+    Tensor::from_vec(paired(a, b, m, k, n), m, n)
+}

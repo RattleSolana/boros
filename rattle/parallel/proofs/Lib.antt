@@ -2,3 +2,100 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.parallel.crate.needs use
+    rows-split-returns-clause-halves-goal,
+    rows-paired-returns-goal,
+    rows-paired-returns-clause-size-goal
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.linalg.specs use Float, all_moderate, dot_from, head, one, one_row, rows, skip, zero_f
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use binary64
+from native.List use drop, drop-drop, drop-take, length, length-append, length-drop, length-take_of_le, take
+from native.Nat use add_comm, add-mul, suc-add, suc-mul, zero-add, zero-mul
+from std.List use List, [], append_assoc, ◌∷◌, ◌++◌
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+-- Neither borrowed half needs a second scan of its values.
+safe-cut : (cut : ℕ) (a : List Float) → all_moderate a →
+    all_moderate (take cut a) × all_moderate (drop cut a)
+safe-cut zero _ ok = (tt, ok)
+safe-cut (suc _) [] _ = (tt, tt)
+safe-cut (suc cut) (_ ∷ xs) ok =
+    let (front, rest) = safe-cut cut xs ok.1 in
+    ((ok.0, front), rest)
+
+-- A dot only sees the first k left operands. Keep the accumulator general
+-- so that induction neither combines partial sums nor reassociates a term.
+dot-prefix : (n k extra : ℕ) (acc : Float) (a b : List Float) →
+    dot_from n acc k (take (k + extra) a) b ≡ dot_from n acc k a b
+dot-prefix _ zero _ _ _ _ = refl
+dot-prefix _ (suc k) extra _ [] _ = rw (suc-add k extra)
+dot-prefix n (suc k) extra acc (x ∷ xs) b =
+    rw (suc-add k extra)
+        (dot-prefix n k extra (add binary64 acc (mul binary64 x (head b))) xs (skip n b))
+
+row-prefix : (k n width extra : ℕ) (a b : List Float) →
+    one_row k n width (take (k + extra) a) b ≡ one_row k n width a b
+row-prefix _ _ zero _ _ _ = refl
+row-prefix k n (suc width) extra a b =
+    λ i. dot-prefix n k extra zero_f a b i ∷ row-prefix k n width extra a (skip one b) i
+
+drop-skip : (k : ℕ) (a : List Float) → drop k a ≡ skip k a
+drop-skip zero _ = refl
+drop-skip (suc _) [] = refl
+drop-skip (suc k) (_ ∷ xs) = drop-skip k xs
+
+-- Split only at a complete row. Appending the suffix restores the
+-- original recurrence for every pair of row counts, including zero.
+joined-rows : (top bottom k n : ℕ) (a b : List Float) →
+    rows top k n (take (top * k) a) b ++ rows bottom k n (drop (top * k) a) b
+        ≡ rows (top + bottom) k n a b
+joined-rows zero bottom k _ _ _ = rw (zero-mul k, zero-add bottom)
+joined-rows (suc top) bottom k n a b =
+    let count = suc-mul top k ∙ add_comm (top * k) k in
+    let left : k + top * k - k ≡ top * k = omega only in
+    let front : skip k (take (k + top * k) a) ≡ take (top * k) (skip k a) =
+        rw (← drop-skip k, drop-take, left, drop-skip k) in
+    let rest : drop (k + top * k) a ≡ drop (top * k) (skip k a) =
+        rw (← drop-skip k, drop-drop) in
+    rw (suc-add top bottom, count, append_assoc, row-prefix k n n (top * k) a b,
+        front, rest, joined-rows top bottom k n (skip k a) b)
+
+pub rows-split-returns-clause-halves {𝓁} : rows-split-returns-clause-halves-goal {𝓁}
+rows-split-returns-clause-halves known =
+    let top = known.args.top in
+    let bottom = known.args.bottom in
+    let k = known.args.k in
+    let a = known.args.a.now in
+    let ok = known.requires.source in
+    let size = ok.2 ∙ add-mul top bottom k in
+    let cut = top * k in
+    let (front, rest) = safe-cut cut a ok.3 in
+    rw (known.split_at.ensures.front, known.split_at.ensures.rest)
+        ((omega only ok.0, ok.1, length-take_of_le cut a (omega only size), front),
+         (omega only ok.0, ok.1, rw length-drop (omega only size), rest))
+
+pub rows-paired-returns {𝓁} : rows-paired-returns-goal {𝓁}
+rows-paired-returns known =
+    let args = known.args in
+    let top = known.top.result in
+    let bottom = known.bottom.result in
+    let whole : top + bottom ≡ args.m = omega only (known.top.is, known.bottom.is) in
+    let exact = joined-rows top bottom args.k args.n args.a.now args.b.now in
+    let halves = known.split-first.ensures in
+    let (suffix, prefix) = known.join-suffix.ensures.value in
+    let copied = equal_appends known.extend_from_slice.ensures.value in
+    grind_qf only (copied, known.deref.ensures.value, prefix.lower, suffix.lower,
+        halves.front, halves.rest, exact, whole)
+
+pub rows-paired-returns-clause-size {𝓁} : rows-paired-returns-clause-size-goal {𝓁}
+rows-paired-returns-clause-size known =
+    let top = known.top.result in
+    let bottom = known.bottom.result in
+    let whole : top + bottom ≡ known.args.m = omega only (known.top.is, known.bottom.is) in
+    let (suffix, prefix) = known.join-suffix.ensures.value in
+    let copied = equal_appends known.extend_from_slice.ensures.value in
+    rw (copied, length-append, ← whole, add-mul)
+        (grind_qf only (known.deref.ensures.value, prefix.lower, suffix.lower))

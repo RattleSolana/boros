@@ -5,6 +5,7 @@ rattle_library(
     visibility = ["//visibility:public"],
     deps = [
         "//rattle/boros",
+        "//rattle/parallel",
         "//rattle/linalg",
         "//rattle/backward",
         "//rattle/objective",

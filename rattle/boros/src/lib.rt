@@ -70,6 +70,9 @@ impl Tensor {
     pub fn values(&self) -> &[f64]
         ensures { result.now ≡ self.now.2 }
         ensures domain { specs.all_moderate result.now }
+        ensures shape {
+            self.now.0 ≤ 4096 × self.now.1 ≤ 4096 × length result.now ≡ self.now.0 * self.now.1
+        }
     {
         &self.xs
     }

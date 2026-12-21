@@ -8,14 +8,18 @@ from Rattle.graph_packet.specs use Evaluated as Graph
 from Rattle.graph_steps.specs use Processed
 pub from Rattle.std.specs.System.Io use Own, all_calls
 from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_out
-from native.List use length, take
+from native.List use length, take, drop
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
 -- The header and payload relations in the two decoders are disjoint.
+abbrev pub Computed : Bytes → Bytes → Type 0
+Computed packet out = Graph packet out ⊎ Processed packet out
+
 abbrev pub Evaluated : Bytes → Bytes → Type 0
-Evaluated packet out = Graph packet out ⊎ Processed packet out
+Evaluated packet out = Computed packet out
+    ⊎ ((take 4 packet ≡ [ 80, 65, 82, 50 ]) × Computed (drop 4 packet) out)
 
 abbrev pub Calls : Type 0
 Calls = List Exchange

@@ -16,6 +16,17 @@ pub fn frame(raw: &[u8], nodes: &[Node], remaining: usize) -> Option<(Node, usiz
             × specs.Frame nodes.now z raw.now (specs.drop size raw.now)
     }
 {
+    frame_with_threads(false, raw, nodes, remaining)
+}
+
+pub fn frame_with_threads(threaded: bool, raw: &[u8], nodes: &[Node], remaining: usize) -> Option<(Node, usize, usize)>
+    ensures sound {
+        (z : specs.Node) (size cells : ℕ) → result ≡ Some (z, size, cells) →
+            (size ≤ length raw.now) × (cells ≤ remaining)
+            × specs.Frame nodes.now z raw.now (specs.drop size raw.now)
+    }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
+{
     if raw.len() < 10 { return None; }
     let [op, flags, a, aa, b, bb, c, cc, d, dd] = copy_chunk_at(raw, 0);
     let i = a as usize + aa as usize * 256;
@@ -37,22 +48,23 @@ pub fn frame(raw: &[u8], nodes: &[Node], remaining: usize) -> Option<(Node, usiz
             else { return None; };
         return Some((node, 10 + used, cells));
     }
-    let Some(z) = Node::apply(nodes, op, i, j, m, n, flags) else { return None; };
+    let Some(z) = Node::apply_with_threads(threaded, nodes, op, i, j, m, n, flags) else { return None; };
     Some((z, 10, cells))
 }
 
-fn read(raw: &[u8], count: usize) -> Option<(Vec<Node>, &[u8])>
+fn read(threaded: bool, raw: &[u8], count: usize) -> Option<(Vec<Node>, &[u8])>
     ensures sound {
         (nodes : List specs.Node) (tail : specs.Rest) → result ≡ Some (nodes, tail) →
             (length nodes ≡ count) × specs.Trace raw.now count nodes tail.now
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     let mut nodes = Vec::new();
     let mut tail = raw;
     let mut remaining = 16777216;
     let mut i = 0;
     while i < count {
-        let Some((z, size, cells)) = frame(tail, &nodes, remaining) else { return None; };
+        let Some((z, size, cells)) = frame_with_threads(threaded, tail, &nodes, remaining) else { return None; };
         nodes.push(z);
         tail = tail.split_at(size).1;
         remaining -= cells;
@@ -61,11 +73,12 @@ fn read(raw: &[u8], count: usize) -> Option<(Vec<Node>, &[u8])>
     Some((nodes, tail))
 }
 
-fn gradients(nodes: &[Node], tail: &[u8], reverse: bool) -> Option<Vec<Tensor>>
+fn gradients(threaded: bool, nodes: &[Node], tail: &[u8], reverse: bool) -> Option<Vec<Tensor>>
     ensures sound {
         (gs : List specs.Matrix) → result ≡ Some gs →
             specs.Gradients nodes.now tail.now reverse gs
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     if !reverse {
         if tail.len() != 0 { return None; }
@@ -74,7 +87,7 @@ fn gradients(nodes: &[Node], tail: &[u8], reverse: bool) -> Option<Vec<Tensor>>
     if nodes.len() == 0 { return None; }
     let target = nodes[nodes.len() - 1].value();
     let Some(seed) = dense_codec::matrix(tail, target.rows(), target.cols()) else { return None; };
-    tape::backward(nodes, seed)
+    tape::backward_with_threads(threaded, nodes, seed)
 }
 
 fn primal(out: Vec<u8>, node: &Node) -> Option<Vec<u8>>
@@ -119,18 +132,19 @@ fn encode(nodes: &[Node], gs: &[Tensor]) -> Option<Vec<u8>>
     Some(out)
 }
 
-fn evaluate(packet: &[u8]) -> Option<Vec<u8>>
+fn evaluate(threaded: bool, packet: &[u8]) -> Option<Vec<u8>>
     ensures sound {
         (out : specs.Bytes) → result ≡ Some out → specs.Graph packet.now out
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     if packet.len() < 8 { return None; }
     let [a, b, c, d, lo, hi, reverse, reserved] = copy_chunk_at(packet, 0);
     if a != b'G' || b != b'R' || c != b'F' || d != b'1' { return None; }
     let count = lo as usize + hi as usize * 256;
     if count == 0 || count > 4096 || reverse > 1 || reserved != 0 { return None; }
-    let Some((nodes, tail)) = read(packet.split_at(8).1, count) else { return None; };
-    let Some(gs) = gradients(&nodes, tail, reverse > 0) else { return None; };
+    let Some((nodes, tail)) = read(threaded, packet.split_at(8).1, count) else { return None; };
+    let Some(gs) = gradients(threaded, &nodes, tail, reverse > 0) else { return None; };
     encode(&nodes, &gs)
 }
 
@@ -139,7 +153,16 @@ pub fn run(packet: &[u8]) -> Option<Vec<u8>>
         (out : specs.Bytes) → result ≡ Some out → specs.Evaluated packet.now out
     }
 {
+    run_with_threads(false, packet)
+}
+
+pub fn run_with_threads(threaded: bool, packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Evaluated packet.now out
+    }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
+{
     if packet.len() == 0 { return None; }
     if packet[0] == b'O' { return optim_packet::apply(packet); }
-    evaluate(packet)
+    evaluate(threaded, packet)
 }

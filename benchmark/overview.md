@@ -22,6 +22,8 @@ The [chart](throughput.py) divides the PyTorch autograd median by the Boros medi
 
 These are medians for binary64 on an i5-14400. The first five rows use `Sequential.fit`. The regression jobs repeat a fixed batch in a warm session. The CNN and Transformer jobs use eight successive batches and AdamW with dropout disabled. The matrix jobs use a warm session. Each report pins the revision measured. Each linked report also times a control, such as explicit PyTorch gradients (**519 ms** on prepared MNIST), the ordinary step loop or isolated processes. Replay is separate. A dash means the method was not timed.
 
+On [one and two cores](graph/README.md#one-and-two-core-products), the 1,024-square 2-D product and both gradients took 211.74 and 145.17 ms in Boros, 110.01 and 56.81 ms in PyTorch. These are separate 2-D calls. The last two table rows above use stacked matrix inputs.
+
 ## Earlier experiments
 
 In an optimized build with proofs disabled, Boros took **15.13 µs** for the small 20-step Linear fit below on one CPU thread. PyTorch led the 64 × 64 matrix product at **9.78 µs**. These workloads include different amounts of framework and language overhead.

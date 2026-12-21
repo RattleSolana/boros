@@ -1,6 +1,8 @@
-# Two output blocks, one input batch
+# Parallel products and training
 
-Use [`parallel`](../../rattle/parallel/src/lib.rt) with [`boros::Tensor` and `Linear`](../../rattle/boros/src/lib.rt) when target columns can be trained independently. Each call starts one thread for the left block, evaluates the right block on the caller, and waits for both. The return order is always left then right.
+Use [`parallel::product(&x, &y)`](../../rattle/parallel/src/rows.rt) for one matrix product with the same dimensions, acceptance checks and exact binary64 result as [`Tensor::matmul`](../../rattle/boros/src/lib.rt). For large inputs the caller computes the top rows while one worker computes the bottom rows. The caller keeps the extra row when the height is odd. Each dot product stays intact. Small inputs use the serial kernel to avoid thread startup.
+
+Use [`parallel::matmul`, `forward` and `fit`](../../rattle/parallel/src/lib.rt) for two independent output blocks. These calls run the left block on a new thread and the right block on the caller, then return the pair in left-to-right order.
 
 ## Run the example
 
@@ -36,15 +38,16 @@ After two steps the weights are `[1.5]` and `[-0.75, 2.25]`. To read a predictio
 
 | Call | Left and right inputs | Success |
 | --- | --- | --- |
+| `parallel::product(x, y)` | `y.rows() == x.cols()` | One row-major product |
 | `parallel::matmul(x, l, r)` | Two right operands with as many rows as `x` has columns | Pair of products |
 | `parallel::forward(x, l, r)` | Two Linear layers sharing the input width | Pair of predictions, each with its own bias |
 | `parallel::fit(x, l, yl, r, yr, rate, steps)` | Two Linear layers, their matching targets and a common training schedule | Pair of updated layers |
 
-Inputs are borrowed. Every tensor dimension is at most 64. Each Linear layer has 1 to 64 outputs, so the pair can represent up to 128. A rejected shape, rate or numerical update gives `None` with the original models unchanged. The entire fit uses one fork, even for many steps.
+Inputs are borrowed. Tensor dimensions range from 0 to 4096. Each Linear layer has 1 to 64 outputs, so the pair can represent up to 128. A rejected shape, rate or numerical update gives `None` with the original models unchanged. The entire fit uses one fork, even for many steps.
 
 ## What is checked
 
-The [contracts](../../rattle/parallel/specs/Lib.antt) use the serial Boros specifications. When both blocks are valid, the proof fixes the exact ordered pair of serial results. Success also implies both blocks met their checks. Swapping the returned fit models makes the theorem checker reject the public `accepts` postcondition. No worker combines partial sums from another thread, so each dot product and gradient keeps its binary64 order. This covers full-batch squared-error training with independent outputs. The example compares against an unsplit computation for concrete inputs. There is no theorem here for arbitrary ways of splitting a model, reductions across workers, or remote workers.
+The [contracts](../../rattle/parallel/specs/Lib.antt) use the serial Boros specifications. For one product the proof shows that joining the row slices restores the serial recurrence, including when the inner dimension is zero. When both output blocks are valid, the proof fixes the exact ordered pair of serial results. Success also implies both blocks met their checks. Swapping the returned fit models makes the theorem checker reject the public `accepts` postcondition. No worker combines partial sums from another thread, so each dot product and gradient keeps its binary64 order. This covers full-batch squared-error training with independent outputs. The example compares against an unsplit computation for concrete inputs. There is no theorem here for arbitrary ways of splitting a model, reductions across workers, or remote workers.
 
 The totality condition `2 < this-call.lock_limit` comes from Rattle's `std::thread::join`. Thread startup can dominate small calls. Linux can schedule both threads on the same CPU. If Linux refuses a new thread, the standard library aborts the process. The [verification boundary](../../docs/verification.md) still applies.
 
@@ -54,4 +57,4 @@ For a separate executable check, run
 python3 -B check/threads.py "$RATTLE"
 ```
 
-The [test](../../check/threads.py) builds unproved baseline and optimized binaries. It compares output bits with a serial Python calculation over all columns, including 128-column training, and checks model bytes against separate serial fits. It restricts execution to one available CPU and repeats with the full allowed set when possible.
+The [test](../../check/threads.py) builds unproved baseline and optimized binaries. It compares every product bit with a serial Python calculation, including odd and even row counts, empty axes and 128-column training. It also checks model bytes against separate serial fits. It restricts execution to one available CPU and repeats with the full allowed set when possible.

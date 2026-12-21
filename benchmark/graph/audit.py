@@ -38,8 +38,8 @@ def dot(left, right):
     return total
 
 
-def check(data, names=("separate", "batched", "torch")):
-    order = list(permutations(names))*5
+def check(data, names=("separate", "batched", "torch"), *, blocks=5, recompute=True):
+    order = list(permutations(names))*blocks
     rows = data["rounds"]
     for r, expected in zip(rows, order, strict=True):
         require(tuple(r["order"]) == expected, "bad order")
@@ -51,6 +51,8 @@ def check(data, names=("separate", "batched", "torch")):
     errors = data["torch_max_abs_errors"]
     require(set(errors) == {"output", "left", "right"} and all(0 <= x < 1e-12 for x in errors.values()),
             "reference mismatch")
+    if not recompute:
+        return
     batch, heads, m, k, n = data["batch_heads_m_k_n"]
     count = batch*heads
     rng = random.Random(data["seed"])

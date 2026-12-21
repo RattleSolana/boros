@@ -268,7 +268,7 @@ CONTROLS = [
         "rattle/tape/src/lib.rt",
         "accumulate(next, node.b, dy)",
         "accumulate(next, node.a, dy)",
-        "goal fails, where it asks for `out ≡ cond (eqb (Rattle.tape.specs.at",
+        "out' ≡ deposit known.in-Some-accumulate.field-0 known.fields_of-node.a known.in-Some-contribution.field-0",
         "sending both contributions to the left operand",
     ),
     (
@@ -287,8 +287,8 @@ CONTROLS = [
     ),
     (
         "rattle/graph_packet/src/lib.rt",
-        "Node::apply(nodes, op, i, j, m, n, flags)",
-        "Node::apply(nodes, op, j, i, m, n, flags)",
+        "Node::apply_with_threads(threaded, nodes, op, i, j, m, n, flags)",
+        "Node::apply_with_threads(threaded, nodes, op, j, i, m, n, flags)",
         "goal fails, where it asks for `z.1 ≡ known.element-value-3.value + known.element-value-4.value * 256`",
         "swapping the graph input indices",
     ),
@@ -308,10 +308,24 @@ CONTROLS = [
     ),
     (
         "examples/graph_session/src/main.rt",
-        "return graph_steps::dispatch(packet);",
-        "return graph_steps::dispatch(packet.split_at(1).1);",
+        "return graph_steps::dispatch_with_threads(threaded, packet);",
+        "return graph_steps::dispatch_with_threads(threaded, packet.split_at(1).1);",
         "goal returns-then-packet-eq84-clause-sound",
         "dropping the first byte of a session training assignment",
+    ),
+    (
+        "examples/graph_session/src/main.rt",
+        "d != b'2'",
+        "d != b'5'",
+        "goal returns-clause-sound",
+        "accepting a different session mode prefix",
+    ),
+    (
+        "examples/graph_session/src/main.rt",
+        "packet.split_at(4).1",
+        "packet.split_at(3).1",
+        "result.now ≡ drop 4 packet.now",
+        "dropping three bytes of the four-byte parallel mode prefix",
     ),
     (
         "examples/graph_session/src/main.rt",
@@ -613,6 +627,13 @@ CONTROLS = [
         "if 0.0 <= value { grad }",
         "result ≡ specs.select value grad",
         "wrong ReLU slope at zero",
+    ),
+    (
+        "rattle/parallel/src/rows.rt",
+        "out.extend_from_slice(&suffix);",
+        "out.extend_from_slice(&suffix); out.as_mut_slice().reverse();",
+        "goal fails, where it asks for `rows-paired-ensures-value",
+        "reverse the assembled product after joining row slices",
     ),
     (
         "rattle/parallel/src/lib.rt",

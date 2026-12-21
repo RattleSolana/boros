@@ -50,7 +50,8 @@ def _read(stream, count, deadline):
 class _Worker:
     """One synchronous caller at a time. No model state lives in the worker."""
 
-    def __init__(self):
+    def __init__(self, threads):
+        self.threads = threads
         self.pid = os.getpid()
         self.thread = threading.current_thread()
         self.child = self.stream = None
@@ -102,7 +103,10 @@ class _Worker:
             stream = self.stream
             try:
                 stream.settimeout(_TIMEOUT)
-                header = _SIZE.pack(len(packet))
+                # PAR2 selects a kernel, leaving the assignment and replay
+                # bytes intact. Use the serial frame at the payload limit.
+                prefix = b"PAR2" if self.threads == 2 and len(packet) <= (512 << 20) - 4 else b""
+                header = _SIZE.pack(len(prefix) + len(packet)) + prefix
                 sent = stream.sendmsg([header, packet])
                 if sent < len(header):
                     stream.settimeout(_remaining(deadline))
@@ -151,18 +155,30 @@ def active():
     return worker if worker is not None and worker.local() else None
 
 
+def get_num_threads():
+    """CPU thread budget for eligible products in the active graph session."""
+    worker = active()
+    return worker.threads if worker is not None else 1
+
+
 @contextmanager
-def session():
+def session(*, threads=None):
     """Reuse a checked worker for tensor calls, updates, training and replay.
 
     The first evaluation starts the worker. Nested scopes share it. Each
     message is checked separately and no operation is retried on failure.
     Training and replay send a complete assignment for every exchange.
+    Set threads=2 to split larger matrix products by output row. Nested
+    sessions inherit the enclosing thread budget. The default is one.
     """
-    if active() is not None:
+    if threads is not None:
+        require(type(threads) is int and threads in (1, 2), "session threads must be 1 or 2")
+    outer = active()
+    if outer is not None:
+        require(threads is None or threads == outer.threads, "cannot change threads in a nested session")
         yield
         return
-    worker = _Worker()
+    worker = _Worker(1 if threads is None else threads)
     token = _ACTIVE.set(worker)
     success = False
     try:

@@ -1,13 +1,13 @@
 -- SPDX-License-Identifier: Apache-2.0
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Rattle.tape.crate.needs use impl-Node-apply-returns-clause-sound-goal,
+from Rattle.tape.crate.needs use impl-Node-apply_with_threads-returns-clause-sound-goal,
     accumulate-returns-then-rows-eq0-2-clause-sound-goal,
     accumulate-returns-clause-sound-goal,
     pull-returns-then-op-eq0-clause-sound-goal,
     pull-returns-then-rows-eq0-clause-sound-goal,
     pull-returns-clause-sound-goal,
-    backward-loop-done-preserved-goal,
+    backward_with_threads-loop-done-preserved-goal,
     impl-Node-route-returns-clause-sound-goal
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
@@ -25,11 +25,11 @@ found : {A : Type 0} (xs : List A) (i : ℕ) (v blank : A)
 found xs i v blank at = some-injective _ _
     (sym (get_elem?-eq-get_or xs blank (at_bound xs i at)) ∙ at)
 
-pub impl-Node-apply-returns-clause-sound {𝓁} : impl-Node-apply-returns-clause-sound-goal {𝓁}
-impl-Node-apply-returns-clause-sound known out ok =
+pub impl-Node-apply_with_threads-returns-clause-sound {𝓁} : impl-Node-apply_with_threads-returns-clause-sound-goal {𝓁}
+impl-Node-apply_with_threads-returns-clause-sound known out ok =
     let x = found known.args.nodes.now known.args.a _ (input empty 0) known.element-nodes.is in
     let y = found known.args.nodes.now known.args.b _ (input empty 0) known.element-nodes-2.is in
-    let z = known.forward-value.ensures.sound _ known.in-Some.is in
+    let z = known.forward_with_threads-value.ensures.sound _ known.in-Some.is in
     (grind_qf, grind_qf, grind_qf, grind_qf, grind_qf, grind_qf, grind_qf,
      (λ unary. grind_qf), (λ discrete. grind_qf), (λ mask. grind_qf), (λ gate. grind_qf), grind_qf, grind_qf, grind_qf, grind_qf)
 
@@ -67,8 +67,8 @@ pull-returns-clause-sound known out ok =
     let second = known.accumulate.ensures.sound _ ok in
     grind_qf
 
-pub backward-loop-done-preserved {𝓁} : backward-loop-done-preserved-goal {𝓁}
-backward-loop-done-preserved known =
+pub backward_with_threads-loop-done-preserved {𝓁} : backward_with_threads-loop-done-preserved-goal {𝓁}
+backward_with_threads-loop-done-preserved known =
     let old = known.loop-done in
     let next : known.done.result ≡ suc old.done = omega only known.done.is in
     let step = known.pull-next.ensures.sound _ known.in-Some-pull.is in

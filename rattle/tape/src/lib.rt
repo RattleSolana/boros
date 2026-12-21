@@ -101,6 +101,19 @@ impl Node {
                 specs.Applied nodes.now op a b m n flags out
         }
     {
+        Self::apply_with_threads(false, nodes, op, a, b, m, n, flags)
+    }
+
+    pub fn apply_with_threads(
+        threaded: bool,
+        nodes: &[Node], op: u8, a: usize, b: usize, m: usize, n: usize, flags: u8,
+    ) -> Option<Self>
+        ensures sound {
+            (out : specs.Node) → result ≡ Some out →
+                specs.Applied nodes.now op a b m n flags out
+        }
+        total_if { threaded ≡ true → 2 < this-call.lock_limit }
+    {
         if op == 0 || op > 36 || op == 33 || op == 20 || op == 21 || flags > 3 { return None; }
         if op == 28 || op == 29 { return None; }
         if a >= nodes.len() || b >= nodes.len() { return None; }
@@ -110,7 +123,7 @@ impl Node {
         let y = &nodes[b];
         if op == 26 && y.active { return None; }
         if op == 32 && y.active { return None; }
-        let Some(value) = graph_math::forward(op, &x.value, &y.value, m, n) else { return None; };
+        let Some(value) = graph_math::forward_with_threads(threaded, op, &x.value, &y.value, m, n) else { return None; };
         if value.rows() != m || value.cols() != n { return None; }
         let active = !detached(op) && (flags >= 2 || x.active || (binary(op) && y.active));
         Some(Self { op, a, b, flags, active, value, map: Vec::new() })
@@ -126,16 +139,18 @@ fn empty() -> Option<Tensor>
 }
 
 fn contribution(
+    threaded: bool,
     node: &Node, x: &Node, y: &Node, g: &Tensor, right: bool,
 ) -> Option<Tensor>
     ensures sound {
         (out : specs.Matrix) → result ≡ Some out →
             out ≡ specs.contribution node.now x.now y.now g.now right
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     if right {
         if detached(node.op) || !binary(node.op) || !y.active { return empty(); }
-        return graph_math::right(node.op, &x.value, &y.value, &node.value, g);
+        return graph_math::right_with_threads(threaded, node.op, &x.value, &y.value, &node.value, g);
     }
     if detached(node.op) || !x.active { return empty(); }
     if node.op == 20 || node.op == 21 {
@@ -144,7 +159,7 @@ fn contribution(
     if node.op == 28 || node.op == 29 {
         return routing::window(g, &node.map, x.value.rows(), x.value.cols(), node.op == 28);
     }
-    graph_math::left(node.op, &x.value, &y.value, &node.value, g)
+    graph_math::left_with_threads(threaded, node.op, &x.value, &y.value, &node.value, g)
 }
 
 fn accumulate(mut slots: Vec<Tensor>, index: usize, delta: Tensor) -> Option<Vec<Tensor>>
@@ -163,11 +178,12 @@ fn accumulate(mut slots: Vec<Tensor>, index: usize, delta: Tensor) -> Option<Vec
     Some(slots)
 }
 
-fn pull(nodes: &[Node], i: usize, slots: Vec<Tensor>) -> Option<Vec<Tensor>>
+fn pull(threaded: bool, nodes: &[Node], i: usize, slots: Vec<Tensor>) -> Option<Vec<Tensor>>
     ensures sound {
         (out : List specs.Matrix) → result ≡ Some out →
             out ≡ specs.pull nodes.now i slots
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     if i >= nodes.len() || i >= slots.len() { return None; }
     let node = &nodes[i];
@@ -176,8 +192,8 @@ fn pull(nodes: &[Node], i: usize, slots: Vec<Tensor>) -> Option<Vec<Tensor>>
     if node.a >= i || node.b >= i { return None; }
     let x = &nodes[node.a];
     let y = &nodes[node.b];
-    let Some(dx) = contribution(node, x, y, &slots[i], false) else { return None; };
-    let Some(dy) = contribution(node, x, y, &slots[i], true) else { return None; };
+    let Some(dx) = contribution(threaded, node, x, y, &slots[i], false) else { return None; };
+    let Some(dy) = contribution(threaded, node, x, y, &slots[i], true) else { return None; };
     let Some(next) = accumulate(slots, node.a, dx) else { return None; };
     accumulate(next, node.b, dy)
 }
@@ -206,6 +222,16 @@ pub fn backward(nodes: &[Node], seed: Tensor) -> Option<Vec<Tensor>>
             out ≡ specs.backward nodes.now seed
     }
 {
+    backward_with_threads(false, nodes, seed)
+}
+
+pub fn backward_with_threads(threaded: bool, nodes: &[Node], seed: Tensor) -> Option<Vec<Tensor>>
+    ensures sound {
+        (out : List specs.Matrix) → result ≡ Some out →
+            out ≡ specs.backward nodes.now seed
+    }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
+{
     let count = nodes.len();
     if count == 0 || count > 4096 { return None; }
     let target = &nodes[count - 1].value;
@@ -213,7 +239,7 @@ pub fn backward(nodes: &[Node], seed: Tensor) -> Option<Vec<Tensor>>
     let Some(mut slots) = initialize(count - 1, seed) else { return None; };
     let mut done = 0;
     while done < count {
-        let Some(next) = pull(nodes, count - 1 - done, slots) else { return None; };
+        let Some(next) = pull(threaded, nodes, count - 1 - done, slots) else { return None; };
         slots = next;
         done += 1;
     }

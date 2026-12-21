@@ -34,6 +34,26 @@ with b.no_grad():
 
 Each call sends its own input tensors and graph. The worker keeps no model state between requests. Training records produced inside and outside a session can be replayed in either mode. A rejected call raises an error and closes the worker. A later request starts a new checked process. Any updates you completed before the failure still stand. To commit a group of updates together and retain a replayable record, use [`optimizer.run`](#replay-custom-training).
 
+## Use two CPU cores
+
+```python
+import boros as b
+
+b.manual_seed(34)
+x = b.randn(256, 384)
+w = b.nn.Parameter(b.randn(384, 128))
+opt = b.optim.SGD([w], lr=.0001)
+with b.session(threads=2):
+    assert b.get_num_threads() == 2
+    run = opt.run((x @ w).square().mean(), repeat=3)
+assert b.get_num_threads() == 1
+assert run.verify()  # Replay on the default serial worker.
+```
+
+A two-thread session can divide a 2-D matrix product and its two gradient products by output row. No scalar dot product is split. The [checked implementation](../rattle/parallel/src/rows.rt) preserves the order and rounding of every multiply and add. It uses one thread for small products, short dots and shapes where splitting would disable tiling.
+
+The default is one thread. `b.get_num_threads()` reports the session budget. Nested sessions inherit it and cannot change it. This setting applies to eligible matrix products in graph calls and recorded runs. Stacked batched products and `Sequential.fit` use separate paths. Timings include communication and can scale differently from the kernel. See [the two-core comparison](../benchmark/graph/README.md#one-and-two-core-products).
+
 ## Build a residual network
 
 Use an attribute to register a parameter or a submodule. Use `ModuleList` for a variable number of children. Calling the same module twice shares its parameters. Each operation contributes to the gradient of the shared value, and `parameters()` lists each object once.

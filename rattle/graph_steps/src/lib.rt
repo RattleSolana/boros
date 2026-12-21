@@ -68,18 +68,19 @@ fn inputs(ps: &[Parameter]) -> Option<(Vec<Node>, usize)>
     Some((nodes, remaining))
 }
 
-fn extend(raw: &[u8], prefix: Vec<Node>, count: usize, budget: usize) -> Option<(Vec<Node>, &[u8])>
+fn extend(threaded: bool, raw: &[u8], prefix: Vec<Node>, count: usize, budget: usize) -> Option<(Vec<Node>, &[u8])>
     ensures sound {
         (nodes : List specs.Node) (tail : specs.Rest) → result ≡ Some (nodes, tail) →
             specs.Frames prefix raw.now count nodes tail.now
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     let mut nodes = prefix;
     let mut remaining = budget;
     let mut tail = raw;
     let mut i = 0;
     while i < count {
-        let Some((z, size, cells)) = graph_packet::frame(tail, &nodes, remaining) else { return None; };
+        let Some((z, size, cells)) = graph_packet::frame_with_threads(threaded, tail, &nodes, remaining) else { return None; };
         if z.flags() != 0 { return None; }
         nodes.push(z);
         tail = tail.split_at(size).1;
@@ -89,25 +90,26 @@ fn extend(raw: &[u8], prefix: Vec<Node>, count: usize, budget: usize) -> Option<
     Some((nodes, tail))
 }
 
-fn compute(raw: &[u8], prefix: Vec<Node>, remaining: usize, log: Vec<u8>)
+fn compute(threaded: bool, raw: &[u8], prefix: Vec<Node>, remaining: usize, log: Vec<u8>)
     -> Option<(Vec<Tensor>, Vec<u8>, &[u8])>
     ensures sound {
         (gs : List specs.Matrix) (out : specs.Bytes) (tail : specs.Rest) →
             result ≡ Some (gs, out, tail) → specs.Computed raw.now prefix log gs out tail.now
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     if raw.len() < 2 { return None; }
     let [a, b] = copy_chunk_at(raw, 0);
     let count = a as usize + b as usize * 256;
     if count == 0 || prefix.len() + count > 4096 { return None; }
-    let Some((nodes, tail)) = extend(raw.split_at(2).1, prefix, count, remaining)
+    let Some((nodes, tail)) = extend(threaded, raw.split_at(2).1, prefix, count, remaining)
         else { return None; };
     if nodes.len() == 0 { return None; }
     let loss = nodes[nodes.len() - 1].value();
     if loss.rows() != 1 || loss.cols() != 1 { return None; }
     let Some(out) = checkpoint::append_values(log, loss.values()) else { return None; };
     let Some(seed) = Tensor::full(1, 1, 1.0) else { return None; };
-    let Some(gs) = tape::backward(&nodes, seed) else { return None; };
+    let Some(gs) = tape::backward_with_threads(threaded, &nodes, seed) else { return None; };
     Some((gs, out, tail))
 }
 
@@ -191,17 +193,18 @@ fn updates(raw: &[u8], ps: &[Parameter], gs: &[Tensor], slots: usize, scale: f64
     Some(qs)
 }
 
-fn advance(raw: &[u8], ps: Vec<Parameter>, slots: usize, limit: f64, log: Vec<u8>)
+fn advance(threaded: bool, raw: &[u8], ps: Vec<Parameter>, slots: usize, limit: f64, log: Vec<u8>)
     -> Option<(Vec<Parameter>, Vec<u8>, &[u8])>
     ensures sound {
         (qs : List specs.Parameter) (out : specs.Bytes) (tail : specs.Rest) →
             result ≡ Some (qs, out, tail) → specs.Advanced raw.now ps slots limit log qs out tail.now
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     if ps.len() == 0 || ps.len() > 4095 { return None; }
     let size = ps.len() * 68;
     let Some((nodes, remaining)) = inputs(&ps) else { return None; };
-    let Some((gs, out, rest)) = compute(raw, nodes, remaining, log) else { return None; };
+    let Some((gs, out, rest)) = compute(threaded, raw, nodes, remaining, log) else { return None; };
     if rest.len() < size { return None; }
     let (rules, tail) = rest.split_at(size);
     let Some(scale) = factor(&gs, ps.len(), limit) else { return None; };
@@ -225,18 +228,21 @@ fn encode(log: Vec<u8>, ps: &[Parameter]) -> Option<Vec<u8>>
     Some(out)
 }
 
-fn schedule(raw: &[u8], initial: Vec<Parameter>, steps: usize, slots: usize, limit: f64)
+fn schedule(
+    threaded: bool, raw: &[u8], initial: Vec<Parameter>, steps: usize, slots: usize, limit: f64,
+)
     -> Option<Vec<u8>>
     ensures sound {
         (out : specs.Bytes) → result ≡ Some out → specs.Finished raw.now initial slots limit steps out
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     let mut ps = initial;
     let mut tail = raw;
     let mut log = Vec::new();
     let mut i = 0;
     while i < steps {
-        let Some((qs, out, rest)) = advance(tail, ps, slots, limit, log) else { return None; };
+        let Some((qs, out, rest)) = advance(threaded, tail, ps, slots, limit, log) else { return None; };
         ps = qs;
         log = out;
         tail = rest;
@@ -248,26 +254,32 @@ fn schedule(raw: &[u8], initial: Vec<Parameter>, steps: usize, slots: usize, lim
 
 // GTR2 stores one graph. Recompute its value and its entire reverse pass
 // against the new parameters each time, with a distinct block of rules.
-fn repeat_step(graph: &[u8], rules: &[u8], ps: Vec<Parameter>, slots: usize, limit: f64, log: Vec<u8>)
+fn repeat_step(
+    threaded: bool, graph: &[u8], rules: &[u8], ps: Vec<Parameter>, slots: usize, limit: f64, log: Vec<u8>,
+)
     -> Option<(Vec<Parameter>, Vec<u8>)>
     ensures sound {
         (qs : List specs.Parameter) (out : specs.Bytes) → result ≡ Some (qs, out) →
             specs.Reevaluated graph.now rules.now ps slots limit log qs out
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     let Some((nodes, remaining)) = inputs(&ps) else { return None; };
-    let Some((gs, out, unused)) = compute(graph, nodes, remaining, log) else { return None; };
+    let Some((gs, out, unused)) = compute(threaded, graph, nodes, remaining, log) else { return None; };
     if unused.len() != 0 { return None; }
     let Some(scale) = factor(&gs, ps.len(), limit) else { return None; };
     let Some(qs) = updates(rules, &ps, &gs, slots, scale) else { return None; };
     Some((qs, out))
 }
 
-fn repeated(raw: &[u8], initial: Vec<Parameter>, steps: usize, slots: usize, limit: f64)
+fn repeated(
+    threaded: bool, raw: &[u8], initial: Vec<Parameter>, steps: usize, slots: usize, limit: f64,
+)
     -> Option<Vec<u8>>
     ensures sound {
         (out : specs.Bytes) → result ≡ Some out → specs.Repeated raw.now initial slots limit steps out
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     if initial.len() == 0 || initial.len() > 4095 || steps == 0 || steps > 65535 { return None; }
     let width = initial.len() * 68;
@@ -281,7 +293,7 @@ fn repeated(raw: &[u8], initial: Vec<Parameter>, steps: usize, slots: usize, lim
     while i < steps {
         if tail.len() < width { return None; }
         let (rules, rest) = tail.split_at(width);
-        let Some((qs, out)) = repeat_step(graph, rules, ps, slots, limit, log) else { return None; };
+        let Some((qs, out)) = repeat_step(threaded, graph, rules, ps, slots, limit, log) else { return None; };
         ps = qs;
         log = out;
         tail = rest;
@@ -291,15 +303,18 @@ fn repeated(raw: &[u8], initial: Vec<Parameter>, steps: usize, slots: usize, lim
     encode(log, &ps)
 }
 
-fn execute(version: usize, raw: &[u8], ps: Vec<Parameter>, steps: usize, slots: usize, limit: f64)
+fn execute(
+    threaded: bool, version: usize, raw: &[u8], ps: Vec<Parameter>, steps: usize, slots: usize, limit: f64,
+)
     -> Option<Vec<u8>>
     ensures sound {
         (out : specs.Bytes) → result ≡ Some out →
             specs.Executed version raw.now ps slots limit steps out
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
-    if version == 49 { return schedule(raw, ps, steps, slots, limit); }
-    if version == 50 { return repeated(raw, ps, steps, slots, limit); }
+    if version == 49 { return schedule(threaded, raw, ps, steps, slots, limit); }
+    if version == 50 { return repeated(threaded, raw, ps, steps, slots, limit); }
     None
 }
 
@@ -307,6 +322,15 @@ pub fn train(packet: &[u8]) -> Option<Vec<u8>>
     ensures sound {
         (out : specs.Bytes) → result ≡ Some out → specs.Trained packet.now out
     }
+{
+    train_with_threads(false, packet)
+}
+
+pub fn train_with_threads(threaded: bool, packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Trained packet.now out
+    }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     if packet.len() < 18 { return None; }
     let [g, t, r, v, a, b, c, d, slots, reserved] = copy_chunk_at(packet, 0);
@@ -317,7 +341,7 @@ pub fn train(packet: &[u8]) -> Option<Vec<u8>>
     let limit = f64::from_le_bytes(copy_chunk_at(packet, 10));
     if limit != -1.0 && !(0.0 <= limit && limit <= 1.6069380442589903e60) { return None; }
     let Some((ps, tail)) = read(packet.split_at(18).1, count, slots as usize) else { return None; };
-    execute(v as usize, tail, ps, steps, slots as usize, limit)
+    execute(threaded, v as usize, tail, ps, steps, slots as usize, limit)
 }
 
 /// Mark every bit in which the proposed result differs from replay.
@@ -337,10 +361,11 @@ fn changes(xs: &[u8], ys: &[u8]) -> Vec<u8>
     out
 }
 
-fn diagnose(packet: &[u8]) -> Option<Vec<u8>>
+fn diagnose(threaded: bool, packet: &[u8]) -> Option<Vec<u8>>
     ensures sound {
         (out : specs.Bytes) → result ≡ Some out → specs.Reported packet.now out
     }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     if packet.len() < 8 { return None; }
     let [a, b, c, d, lo, mid, hi, top] = copy_chunk_at(packet, 0);
@@ -351,7 +376,7 @@ fn diagnose(packet: &[u8]) -> Option<Vec<u8>>
     let payload = packet.split_at(8).1;
     if payload.len() < len { return None; }
     let (claim, schedule) = payload.split_at(len);
-    let Some(expected) = train(schedule) else { return None; };
+    let Some(expected) = train_with_threads(threaded, schedule) else { return None; };
     if expected.len() != claim.len() { return None; }
     Some(changes(&expected, claim))
 }
@@ -361,7 +386,16 @@ pub fn dispatch(packet: &[u8]) -> Option<Vec<u8>>
         (out : specs.Bytes) → result ≡ Some out → specs.Processed packet.now out
     }
 {
+    dispatch_with_threads(false, packet)
+}
+
+pub fn dispatch_with_threads(threaded: bool, packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Processed packet.now out
+    }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
+{
     if packet.len() == 0 { return None; }
-    if packet[0] == b'D' { return diagnose(packet); }
-    train(packet)
+    if packet[0] == b'D' { return diagnose(threaded, packet); }
+    train_with_threads(threaded, packet)
 }

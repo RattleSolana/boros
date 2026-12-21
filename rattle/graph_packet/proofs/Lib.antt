@@ -5,7 +5,7 @@ from Rattle.graph_packet.crate.needs use gradients-returns-clause-sound-goal,
     emit-returns-clause-sound-goal,
     evaluate-returns-clause-sound-goal,
     encode-loop-i-preserved-goal,
-    frame-returns-clause-sound-goal
+    frame_with_threads-returns-clause-sound-goal
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from std.Logic use inl, inr
@@ -26,7 +26,7 @@ pub gradients-returns-clause-sound {𝓁} : gradients-returns-clause-sound-goal 
 gradients-returns-clause-sound known gs ok =
     let target = found known.args.nodes.now (known.len-3.result - 1) _ (input empty 0) known.element-nodes.is in
     let seed = known.matrix-seed.ensures.sound _ known.in-Some.is in
-    let result = known.backward.ensures.sound _ ok in
+    let result = known.backward_with_threads.ensures.sound _ ok in
     grind_qf
 
 pub emit-returns-clause-sound {𝓁} : emit-returns-clause-sound-goal {𝓁}
@@ -54,9 +54,9 @@ encode-loop-i-preserved known =
     (omega only (known.i.is, known.len.ensures.value, known.loop-i-test.is),
      rw (next, node, result, old.invariant.1))
 
-pub frame-returns-clause-sound {𝓁} : frame-returns-clause-sound-goal {𝓁}
-frame-returns-clause-sound known z size cells ok =
-    let applied = known.apply-z.ensures.sound _ known.in-Some-apply.is in
+pub frame_with_threads-returns-clause-sound {𝓁} : frame_with_threads-returns-clause-sound-goal {𝓁}
+frame_with_threads-returns-clause-sound known z size cells ok =
+    let applied = known.apply_with_threads-z.ensures.sound _ known.in-Some-apply_with_threads.is in
     (grind_qf, grind_qf, (known.element-value.value,
      known.element-value-2.value,
      known.element-value-3.value,

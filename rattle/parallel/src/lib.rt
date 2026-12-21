@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Deterministic output blocks over one immutable CPU batch.
+//! Deterministic products and training on borrowed CPU tensors.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -7,8 +7,11 @@
 use boros::{Linear, Tensor};
 use std::thread;
 
+mod rows;
+pub use rows::product;
+
 /// Compute X · left and X · right, preserving input order in the pair.
-/// Each block uses its own row stride and can have up to 64 columns.
+/// Each block uses its own row stride and can have up to 4096 columns.
 pub fn matmul(x: &Tensor, left: &Tensor, right: &Tensor) -> Option<(Tensor, Tensor)>
     total_if { 2 < this-call.lock_limit }
     ensures accepts {

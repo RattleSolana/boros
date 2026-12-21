@@ -47,3 +47,4 @@ python3 -B -S "$root/benchmark/density/audit.py" "$root/benchmark/density/result
 python3 -B "$root/benchmark/mlp/audit.py" "$root/benchmark/mlp/worker.json"
 python3 -B -S "$root/benchmark/models/audit.py" "$root/benchmark/models/results.json" --sha256 d0d3c3defe97fe92f856c00222ca8c6907fc321db3b45645317b68f9cd99bbb7
 python3 -B -S "$root/benchmark/throughput.py" --check
+python3 -B -S "$root/benchmark/graph/parallel_audit.py" "$root/benchmark/graph/one_core.json" "$root/benchmark/graph/two_cores.json" --sha256 af13badb43399e6928f5b7743b7aa612e18c58d080eba3f0a5cef481889c7ae7 0de3f5c3450f2ae9dc25eb69e9f824f7ed4e067b3a0cba11a25580468c25aac0

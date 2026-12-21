@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Rattle.batched.crate.needs use batch-loop-i-preserved-goal, batch-overflow_mul-out-2-goal,
+from Rattle.batched.crate.needs use batch-loop-i-preserved-goal, batch-overflow_mul-xsize-goal, batch-overflow_mul-out-2-goal,
     plane-returns-clause-domain-goal
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
@@ -27,6 +27,10 @@ plane-returns-clause-domain known =
     let safe = block-safe (known.args.i * known.args.size) known.args.size known.args.xs.now
         known.requires.finite in
     grind_qf
+
+pub batch-overflow_mul-xsize {𝓁} : batch-overflow_mul-xsize-goal {𝓁}
+batch-overflow_mul-xsize known =
+    omega only (known.wide_words.address_space, mul-le-mul known.if-ar-gt4096.is known.if-ac-gt4096.is)
 
 pub batch-overflow_mul-out-2 {𝓁} : batch-overflow_mul-out-2-goal {𝓁}
 batch-overflow_mul-out-2 known =

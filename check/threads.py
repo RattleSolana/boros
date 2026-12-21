@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test output-block concurrency on real x86 binaries against a serial reference."""
+"""Test row and output-block concurrency on real x86 binaries against a serial reference."""
 
 import argparse
 import os
@@ -28,6 +28,8 @@ CASES = [
     (4, 2, 32, 64, 6),
     (2, 1, 64, 64, 2),
 ]
+# Single products include both sides of the row split, empty axes and a tail.
+ROW_CASES = [(0, 3, 5), (3, 0, 2), (4, 7, 0), (3, 5, 7), (128, 128, 128), (129, 128, 129)]
 RATE = 0.015625
 
 PRELUDE = r"""
@@ -38,6 +40,27 @@ fn emit(x: &Tensor) {
     print!("{} {}", x.rows(), x.cols());
     for v in x.values() { print!(" {}", v.to_bits()); }
     println!("");
+}
+
+fn row_product(m: usize, k: usize, n: usize) {
+    let mut a = Vec::with_capacity(m * k);
+    let mut b = Vec::with_capacity(k * n);
+    for i in 0..m * k {
+        let value = (((i * 23 + i / 7) % 201) as f64 - 100.0) / 127.0;
+        a.push(if i % 11 == 0 { -0.0 } else { value });
+    }
+    for i in 0..k * n {
+        b.push((((i * 37 + i / 13) % 257) as f64 - 128.0) / 151.0);
+    }
+    let x = Tensor::cpu(&a, m, k).unwrap();
+    let y = Tensor::cpu(&b, k, n).unwrap();
+    let z = parallel::product(&x, &y).unwrap();
+    let serial = x.matmul(&y).unwrap();
+    assert!(z.rows() == m && z.cols() == n);
+    for i in 0..m * n {
+        assert!(z.values()[i].to_bits() == serial.values()[i].to_bits());
+    }
+    emit(&z);
 }
 
 fn main() {
@@ -80,6 +103,18 @@ fn main() {
     let v = Tensor::full(3, 4, -1.0).unwrap();
     let (p, q) = parallel::matmul(&order, &u, &v).unwrap();
     assert!(p.values()[0] == 1.0 && q.values()[3] == -1.0);
+    assert!(parallel::product(&x, &bad).is_none());
+    assert!(parallel::product(&huge, &huge).is_none());
+    assert!(parallel::product(&order, &u).unwrap().values()[0] == 1.0);
+
+    // An out-of-domain result on either side rejects the entire tensor.
+    let two = Tensor::full(128, 128, 2.0).unwrap();
+    for row in [0usize, 128usize] {
+        let mut a = vec![0.0; 129 * 128];
+        a[row * 128] = 3.273390607896142e150;
+        let input = Tensor::cpu(&a, 129, 128).unwrap();
+        assert!(parallel::product(&input, &two).is_none());
+    }
 """
 
 # Each worker owns whole target columns. Compare its parameters byte for byte
@@ -169,6 +204,14 @@ def generate():
         for count, values in [(m, product(x, w, m, k, n)), (k, trained), (1, bias), (m, prediction)]:
             for _, start, width in blocks:
                 expected.append([count, width, *map(bits, columns(values, n, start, width))])
+    for m, k, n in ROW_CASES:
+        source.append(f"    row_product({m}, {k}, {n});")
+        x = [
+            -0.0 if i % 11 == 0 else ((i * 23 + i // 7) % 201 - 100.0) / 127.0
+            for i in range(m * k)
+        ]
+        y = [((i * 37 + i // 13) % 257 - 128.0) / 151.0 for i in range(k * n)]
+        expected.append([m, n, *map(bits, product(x, y, m, k, n))])
     source.append("}")
     return "\n".join(source), expected
 
@@ -177,7 +220,9 @@ def run(binary, expected):
     lines = subprocess.check_output([binary], text=True, timeout=45).splitlines()
     for i, (line, want) in enumerate(zip(lines, expected, strict=True)):
         if list(map(int, line.split())) != want:
-            raise AssertionError(f"{binary.name} case {i // 8}, block {i % 8}: binary64 mismatch")
+            offset = i - len(CASES) * 8
+            case = f"single product {offset}" if offset >= 0 else f"case {i // 8}, block {i % 8}"
+            raise AssertionError(f"{binary.name} {case}: binary64 mismatch")
 
 
 def main():
@@ -201,7 +246,10 @@ def main():
                 os.sched_setaffinity(0, cores)
             numbers = sum(len(row) - 2 for row in expected)
             counts = [len(s) for s in sets]
-            print(f"{mode}: {len(CASES)} cases, {numbers} values per run, CPU counts {counts}")
+            print(
+                f"{mode}: {len(CASES)} block cases, {len(ROW_CASES)} single products, "
+                f"{numbers} values per run, CPU counts {counts}"
+            )
 
 
 if __name__ == "__main__":

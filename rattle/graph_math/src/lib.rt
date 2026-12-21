@@ -132,6 +132,15 @@ pub fn forward(op: u8, x: &Tensor, y: &Tensor, m: usize, n: usize) -> Option<Ten
         (z : specs.Matrix) → result ≡ Some z → z ≡ specs.forward op x.now y.now m n
     }
 {
+    forward_with_threads(false, op, x, y, m, n)
+}
+
+pub fn forward_with_threads(threaded: bool, op: u8, x: &Tensor, y: &Tensor, m: usize, n: usize) -> Option<Tensor>
+    ensures sound {
+        (z : specs.Matrix) → result ≡ Some z → z ≡ specs.forward op x.now y.now m n
+    }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
+{
     if op == 34 { return columns(x, m, n); }
     if op == 35 { return row_totals(x, m, n); }
     if op == 36 {
@@ -148,6 +157,7 @@ pub fn forward(op: u8, x: &Tensor, y: &Tensor, m: usize, n: usize) -> Option<Ten
     if op == 1 { return x.add(y); }
     if op == 2 { return x.sub(y); }
     if op == 3 { return x.mul(y); }
+    if op == 4 && threaded { return parallel::product(x, y); }
     if op == 4 { return x.matmul(y); }
     if op == 5 { return pointwise(5, x, y); }
     if op == 6 { return Some(x.relu()); }
@@ -205,13 +215,23 @@ fn activation_vjp(z: &Tensor, g: &Tensor, sigmoid: bool) -> Option<Tensor>
     g.mul(&factor)
 }
 
-/// g is the cotangent of z = forward(op, x, y). The order of products
+/// g is the cotangent of z = forward_with_threads(threaded, op, x, y). The order of products
 /// and reductions is part of the contract, including for repeated operands.
 pub fn left(op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<Tensor>
     ensures sound {
         (out : specs.Matrix) → result ≡ Some out →
             out ≡ specs.left op x.now y.now z.now g.now
     }
+{
+    left_with_threads(false, op, x, y, z, g)
+}
+
+pub fn left_with_threads(threaded: bool, op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+            out ≡ specs.left op x.now y.now z.now g.now
+    }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
 {
     if op == 34 { return row_totals(g, x.rows(), x.cols()); }
     if op == 35 { return columns(g, x.rows(), x.cols()); }
@@ -223,6 +243,7 @@ pub fn left(op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<Te
     if op == 23 { return routing::peak_vjp(x, g); }
     if op == 1 || op == 2 { return copy(g); }
     if op == 3 { return g.mul(y); }
+    if op == 4 && threaded { return parallel::product(g, &y.transpose()); }
     if op == 4 { return g.matmul(&y.transpose()); }
     if op == 5 { return pointwise(5, g, y); }
     if op == 6 { return backward::relu(x, g); }
@@ -254,6 +275,16 @@ pub fn right(op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<T
             out ≡ specs.right op x.now y.now z.now g.now
     }
 {
+    right_with_threads(false, op, x, y, z, g)
+}
+
+pub fn right_with_threads(threaded: bool, op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+            out ≡ specs.right op x.now y.now z.now g.now
+    }
+    total_if { threaded ≡ true → 2 < this-call.lock_limit }
+{
     if op == 32 { return fill(y, 0.0); }
     if op == 26 { return fill(y, 0.0); }
     if op == 25 { return batched::batch(x, g, x.cols(), y.rows(), true, false); }
@@ -261,6 +292,7 @@ pub fn right(op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<T
     if op == 1 { return copy(g); }
     if op == 2 { return pointwise(19, g, g); }
     if op == 3 { return g.mul(x); }
+    if op == 4 && threaded { return parallel::product(&x.transpose(), g); }
     if op == 4 { return x.transpose_matmul(g); }
     if op == 5 {
         let Some(q) = pointwise(5, g, y) else { return None; };
