@@ -73,13 +73,13 @@ assert x.grad is None
 | Optimizers | `optim.SGD` with optional momentum, `optim.Adam`, `optim.AdamW`. Pass parameters directly or call `settings.bind(parameters)`. One parameter group. Change `optimizer.lr` between steps |
 | Output | `item()`, `tolist()`, `argmax()`. Optional `numpy()` and `from_numpy()` copy data |
 
-`nn.Linear(k, n)` stores its weight as `(n, k)` and its bias as `(n,)`. This follows the convention used by [PyTorch Linear](https://docs.pytorch.org/docs/stable/generated/torch.nn.Linear.html). The compact dense trainer stores the transposed weights. `state_dict()` produces detached snapshots. Save both the model and optimizer dictionaries before resuming with `load_state_dict()`. Construct the same architecture and supply the same parameters in the same order. Preserve the data position and any random state separately.
+`nn.Linear(k, n)` stores its weight as `(n, k)` and its bias as `(n,)`. This follows the convention used by [PyTorch Linear](https://docs.pytorch.org/docs/stable/generated/torch.nn.Linear.html). The compact dense trainer stores the transposed weights. `state_dict()` produces detached snapshots. For an in-memory restart, restore both dictionaries with `load_state_dict()`. For transport, [save a training snapshot](weights.md#resume-between-updates) with optimizer state and the Boros random generator. Plain SafeTensors files exchange weights with PyTorch and Candle.
 
 ## Scope and limits
 
 Operations build a graph lazily. A read materializes its result. Backward lowers the reachable graph and its seed to one [GRF1 request](../examples/graph/README.md). A step sends all parameters with gradients as one OPT1 request. This design pays a process startup and serialization cost. In particular, the [dense MNIST timings](../benchmark/mnist/README.md) do not measure this custom loop.
 
-The Rattle programs check the binary64 formulas, shared-edge accumulation and optimizer arithmetic for the bytes supplied. The Python graph builder, layer definitions, choice of edges, initialization, dropout masks, class encoding, selection of optimizer coefficients, transfer between requests and `argmax` remain host operations. The graph interface currently has no signed training history. The [proof boundary](verification.md#trust-boundary) applies on success.
+The Rattle programs check the binary64 formulas, shared-edge accumulation and optimizer arithmetic for the bytes supplied. The Python graph builder, layer definitions, choice of edges, initialization, dropout masks, class encoding, selection of optimizer coefficients, transfer between requests and `argmax` remain host operations. A signed graph snapshot authenticates saved state. It does not prove the history of the Python loop. The [proof boundary](verification.md#trust-boundary) applies on success.
 
 Each evaluation supports up to 4,096 nodes and 16,777,216 total primal elements. Each matrix dimension is 1 through 4,096. Empty tensors, non-finite values and values outside ±2⁵⁰⁰ are rejected. This is a first-order CPU interface. Higher-order differentiation, in-place tensor arithmetic, GPU devices and mixed precision are outside this API.
 

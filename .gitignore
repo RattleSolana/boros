@@ -24,4 +24,5 @@ __pycache__/
 *.breply
 *.brun
 *.bnet
+*.safetensors
 /runtime/

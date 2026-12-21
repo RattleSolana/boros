@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Host interface to Boros' proof-enabled x86-64 Rattle programs."""
 
-from . import autograd, nn, optim
+from . import autograd, nn, optim, safetensors
+from .checkpoints import load_checkpoint, save_checkpoint
 from ._graph import enable_grad, is_grad_enabled, no_grad, set_grad_enabled
 from .tensor import (
     Tensor, as_tensor, float64, from_numpy, full, manual_seed, matmul,
@@ -14,7 +15,7 @@ from .network import Sequential
 load = Sequential.load
 __all__ = [
     "Dataset", "Sequential", "Tensor", "__version__", "as_tensor", "autograd", "enable_grad", "float64",
-    "from_numpy", "full", "is_grad_enabled", "load", "manual_seed", "matmul", "no_grad",
-    "nn", "ones", "ones_like", "optim", "rand", "randn", "set_grad_enabled", "tensor", "zeros",
-    "zeros_like",
+    "from_numpy", "full", "is_grad_enabled", "load", "load_checkpoint", "manual_seed", "matmul", "no_grad",
+    "nn", "ones", "ones_like", "optim", "rand", "randn", "safetensors", "save_checkpoint",
+    "set_grad_enabled", "tensor", "zeros", "zeros_like",
 ]

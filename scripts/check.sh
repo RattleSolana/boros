@@ -45,10 +45,14 @@ echo "=== Python interface and portable runtime ==="
 BOROS_BIN_DIR="$out/verified" python3 -B check/network.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/dense.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/graph_api.py
+BOROS_BIN_DIR="$out/verified" python3 -B check/checkpoints.py
 BOROS_BIN_DIR="$out/verified" python3 -B examples/graph/spirals.py
 if python3 -c 'import torch' 2>/dev/null; then
     BOROS_BIN_DIR="$out/verified" python3 -B check/dense_torch.py
     BOROS_BIN_DIR="$out/verified" python3 -B check/graph_torch.py
+    if python3 -c 'import safetensors.torch' 2>/dev/null; then
+        BOROS_BIN_DIR="$out/verified" python3 -B check/interop.py
+    fi
 fi
 python3 -B check/runtime.py --verified "$out/verified"
 python3 -I -B scripts/boros_wheel.py "$out/dist" --verified "$out/verified"

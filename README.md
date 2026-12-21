@@ -67,6 +67,8 @@ for _ in range(60):
 
 The [spiral classifier](examples/graph/spirals.py) uses a residual connection and reuses one layer twice. It classified 597 of 600 held-out synthetic points correctly. Python constructs the graph and connects the [checked forward, backward and optimizer requests](examples/graph/README.md).
 
+[Move weights between Boros, PyTorch and Candle](docs/weights.md) with SafeTensors. A custom training snapshot can also carry optimizer state and the Boros random generator. To verify the entire training schedule, use the recorded dense trainer.
+
 For larger networks, [use dense v2](docs/runtime.md#dense-v2). Choose SGD with momentum, Adam or AdamW. The checkpoint includes every velocity or moment and the update count. Replay compares all of them, even when a changed slot leaves every current prediction intact.
 
 ```python

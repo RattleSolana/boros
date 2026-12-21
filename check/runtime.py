@@ -59,7 +59,37 @@ def check_digits(tmp, binary, archive, signed):
     print("Relocated digit demo reproduced and rechecked the one-bit result")
 
 
-def test(tmp, directory, archive):
+SNAPSHOT = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import boros as b
+
+b.manual_seed(1234)
+m = b.nn.Sequential(b.nn.Linear(2, 7), b.nn.Dropout(.2), b.nn.Tanh(), b.nn.Linear(7, 2))
+opt = b.optim.AdamW(m.parameters(), lr=.02)
+x = b.tensor([[0., 0.], [0., 1.], [1., 0.], [1., 1.]])
+def step():
+    opt.zero_grad()
+    b.nn.functional.cross_entropy(m(x), [0, 1, 1, 0]).backward()
+    opt.step()
+
+if sys.argv[2] == "first":
+    for _ in range(9):
+        step()
+    print(b.save_checkpoint("part.safetensors", m, opt, metadata={"cursor": "9"}))
+    output = "continued.safetensors"
+else:
+    info = b.load_checkpoint("part.safetensors", m, opt, expect=sys.argv[2])
+    assert info == {"cursor": "9"}
+    output = "restored.safetensors"
+
+for _ in range(7):
+    step()
+b.save_checkpoint(output, m, opt)
+"""
+
+
+def test(tmp, directory, archive, receiver_python=None):
     package = [sys.executable, "-I", "-B", ROOT / "scripts/package-runtime.py"]
     if directory:
         package += ["--verified", directory.resolve()]
@@ -78,6 +108,11 @@ def test(tmp, directory, archive):
         raise AssertionError("unexpected file in runtime")
     if any(str(d).encode() in manifest for d in (ROOT, tmp)):
         raise AssertionError("manifest contains absolute paths")
+    start = run([sys.executable, "-I", "-B", "-c", SNAPSHOT, first, "first"], tmp)
+    run([receiver_python or sys.executable, "-I", "-B", "-c", SNAPSHOT, copy, start], tmp)
+    if (tmp/"continued.safetensors").read_bytes() != (tmp/"restored.safetensors").read_bytes():
+        raise AssertionError("different graph snapshot after relocation")
+    print("Restored optimizer, dropout and generator produced an identical graph snapshot")
     trainer = first / "bin/boros"
     receiver = copy / "bin/boros"
     # A public entry point must resolve its own package and keep the caller's cwd.
@@ -156,10 +191,11 @@ def test(tmp, directory, archive):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--verified", type=Path)
+    cli.add_argument("--receiver-python", type=Path, help="optional second interpreter for graph resume")
     cli.add_argument("--archive", type=Path, help="also run the full demo using the UCI ZIP")
     args = cli.parse_args()
     with TemporaryDirectory(prefix="boros-package-") as work:
-        test(Path(work), args.verified, args.archive)
+        test(Path(work), args.verified, args.archive, args.receiver_python)
 
 
 if __name__ == "__main__":

@@ -54,7 +54,9 @@ def public_id(file):
 
 
 def message(kind, body):
-    if kind in ("network", "submission"):
+    if kind == "graph-checkpoint":
+        prefix = b"Boros/Graph/v1\0"
+    elif kind in ("network", "submission"):
         prefix = b"Boros/Dense/v1\0"
     else:
         prefix = b"Boros/Linear/v1\0"
