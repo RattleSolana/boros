@@ -233,10 +233,11 @@ UCI Optdigits by E. Alpaydin and C. Kaynak (1998), [CC BY 4.0](https://creativec
 | Check scalar and SIMD arithmetic | [Products](examples/products/README.md) | Proof-enabled |
 | Inspect update rules, rejection and checkpoint bytes | [Regression](examples/regression/README.md) | Proof-enabled |
 | Read and write local models | [CLI](examples/csv/README.md) · [File API](examples/linear/README.md) | Experimental |
-| Differentiate a loss and optimize with Adam | [Autodiff example](examples/autodiff/README.md) | Experimental |
+| Differentiate a graph with branches and shared weights | [Reverse mode and optimizer packets](examples/graph/README.md) | Proof-enabled |
+| Try the original Rattle autodiff demo | [Autodiff example](examples/autodiff/README.md) | Experimental |
 | Train, save and evaluate a neural network | [Digit classifier](examples/classify/README.md) | Experimental |
 
-The [`boros` API](boros/src/lib.rt) and [`backward` functions](backward/src/lib.rt) are proof-enabled. The [`nn` API](nn/src/lib.rt), dynamic autodiff tape, extra layers, ordinary-file I/O in the CSV example and cross-framework benchmark use `--unproved`. Only use trusted inputs and ordinary files with those executables. See [proof scope and assumptions](docs/verification.md).
+The [`boros` API](boros/src/lib.rt) and [`backward` functions](backward/src/lib.rt) are proof-enabled. The [`nn` API](nn/src/lib.rt), its original autodiff tape, extra layers, ordinary-file I/O in the CSV example and cross-framework benchmark use `--unproved`. Only use trusted inputs and ordinary files with those executables. See [proof scope and assumptions](docs/verification.md).
 
 ## How fast is it?
 

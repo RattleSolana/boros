@@ -1,0 +1,73 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.tape.crate.needs use impl-Node-apply-returns-clause-sound-goal,
+    accumulate-returns-then-rows-eq0-2-clause-sound-goal,
+    accumulate-returns-clause-sound-goal,
+    pull-returns-then-op-eq0-clause-sound-goal,
+    pull-returns-then-rows-eq0-clause-sound-goal,
+    pull-returns-clause-sound-goal,
+    backward-loop-done-preserved-goal
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.tape.specs use input, empty
+from Prim.Native.Nat use ℕ, suc
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append, length
+from std.List use List
+from std.Option use some, some-injective
+from std.Path use refl, sym, ◌∙◌, ◌≡◌, ap, subst
+
+found : {A : Type 0} (xs : List A) (i : ℕ) (v blank : A)
+    → get_elem? xs i ≡ some v → get_or xs i blank ≡ v
+found xs i v blank at = some-injective _ _
+    (sym (get_elem?-eq-get_or xs blank (at_bound xs i at)) ∙ at)
+
+pub impl-Node-apply-returns-clause-sound {𝓁} : impl-Node-apply-returns-clause-sound-goal {𝓁}
+impl-Node-apply-returns-clause-sound known out ok =
+    let x = found known.args.nodes.now known.args.a _ (input empty 0) known.element-nodes.is in
+    let y = found known.args.nodes.now known.args.b _ (input empty 0) known.element-nodes-2.is in
+    let z = known.forward-value.ensures.sound _ known.in-Some.is in
+    (grind_qf, grind_qf, grind_qf, grind_qf, (λ binary. grind_qf), grind_qf, grind_qf, grind_qf, grind_qf)
+
+pub accumulate-returns-then-rows-eq0-2-clause-sound {𝓁} : accumulate-returns-then-rows-eq0-2-clause-sound-goal {𝓁}
+accumulate-returns-then-rows-eq0-2-clause-sound known out ok =
+    let g = found known.deref.result.now known.args.index _ empty known.element-value.is in
+    grind_qf
+
+pub accumulate-returns-clause-sound {𝓁} : accumulate-returns-clause-sound-goal {𝓁}
+accumulate-returns-clause-sound known out ok =
+    let g = found known.deref.result.now known.args.index _ empty known.element-value.is in
+    let added = known.add-total.ensures.accepts (known.add-total.ensures.valid _ known.in-Some.is) in
+    grind_qf
+
+pub pull-returns-then-op-eq0-clause-sound {𝓁} : pull-returns-then-op-eq0-clause-sound-goal {𝓁}
+pull-returns-then-op-eq0-clause-sound known out ok =
+    let node = found known.args.nodes.now known.args.i _ (input empty 0) known.element-nodes.is in
+    grind_qf
+
+pub pull-returns-then-rows-eq0-clause-sound {𝓁} : pull-returns-then-rows-eq0-clause-sound-goal {𝓁}
+pull-returns-then-rows-eq0-clause-sound known out ok =
+    let node = found known.args.nodes.now known.args.i _ (input empty 0) known.element-nodes.is in
+    let g = found known.deref.result.now known.args.i _ empty known.element-value.is in
+    grind_qf
+
+pub pull-returns-clause-sound {𝓁} : pull-returns-clause-sound-goal {𝓁}
+pull-returns-clause-sound known out ok =
+    let node = found known.args.nodes.now known.args.i _ (input empty 0) known.element-nodes.is in
+    let g = found known.deref.result.now known.args.i _ empty known.element-value.is in
+    let x = found known.args.nodes.now known.fields_of-node.a _ (input empty 0) known.element-nodes-2.is in
+    let y = found known.args.nodes.now known.fields_of-node.b _ (input empty 0) known.element-nodes-3.is in
+    let dx = known.contribution-dx.ensures.sound _ known.in-Some.is in
+    let dy = known.contribution-dy.ensures.sound _ known.in-Some-contribution.is in
+    let first = known.accumulate-next.ensures.sound _ known.in-Some-accumulate.is in
+    let second = known.accumulate.ensures.sound _ ok in
+    grind_qf
+
+pub backward-loop-done-preserved {𝓁} : backward-loop-done-preserved-goal {𝓁}
+backward-loop-done-preserved known =
+    let old = known.loop-done in
+    let next : known.done.result ≡ suc old.done = omega only known.done.is in
+    let step = known.pull-next.ensures.sound _ known.in-Some-pull.is in
+    (omega only (known.done.is, known.loop-done-test.is),
+     rw (next, step, old.invariant.1, known.len-count.ensures.value))

@@ -15,8 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 LIBRARIES = ["linalg", "checkpoint", "boros", "backward", "parallel", "sequential", "momentum",
              "examples/sequential_fit/net_packet", "examples/indexed_fit/indexed_packet",
              "examples/permutation/epoch_order", "classification", "objective", "optim",
-             "dense", "dense_codec", "examples/dense_net/wide_packet"]
+             "dense", "dense_codec", "examples/dense_net/wide_packet",
+             "graph_math", "tape", "optim_packet", "graph_packet"]
 PROGRAMS = [
+    "examples/graph",
     "examples/products",
     "examples/dense_net",
     "examples/dense_verify",
@@ -43,6 +45,62 @@ PROGRAMS = [
 # Each edit must fail for a specific reason. A compiler crash, an unrelated
 # type error or an unavailable dependency cannot pass these controls.
 CONTROLS = [
+    (
+        "graph_math/src/lib.rt",
+        "g.matmul(&y.transpose())",
+        "g.matmul(&x.transpose())",
+        "goal returns-then-op-eq4-clause-sound",
+        "using the wrong transpose in a matrix product pullback",
+    ),
+    (
+        "graph_math/src/lib.rt",
+        "let Some(total) = repeated(&weighted)",
+        "let Some(total) = repeated(g)",
+        "goal returns-clause-sound",
+        "omitting the probability weight in a softmax pullback",
+    ),
+    (
+        "tape/src/lib.rt",
+        "accumulate(next, node.b, dy)",
+        "accumulate(next, node.a, dy)",
+        "goal fails, where it asks for `out ≡ cond (eqb (Rattle.tape.specs.at",
+        "sending both contributions to the left operand",
+    ),
+    (
+        "tape/src/lib.rt",
+        "slots[index] = total;",
+        "slots[index] = delta;",
+        "goal fails, where it asks for `out ≡ deposit known.args.slots",
+        "losing a previous contribution at a shared node",
+    ),
+    (
+        "optim_packet/src/lib.rt",
+        "p.step(&g, &s)",
+        "p.step(p.value(), &s)",
+        "goal returns-clause-sound",
+        "replacing the optimizer gradient with a parameter",
+    ),
+    (
+        "graph_packet/src/lib.rt",
+        "Node::apply(nodes, op, i, j, m, n, flags)",
+        "Node::apply(nodes, op, j, i, m, n, flags)",
+        "goal returns-clause-sound",
+        "swapping the graph input indices",
+    ),
+    (
+        "graph_packet/src/lib.rt",
+        "if tail.len() != 0",
+        "if tail.len() > 1",
+        "goal returns-then-not-reverse-clause-sound",
+        "accepting an extra byte after the last forward value",
+    ),
+    (
+        "examples/graph/src/main.rt",
+        "io::write_all(1, &out)",
+        "io::write_all(2, &out)",
+        "expected type `WritesOn 1",
+        "writing gradients to the wrong stream",
+    ),
     (
         "objective/src/lib.rt",
         "probabilities.sub(target)",
@@ -369,6 +427,11 @@ CONTROLS = [
 
 
 def sample(program):
+    if program == "examples/graph":
+        # x = 3, z = x*x and dz = -2. Both edges contribute to dx.
+        header = struct.pack("<4sHBB", b"GRF1", 2, 1, 0)
+        value = struct.pack("<BB4Hd", 0, 3, 0, 0, 1, 1, 3)
+        return header + value + struct.pack("<BB4Hd", 3, 1, 0, 0, 1, 1, -2)
     if program == "examples/dense_diff":
         claim = bytearray(output("examples/dense_net"))
         claim[8] ^= 1
@@ -430,6 +493,8 @@ def sample(program):
 
 
 def output(program):
+    if program == "examples/graph":
+        return struct.pack("<3d", 3, -12, 9)
     if program == "examples/dense_diff":
         return bytes(8) + b"\x01" + bytes(23)
     if program == "examples/dense_net":
@@ -497,7 +562,7 @@ def check(rattle, work, artifacts):
             if target in ("verify", "verify_net", "train_net", "predict_net", "diff_net",
                           "momentum_fit", "linear_fit", "indexed_fit", "indexed_verify_net",
                           "permutation", "classify_net", "dense_net", "dense_verify",
-                          "dense_diff", "dense_predict"):
+                          "dense_diff", "dense_predict", "graph"):
                 pinned = (ROOT / program / "verdict.sha256").read_text().strip()
                 if hashes[target] != pinned:
                     raise RuntimeError(f"Review the new verdict before updating the {target} pin")

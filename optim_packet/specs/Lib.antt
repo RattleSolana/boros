@@ -1,0 +1,51 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌*◌, ◌≤◌
+pub from Rattle.dense_codec.specs use Bytes
+from Rattle.dense_codec.specs use parameter, matrix, append
+from Rattle.checkpoint.specs use read_word
+pub from Rattle.optim.specs use Rule
+from Rattle.optim.specs use step
+from native.Bool use ltb
+pub from native.List use drop
+from native.List use length, take
+from std.List use List, ◌∷◌, []
+from std.Path use ◌≡◌
+
+abbrev pub rule : Bytes → ℕ → Rule
+rule raw slots = (ltb 0 slots, ltb 1 slots,
+    read_word (drop 4 raw), read_word (drop 12 raw), read_word (drop 20 raw),
+    read_word (drop 28 raw), read_word (drop 36 raw), read_word (drop 44 raw),
+    read_word (drop 52 raw), read_word (drop 60 raw))
+
+abbrev pub Update : ℕ → Bytes → Bytes → Bytes → Bytes → Type 0
+Update slots raw tail prefix out =
+    (a : ℕ) × (b : ℕ) × (c : ℕ) × (d : ℕ)
+    × (take 4 raw ≡ [ a, b, c, d ])
+    × (let m = a + b * 256 in
+       let n = c + d * 256 in
+       let bytes = m * n * 8 in
+       let state = bytes * (1 + slots) in
+       let values = take state (drop 68 raw) in
+       let p = parameter values m n (ltb 0 slots) (ltb 1 slots) in
+       let g = matrix (take bytes (drop state (drop 68 raw))) m n in
+       (1 ≤ m) × (m ≤ 4096) × (1 ≤ n) × (n ≤ 4096)
+       × (68 + state + bytes ≤ length raw)
+       × (tail ≡ drop (68 + state + bytes) raw)
+       × (out ≡ append prefix (step p g (rule raw slots))))
+
+mod _ (slots : ℕ) (raw : Bytes) where
+  abbrev pub Updates : ℕ → Bytes → Bytes → Type 0
+  Updates zero tail out = (raw ≡ tail) × (out ≡ [])
+  Updates (suc i) tail out =
+      (rest : Bytes) × (prefix : Bytes)
+      × Updates i rest prefix × Update slots rest tail prefix out
+
+  abbrev pub Finished : ℕ → Bytes → Type 0
+  Finished count out = (tail : Bytes) × Updates count tail out × (length tail ≡ 0)
+
+abbrev pub Optimized : Bytes → Bytes → Type 0
+Optimized packet out =
+    (lo : ℕ) × (hi : ℕ) × (slots : ℕ)
+    × (take 8 packet ≡ [ 79, 80, 84, 49, lo, hi, slots, 0 ])
+    × (1 ≤ lo + hi * 256) × (lo + hi * 256 ≤ 4096) × (slots ≤ 2)
+    × Finished slots (drop 8 packet) (lo + hi * 256) out

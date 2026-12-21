@@ -1,0 +1,13 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.optim_packet.crate.given use updates-given
+from Rattle.optim_packet.specs use Updates
+
+abbrev pub updates {𝓁} : updates-given {𝓁, _}
+updates = record {
+  loop-i = λ now. (now.i ≤ now.count)
+      × Updates now.slots now.raw.now now.i now.tail.now now.prefix;
+  loop-i-measure = λ now. now.count - now.i;
+}

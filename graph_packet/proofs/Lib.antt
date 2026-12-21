@@ -1,0 +1,53 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.graph_packet.crate.needs use gradients-returns-clause-sound-goal,
+    emit-returns-clause-sound-goal,
+    evaluate-returns-clause-sound-goal,
+    encode-loop-i-preserved-goal
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.tape.specs use input, empty
+from Prim.Native.Nat use ℕ, suc, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append, length
+from std.List use List
+from std.Option use some, some-injective
+from std.Path use refl, sym, ◌∙◌, ◌≡◌, ap, subst
+
+found : {A : Type 0} (xs : List A) (i : ℕ) (v blank : A)
+    → get_elem? xs i ≡ some v → get_or xs i blank ≡ v
+found xs i v blank at = some-injective _ _
+    (sym (get_elem?-eq-get_or xs blank (at_bound xs i at)) ∙ at)
+
+pub gradients-returns-clause-sound {𝓁} : gradients-returns-clause-sound-goal {𝓁}
+gradients-returns-clause-sound known gs ok =
+    let target = found known.args.nodes.now (known.len-3.result - 1) _ (input empty 0) known.element-nodes.is in
+    let seed = known.matrix-seed.ensures.sound _ known.in-Some.is in
+    let result = known.backward.ensures.sound _ ok in
+    grind_qf
+
+pub emit-returns-clause-sound {𝓁} : emit-returns-clause-sound-goal {𝓁}
+emit-returns-clause-sound known out ok =
+    let g = found known.args.gs.now known.args.i _ empty known.element-gs.is in
+    let first = known.primal-prefix.ensures.sound _ known.in-Some.is in
+    let second = known.append_values.ensures.sound _ ok in
+    grind_qf
+
+pub evaluate-returns-clause-sound {𝓁} : evaluate-returns-clause-sound-goal {𝓁}
+evaluate-returns-clause-sound known out ok =
+    let parsed = known.read-nodes.ensures.sound _ _ known.in-Some.is in
+    let computed = known.gradients-gs.ensures.sound _ known.in-Some-gradients.is in
+    let result = known.encode.ensures.sound _ ok in
+    (known.element-value-5.value, known.element-value-6.value, known.element-value-7.value,
+     grind_qf, (grind_qf, grind_qf, grind_qf, known.in-Some.field-0.0, known.in-Some.field-0.1.now,
+     known.in-Some-gradients.field-0, grind_qf, grind_qf, grind_qf, grind_qf))
+
+pub encode-loop-i-preserved {𝓁} : encode-loop-i-preserved-goal {𝓁}
+encode-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let node = found known.args.nodes.now old.i _ (input empty 0) known.element-nodes.is in
+    let result = known.emit-next.ensures.sound _ known.in-Some.is in
+    (omega only (known.i.is, known.len.ensures.value, known.loop-i-test.is),
+     rw (next, node, result, old.invariant.1))

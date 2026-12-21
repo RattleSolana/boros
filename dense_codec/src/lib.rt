@@ -30,7 +30,7 @@ fn slot(raw: &[u8], m: usize, n: usize, present: bool) -> Option<Tensor>
     matrix(raw.split_at(m * n * 8).0, m, n)
 }
 
-fn parameter(raw: &[u8], m: usize, n: usize, momentum: bool, adaptive: bool) -> Option<Parameter>
+pub fn parameter(raw: &[u8], m: usize, n: usize, momentum: bool, adaptive: bool) -> Option<Parameter>
     ensures sound {
         (p : specs.Parameter) → result ≡ Some p →
             p ≡ specs.parameter raw.now m n momentum adaptive
@@ -74,7 +74,7 @@ pub fn layer(raw: &[u8], slots: usize) -> Option<((Parameter, Parameter), usize)
     Some(((weight, bias), size))
 }
 
-fn append(out: Vec<u8>, p: &Parameter) -> Option<Vec<u8>>
+pub fn append(out: Vec<u8>, p: &Parameter) -> Option<Vec<u8>>
     ensures sound {
         (bytes : specs.Bytes) → result ≡ Some bytes → bytes ≡ specs.append out p.now
     }

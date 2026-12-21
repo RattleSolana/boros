@@ -1,0 +1,55 @@
+# Differentiate a graph in Rattle
+
+A single `graph` process interprets a topologically ordered dataflow graph, optionally propagates one vector-Jacobian product, and writes the requested values. A second request can update a list of parameters and optimizer buffers. Both paths use the [same checked executable](verdict.sha256).
+
+For example, take `x = 3`, `z = x * x` and an upstream derivative of −2. Each use of x contributes −6. Losing either edge is a bug, even though the forward result is still 9.
+
+```python
+import struct
+import subprocess
+
+request = (
+    struct.pack("<4sHBB", b"GRF1", 2, 1, 0)
+    + struct.pack("<BB4Hd", 0, 3, 0, 0, 1, 1, 3)    # x, return value and gradient
+    + struct.pack("<BB4Hd", 3, 1, 0, 0, 1, 1, -2)   # x * x, then seed
+)
+raw = subprocess.check_output(["bazel-bin/examples/graph/graph"], input=request)
+assert struct.unpack("<3d", raw) == (3.0, -12.0, 9.0)
+```
+
+From a checkout linked to the pinned compiler, run `bazel build --jobs=1 --lockfile_mode=error //examples/graph` and `python3 -B check/graph.py`. The test uses independent forward functions and centered finite differences, including non-scalar seeds. It also checks signed zero, shared edges, optimizer corrections, malformed frames and failed transfers.
+
+## What is checked
+
+The [whole-program contract](specs/Lib.antt) binds a successful run to the bytes on stdin through EOF and all bytes written to stdout. The [reader](../../graph_packet/specs/Lib.antt) binds each header and input to the nodes computed so far. The [reverse recurrence](../../tape/specs/Lib.antt) visits nodes in descending order. Each active operand receives its contribution, left before right. An absent cotangent differs from a real tensor of zeros. The [formulas](../../graph_math/specs/Lib.antt) fix the order of the floating-point operations.
+
+These theorems establish execution of specified forward and backward algorithms. They do not prove a calculus identity for every real-valued function or differentiate the effects of floating-point rounding. The host chooses the graph, inputs, gradient seed, parameters and optimizer coefficients. It is also responsible for linking a training step to the gradients it obtained. See the [trust boundary](../../docs/verification.md#trust-boundary).
+
+## GRF1 graph
+
+All multi-byte fields are little-endian. Dimensions are 1 through 4,096. Each tensor occupies a row-major matrix of binary64 numbers. Scalar storage is 1 × 1. The runtime rejects non-finite tensors, values outside the Boros bounds and invalid intermediate results.
+
+1. Write `<4sHBB>` with magic `GRF1`, node count (1–4,096), reverse flag (0 or 1) and a zero reserved byte.
+2. For each node write `<BB4H>` with the opcode, output flags, left and right indices, rows and columns. Indices start at zero and refer to earlier nodes. A unary node repeats the left index. A leaf uses two zero indices and includes its data immediately after the header. There is a limit of 16,777,216 elements across all primal nodes.
+3. In reverse mode append a seed of the same shape as the final node. There are no trailing bytes.
+4. Read selected buffers in node order, value first and gradient second. Output flag bit 0 selects the value. Bit 1 selects the gradient and requires a path to the final node and reverse mode. Other bits are reserved.
+
+| Code | Operation |
+|---|---|
+| 0 | Leaf |
+| 1, 2, 3, 4, 5 | Add, subtract, multiply, matrix multiply, divide |
+| 6, 7, 8, 9 | ReLU, transpose, reshape, sum all elements |
+| 10, 11 | Broadcast a single row, sum down the rows |
+| 12, 13 | Row softmax, row log-softmax |
+| 14, 15, 16 | Exponential, natural logarithm, square root |
+| 17, 18, 19 | Tanh, sigmoid, negation |
+
+Elementwise operands must have equal physical shapes. Broadcasting and axis changes use explicit nodes. A singular pullback such as square root at zero can reject a reverse request even when the forward evaluation succeeds.
+
+## OPT1 optimizer step
+
+Use `<4sHBB>` with magic `OPT1`, parameter count (1–4,096), number of slots (0 for SGD, 1 for momentum, 2 for Adam or AdamW), and zero. Each parameter has a `<HH8d>` header with rows, columns, learning rate, gradient scale, first and second coefficients, epsilon, decoupled weight decay, and the two bias-correction divisors. Plain SGD folds the scale into the learning rate.
+
+Append the value, each slot in order, then the gradient. All have the stated shape. The output contains the new values and slots in the same order, with no headers. Omitting a parameter leaves it untouched. The [optimizer contract](../../optim_packet/specs/Lib.antt) binds the updates and their encoding to each parameter's supplied coefficients.
+
+Both formats have a 512 MiB request limit. Consume output only on exit status 0. Status 1 indicates a rejected request or numerical result and 2 indicates an I/O failure. Callers should apply their own resource limits when processing untrusted data.

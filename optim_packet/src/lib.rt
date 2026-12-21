@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+//! An OPT1 request updates all parameters that have a gradient. Each may
+//! have its own Adam bias corrections, since unused parameters skip a step.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use core::slice::copy_chunk_at;
+use optim::Rule;
+
+fn rule(raw: &[u8], slots: usize) -> Option<Rule>
+    ensures sound {
+        (s : specs.Rule) → result ≡ Some s → s ≡ specs.rule raw.now slots
+    }
+{
+    if raw.len() < 68 { return None; }
+    Rule::new(slots > 0, slots > 1,
+        f64::from_le_bytes(copy_chunk_at(raw, 4)),
+        f64::from_le_bytes(copy_chunk_at(raw, 12)),
+        f64::from_le_bytes(copy_chunk_at(raw, 20)),
+        f64::from_le_bytes(copy_chunk_at(raw, 28)),
+        f64::from_le_bytes(copy_chunk_at(raw, 36)),
+        f64::from_le_bytes(copy_chunk_at(raw, 44)),
+        f64::from_le_bytes(copy_chunk_at(raw, 52)),
+        f64::from_le_bytes(copy_chunk_at(raw, 60)))
+}
+
+fn update(raw: &[u8], slots: usize, prefix: Vec<u8>) -> Option<(Vec<u8>, usize)>
+    ensures sound {
+        (out : specs.Bytes) (size : ℕ) → result ≡ Some (out, size) →
+            (size ≤ length raw.now)
+            × specs.Update slots raw.now (specs.drop size raw.now) prefix out
+    }
+{
+    if raw.len() < 68 || slots > 2 { return None; }
+    let [a, b, c, d] = copy_chunk_at(raw, 0);
+    let m = a as usize + b as usize * 256;
+    let n = c as usize + d as usize * 256;
+    if m == 0 || m > 4096 || n == 0 || n > 4096 { return None; }
+    let bytes = m * n * 8;
+    let state = bytes * (1 + slots);
+    let size = 68 + state + bytes;
+    if raw.len() < size { return None; }
+    let Some(s) = rule(raw, slots) else { return None; };
+    let (values, tail) = raw.split_at(68).1.split_at(state);
+    let Some(p) = dense_codec::parameter(values, m, n, slots > 0, slots > 1) else { return None; };
+    let Some(g) = dense_codec::matrix(tail.split_at(bytes).0, m, n) else { return None; };
+    let Some(q) = p.step(&g, &s) else { return None; };
+    let Some(out) = dense_codec::append(prefix, &q) else { return None; };
+    Some((out, size))
+}
+
+fn updates(raw: &[u8], count: usize, slots: usize) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out →
+            specs.Finished slots raw.now count out
+    }
+{
+    let mut tail = raw;
+    let mut prefix = Vec::new();
+    let mut i = 0;
+    while i < count {
+        let Some((next, size)) = update(tail, slots, prefix) else { return None; };
+        tail = tail.split_at(size).1;
+        prefix = next;
+        i += 1;
+    }
+    if tail.len() != 0 { return None; }
+    Some(prefix)
+}
+
+pub fn apply(packet: &[u8]) -> Option<Vec<u8>>
+    ensures sound {
+        (out : specs.Bytes) → result ≡ Some out → specs.Optimized packet.now out
+    }
+{
+    if packet.len() < 8 { return None; }
+    let [a, b, c, d, lo, hi, slots, reserved] = copy_chunk_at(packet, 0);
+    if a != b'O' || b != b'P' || c != b'T' || d != b'1' { return None; }
+    let count = lo as usize + hi as usize * 256;
+    if count == 0 || count > 4096 || slots > 2 || reserved != 0 { return None; }
+    updates(packet.split_at(8).1, count, slots as usize)
+}

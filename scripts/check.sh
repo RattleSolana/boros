@@ -31,6 +31,7 @@ echo "=== Proof-enabled builds, executions and negative controls ==="
 python3 check/proof.py "$rattle" --artifacts "$out/verified"
 python3 check/verify.py "$out/verified/verify"
 python3 check/wide.py --verified "$out/verified"
+python3 -B check/graph.py "$out/verified/graph"
 python3 check/linear_fit.py "$out/verified/linear_fit" "$out/verified/verify"
 python3 check/sequential.py "$rattle" --replay "$out/verified/verify_net" \
     --train "$out/verified/train_net"

@@ -1,0 +1,20 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.tape.crate.given use initialize-given, backward-given
+from Rattle.tape.specs use absent, reversed
+from std.Path use ◌≡◌
+
+abbrev pub initialize {𝓁} : initialize-given {𝓁, _}
+initialize = record {
+  loop-j = λ now. (now.j ≤ now.count) × (now.slots ≡ absent now.j);
+  loop-j-measure = λ now. now.count - now.j;
+}
+
+abbrev pub backward {𝓁} : backward-given {𝓁, _}
+backward = record {
+  loop-done = λ now. (now.done ≤ now.count)
+      × (now.slots ≡ reversed now.nodes.now now.args.seed now.done);
+  loop-done-measure = λ now. now.count - now.done;
+}

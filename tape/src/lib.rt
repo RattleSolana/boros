@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A topologically ordered tape. Reverse evaluation adds the contribution
+//! of each incoming edge, including the two edges of an operation like x*x.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::Tensor;
+use core::marker::Model;
+
+#[derive(Drop)]
+pub struct Node {
+    op: u8,
+    a: usize,
+    b: usize,
+    flags: u8,
+    active: bool,
+    value: Tensor,
+}
+
+impl Model for Node {
+    ghost Value = { specs.Node };
+    ghost Node = { λ op a b flags active value. (op, a, b, flags, active, value) };
+}
+
+impl Node {
+    pub fn input(value: Tensor, flags: u8) -> Self
+        ensures { result ≡ specs.input value flags }
+    {
+        Self { op: 0, a: 0, b: 0, flags, active: flags >= 2, value }
+    }
+
+    pub fn value(&self) -> &Tensor
+        ensures { result.now ≡ self.now.5 }
+    {
+        &self.value
+    }
+
+    pub fn flags(&self) -> u8
+        ensures { result ≡ self.now.3 }
+    {
+        self.flags
+    }
+
+    pub fn apply(
+        nodes: &[Node], op: u8, a: usize, b: usize, m: usize, n: usize, flags: u8,
+    ) -> Option<Self>
+        ensures sound {
+            (out : specs.Node) → result ≡ Some out →
+                specs.Applied nodes.now op a b m n flags out
+        }
+    {
+        if op == 0 || op > 19 || flags > 3 { return None; }
+        if a >= nodes.len() || b >= nodes.len() { return None; }
+        if op > 5 && b != a { return None; }
+        let x = &nodes[a];
+        let y = &nodes[b];
+        let Some(value) = graph_math::forward(op, &x.value, &y.value, m, n) else { return None; };
+        if value.rows() != m || value.cols() != n { return None; }
+        let active = flags >= 2 || x.active || (op <= 5 && y.active);
+        Some(Self { op, a, b, flags, active, value })
+    }
+}
+
+// An empty 0 by 0 tensor denotes an absent gradient. Graph frames require
+// nonempty tensors. A genuine all-zero gradient therefore remains distinct.
+fn empty() -> Option<Tensor>
+    ensures sound { (out : specs.Matrix) → result ≡ Some out → out ≡ specs.empty }
+{
+    Tensor::full(0, 0, 0.0)
+}
+
+fn contribution(
+    node: &Node, x: &Node, y: &Node, g: &Tensor, right: bool,
+) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+            out ≡ specs.contribution node.now x.now y.now g.now right
+    }
+{
+    if right {
+        if node.op > 5 || !y.active { return empty(); }
+        return graph_math::right(node.op, &x.value, &y.value, &node.value, g);
+    }
+    if !x.active { return empty(); }
+    graph_math::left(node.op, &x.value, &y.value, &node.value, g)
+}
+
+fn accumulate(mut slots: Vec<Tensor>, index: usize, delta: Tensor) -> Option<Vec<Tensor>>
+    ensures sound {
+        (out : List specs.Matrix) → result ≡ Some out → out ≡ specs.deposit slots index delta
+    }
+{
+    if index >= slots.len() { return None; }
+    if delta.rows() == 0 { return Some(slots); }
+    if slots[index].rows() == 0 {
+        slots[index] = delta;
+        return Some(slots);
+    }
+    let Some(total) = slots[index].add(&delta) else { return None; };
+    slots[index] = total;
+    Some(slots)
+}
+
+fn pull(nodes: &[Node], i: usize, slots: Vec<Tensor>) -> Option<Vec<Tensor>>
+    ensures sound {
+        (out : List specs.Matrix) → result ≡ Some out →
+            out ≡ specs.pull nodes.now i slots
+    }
+{
+    if i >= nodes.len() || i >= slots.len() { return None; }
+    let node = &nodes[i];
+    if node.op == 0 { return Some(slots); }
+    if slots[i].rows() == 0 { return Some(slots); }
+    if node.a >= i || node.b >= i { return None; }
+    let x = &nodes[node.a];
+    let y = &nodes[node.b];
+    let Some(dx) = contribution(node, x, y, &slots[i], false) else { return None; };
+    let Some(dy) = contribution(node, x, y, &slots[i], true) else { return None; };
+    let Some(next) = accumulate(slots, node.a, dx) else { return None; };
+    accumulate(next, node.b, dy)
+}
+
+fn initialize(count: usize, seed: Tensor) -> Option<Vec<Tensor>>
+    ensures sound {
+        (out : List specs.Matrix) → result ≡ Some out → out ≡ specs.initial count seed
+    }
+{
+    if count > 4096 { return None; }
+    let mut slots = Vec::with_capacity(count + 1);
+    let mut j = 0;
+    while j < count {
+        let Some(blank) = empty() else { return None; };
+        slots.push(blank);
+        j += 1;
+    }
+    slots.push(seed);
+    Some(slots)
+}
+
+/// Evaluate vector-Jacobian products by visiting every node in reverse order.
+pub fn backward(nodes: &[Node], seed: Tensor) -> Option<Vec<Tensor>>
+    ensures sound {
+        (out : List specs.Matrix) → result ≡ Some out →
+            out ≡ specs.backward nodes.now seed
+    }
+{
+    let count = nodes.len();
+    if count == 0 || count > 4096 { return None; }
+    let target = &nodes[count - 1].value;
+    if target.rows() != seed.rows() || target.cols() != seed.cols() { return None; }
+    let Some(mut slots) = initialize(count - 1, seed) else { return None; };
+    let mut done = 0;
+    while done < count {
+        let Some(next) = pull(nodes, count - 1 - done, slots) else { return None; };
+        slots = next;
+        done += 1;
+    }
+    Some(slots)
+}

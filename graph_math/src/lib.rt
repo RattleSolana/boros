@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Dense graph operations and their vector-Jacobian products.
+//! Each operation is pure. A failed intermediate rejects the whole evaluation.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use boros::Tensor;
+use objective::{maybe, number};
+
+fn scalar(op: u8, x: f64, y: f64) -> Option<f64>
+    ensures sound { (z : specs.Float) → result ≡ Some z → z ≡ specs.point op x y }
+{
+    if op == 5 { return number(maybe(x) / maybe(y)); }
+    if op == 14 { return number(maybe(x.exp())); }
+    if op == 15 { return number(maybe(x.ln())); }
+    if op == 16 { return number(maybe(x).sqrt()); }
+    if op == 17 { return number(maybe(x.tanh())); }
+    if op == 18 {
+        let one = maybe(1.0);
+        return number(one / (one + maybe((-x).exp())));
+    }
+    if op == 19 { return Some(-x); }
+    None
+}
+
+fn mapped(op: u8, xs: &[f64], ys: &[f64]) -> Option<Vec<f64>>
+    ensures sound {
+        (zs : List specs.Float) → result ≡ Some zs →
+            zs ≡ specs.mapped op xs.now ys.now (length xs.now)
+    }
+{
+    let count = xs.len();
+    if count != ys.len() || count > 16777216 { return None; }
+    let mut zs = Vec::with_capacity(count);
+    let mut i = 0;
+    while i < count {
+        let Some(z) = scalar(op, xs[i], ys[i]) else { return None; };
+        zs.push(z);
+        i += 1;
+    }
+    Some(zs)
+}
+
+fn pointwise(op: u8, x: &Tensor, y: &Tensor) -> Option<Tensor>
+    ensures sound { (z : specs.Matrix) → result ≡ Some z → z ≡ specs.pointwise op x.now y.now }
+{
+    if x.rows() != y.rows() || x.cols() != y.cols() { return None; }
+    let Some(values) = mapped(op, x.values(), y.values()) else { return None; };
+    Tensor::from_vec(values, x.rows(), x.cols())
+}
+
+fn copy(x: &Tensor) -> Option<Tensor>
+    ensures sound { (z : specs.Matrix) → result ≡ Some z → z ≡ x.now }
+{
+    Tensor::cpu(x.values(), x.rows(), x.cols())
+}
+
+fn fill(x: &Tensor, value: f64) -> Option<Tensor>
+    ensures sound { (z : specs.Matrix) → result ≡ Some z → z ≡ specs.fill x.now value }
+{
+    Tensor::full(x.rows(), x.cols(), value)
+}
+
+/// Codes 1 through 5 consume two inputs. All remaining operations use only x.
+pub fn forward(op: u8, x: &Tensor, y: &Tensor, m: usize, n: usize) -> Option<Tensor>
+    ensures sound {
+        (z : specs.Matrix) → result ≡ Some z → z ≡ specs.forward op x.now y.now m n
+    }
+{
+    if op == 1 { return x.add(y); }
+    if op == 2 { return x.sub(y); }
+    if op == 3 { return x.mul(y); }
+    if op == 4 { return x.matmul(y); }
+    if op == 5 { return pointwise(5, x, y); }
+    if op == 6 { return Some(x.relu()); }
+    if op == 7 { return Some(x.transpose()); }
+    if op == 8 { return Tensor::cpu(x.values(), m, n); }
+    if op == 9 { return Tensor::full(1, 1, x.sum()); }
+    if op == 10 { return x.broadcast_rows(m); }
+    if op == 11 { return backward::broadcast_rows(x); }
+    if op == 12 { return objective::softmax(x); }
+    if op == 13 { return objective::log_softmax(x); }
+    pointwise(op, x, x)
+}
+
+// Sum along columns separately for each row and broadcast it back.
+fn repeated(x: &Tensor) -> Option<Tensor>
+    ensures sound { (z : specs.Matrix) → result ≡ Some z → z ≡ specs.repeated x.now }
+{
+    let Some(sums) = backward::broadcast_rows(&x.transpose()) else { return None; };
+    let Some(repeats) = sums.broadcast_rows(x.cols()) else { return None; };
+    Some(repeats.transpose())
+}
+
+fn softmax_vjp(z: &Tensor, g: &Tensor) -> Option<Tensor>
+    ensures sound { (out : specs.Matrix) → result ≡ Some out → out ≡ specs.softmax_vjp z.now g.now }
+{
+    let Some(weighted) = g.mul(z) else { return None; };
+    let Some(total) = repeated(&weighted) else { return None; };
+    let Some(centered) = g.sub(&total) else { return None; };
+    z.mul(&centered)
+}
+
+fn log_vjp(x: &Tensor, g: &Tensor) -> Option<Tensor>
+    ensures sound { (out : specs.Matrix) → result ≡ Some out → out ≡ specs.log_vjp x.now g.now }
+{
+    let Some(prob) = objective::softmax(x) else { return None; };
+    let Some(total) = repeated(g) else { return None; };
+    let Some(weighted) = prob.mul(&total) else { return None; };
+    g.sub(&weighted)
+}
+
+fn activation_vjp(z: &Tensor, g: &Tensor, sigmoid: bool) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+            out ≡ specs.activation_vjp z.now g.now sigmoid
+    }
+{
+    let Some(ones) = fill(z, 1.0) else { return None; };
+    if sigmoid {
+        let Some(other) = ones.sub(z) else { return None; };
+        let Some(weighted) = g.mul(z) else { return None; };
+        return weighted.mul(&other);
+    }
+    let Some(square) = z.mul(z) else { return None; };
+    let Some(factor) = ones.sub(&square) else { return None; };
+    g.mul(&factor)
+}
+
+/// g is the cotangent of z = forward(op, x, y). The order of products
+/// and reductions is part of the contract, including for repeated operands.
+pub fn left(op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+            out ≡ specs.left op x.now y.now z.now g.now
+    }
+{
+    if op == 1 || op == 2 { return copy(g); }
+    if op == 3 { return g.mul(y); }
+    if op == 4 { return g.matmul(&y.transpose()); }
+    if op == 5 { return pointwise(5, g, y); }
+    if op == 6 { return backward::relu(x, g); }
+    if op == 7 { return Some(g.transpose()); }
+    if op == 8 { return Tensor::cpu(g.values(), x.rows(), x.cols()); }
+    if op == 9 {
+        if g.values().len() != 1 { return None; }
+        return fill(x, g.values()[0]);
+    }
+    if op == 10 { return backward::broadcast_rows(g); }
+    if op == 11 { return g.broadcast_rows(x.rows()); }
+    if op == 12 { return softmax_vjp(z, g); }
+    if op == 13 { return log_vjp(x, g); }
+    if op == 14 { return g.mul(z); }
+    if op == 15 { return pointwise(5, g, x); }
+    if op == 16 {
+        let Some(twice) = z.add(z) else { return None; };
+        return pointwise(5, g, &twice);
+    }
+    if op == 17 { return activation_vjp(z, g, false); }
+    if op == 18 { return activation_vjp(z, g, true); }
+    if op == 19 { return pointwise(19, g, g); }
+    None
+}
+
+pub fn right(op: u8, x: &Tensor, y: &Tensor, z: &Tensor, g: &Tensor) -> Option<Tensor>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+            out ≡ specs.right op x.now y.now z.now g.now
+    }
+{
+    if op == 1 { return copy(g); }
+    if op == 2 { return pointwise(19, g, g); }
+    if op == 3 { return g.mul(x); }
+    if op == 4 { return x.transpose().matmul(g); }
+    if op == 5 {
+        let Some(q) = pointwise(5, g, y) else { return None; };
+        let Some(product) = q.mul(z) else { return None; };
+        return pointwise(19, &product, &product);
+    }
+    None
+}

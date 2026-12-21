@@ -1,0 +1,22 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.graph_packet.crate.given use read-given, encode-given
+from Rattle.graph_packet.specs use Trace, response
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub read {𝓁} : read-given {𝓁, _}
+read = record {
+  loop-i = λ now. (now.i ≤ now.count) × (length now.nodes ≡ now.i)
+      × Trace now.raw.now now.i now.nodes now.tail.now;
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub encode {𝓁} : encode-given {𝓁, _}
+encode = record {
+  loop-i = λ now. (now.i ≤ length now.nodes.now)
+      × (now.out ≡ response now.nodes.now now.gs.now now.i);
+  loop-i-measure = λ now. length now.nodes - now.i;
+}

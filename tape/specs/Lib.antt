@@ -1,0 +1,68 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- An ordered tape and its reverse recurrence. The cotangent of a shared
+-- node receives the left edge before the right edge, even for x * x.
+from Prim.Native.Nat use ℕ, suc, zero, ◌-◌, ◌<◌, ◌≤◌
+pub from Rattle.boros.specs use Matrix
+from Rattle.graph_math.specs use forward, left, right, plus
+from native.List use length, get_elem?, get_or, set
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, true, false, ◌||◌, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- op, left index, right index, output flags, needs cotangent, primal.
+abbrev pub Node : Type 0
+Node = ℕ × ℕ × ℕ × ℕ × Bool × Matrix
+
+abbrev pub empty : Matrix
+empty = (0, 0, [])
+
+abbrev pub input : Matrix → ℕ → Node
+input x flags = (0, 0, 0, flags, ltb 1 flags, x)
+
+abbrev pub at : List Node → ℕ → Node
+at nodes i = get_or nodes i (input empty 0)
+
+abbrev pub Applied : List Node → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Node → Type 0
+Applied nodes op a b m n flags z =
+    (0 < op) × (op ≤ 19) × (a < length nodes) × (b < length nodes)
+    × (5 < op → b ≡ a) × (flags ≤ 3) × (z.5.0 ≡ m) × (z.5.1 ≡ n)
+    × (let x = at nodes a in
+       let y = at nodes b in
+       let active = ltb 1 flags || x.4 || (ltb op 6 && y.4) in
+       z ≡ (op, a, b, flags, active, forward op x.5 y.5 m n))
+
+abbrev pub contribution : Node → Node → Node → Matrix → Bool → Matrix
+contribution node x y g true = cond (ltb node.0 6 && y.4) (right node.0 x.5 y.5 node.5 g) empty
+contribution node x y g false = cond x.4 (left node.0 x.5 y.5 node.5 g) empty
+
+abbrev pub deposit : List Matrix → ℕ → Matrix → List Matrix
+deposit slots i delta =
+    let old = get_or slots i empty in
+    cond (eqb delta.0 0) slots (set slots i (cond (eqb old.0 0) delta (plus old delta)))
+
+abbrev pub pull : List Node → ℕ → List Matrix → List Matrix
+pull nodes i slots =
+    let node = at nodes i in
+    let g = get_or slots i empty in
+    let x = at nodes node.1 in
+    let y = at nodes node.2 in
+    let dx = contribution node x y g false in
+    let dy = contribution node x y g true in
+    cond (eqb node.0 0 || eqb g.0 0) slots (deposit (deposit slots node.1 dx) node.2 dy)
+
+abbrev pub absent : ℕ → List Matrix
+absent zero = []
+absent (suc i) = absent i ++ [ empty ]
+
+abbrev pub initial : ℕ → Matrix → List Matrix
+initial count seed = absent count ++ [ seed ]
+
+mod _ (nodes : List Node) (seed : Matrix) where
+  abbrev pub reversed : ℕ → List Matrix
+  reversed zero = initial (length nodes - 1) seed
+  reversed (suc i) = pull nodes (length nodes - 1 - i) (reversed i)
+
+  abbrev pub backward : List Matrix
+  backward = reversed (length nodes)

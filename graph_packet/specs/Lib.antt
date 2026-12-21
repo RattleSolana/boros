@@ -1,0 +1,78 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Success binds the byte stream, every input and edge of the tape, the
+-- seed, the exact reverse accumulation order and the output selection.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
+pub from Rattle.dense_codec.specs use Bytes, Matrix
+from Rattle.dense_codec.specs use matrix
+from Rattle.checkpoint.specs use pack
+from Rattle.optim_packet.specs use Optimized
+pub from Rattle.tape.specs use Node
+from Rattle.tape.specs use input, Applied, empty, backward, at
+from RattleOwnership.References use RefValue
+from native.Bool use ltb, eqb
+pub from native.List use drop
+from native.List use length, take, get_or
+from std.Bool use Bool, false, true, cond, ◌||◌
+from std.List use List, ◌∷◌, [], ◌++◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub Rest : Type 0
+Rest = RefValue Bytes
+
+abbrev pub Frame : List Node → Node → Bytes → Bytes → Type 0
+Frame nodes z raw tail =
+    (op : ℕ) × (flags : ℕ) × (a : ℕ) × (aa : ℕ) × (b : ℕ) × (bb : ℕ)
+    × (c : ℕ) × (cc : ℕ) × (d : ℕ) × (dd : ℕ)
+    × (take 10 raw ≡ [ op, flags, a, aa, b, bb, c, cc, d, dd ])
+    × (let i = a + aa * 256 in
+       let j = b + bb * 256 in
+       let m = c + cc * 256 in
+       let n = d + dd * 256 in
+       let size = m * n * 8 in
+       (flags ≤ 3) × (1 ≤ m) × (m ≤ 4096) × (1 ≤ n) × (n ≤ 4096)
+       × (((op ≡ 0) × (i ≡ 0) × (j ≡ 0) × (10 + size ≤ length raw)
+           × (z ≡ input (matrix (take size (drop 10 raw)) m n) flags)
+           × (tail ≡ drop (10 + size) raw))
+          ⊎ (Applied nodes op i j m n flags z × (tail ≡ drop 10 raw))))
+
+mod _ (raw : Bytes) where
+  abbrev pub Trace : ℕ → List Node → Bytes → Type 0
+  Trace zero nodes tail = (nodes ≡ []) × (raw ≡ tail)
+  Trace (suc i) nodes tail =
+      (prev : List Node) × (rest : Bytes) × (z : Node)
+      × Trace i prev rest × Frame prev z rest tail × (nodes ≡ prev ++ [ z ])
+
+abbrev pub Gradients : List Node → Bytes → Bool → List Matrix → Type 0
+Gradients nodes tail false gs = (length tail ≡ 0) × (gs ≡ [])
+Gradients nodes tail true gs =
+    let target = (at nodes (length nodes - 1)).5 in
+    (length tail ≡ target.0 * target.1 * 8)
+    × (gs ≡ backward nodes (matrix tail target.0 target.1))
+
+abbrev pub primal : Bytes → Node → Bytes
+primal out node = cond (eqb node.3 1 || eqb node.3 3) (out ++ pack node.5.2) out
+
+abbrev pub emit : Bytes → Node → List Matrix → ℕ → Bytes
+emit out node gs i = let prefix = primal out node in
+    cond (ltb node.3 2) prefix (prefix ++ pack (get_or gs i empty).2)
+
+mod _ (nodes : List Node) (gs : List Matrix) where
+  abbrev pub response : ℕ → Bytes
+  response zero = []
+  response (suc i) = emit (response i) (at nodes i) gs i
+
+abbrev pub Graph : Bytes → Bytes → Type 0
+Graph packet out =
+    (lo : ℕ) × (hi : ℕ) × (reverse : ℕ)
+    × (take 8 packet ≡ [ 71, 82, 70, 49, lo, hi, reverse, 0 ])
+    × (let count = lo + hi * 256 in
+        (1 ≤ count) × (count ≤ 4096) × (reverse ≤ 1)
+        × (nodes : List Node) × (tail : Bytes) × (gs : List Matrix)
+        × (length nodes ≡ count)
+        × Trace (drop 8 packet) count nodes tail
+        × Gradients nodes tail (ltb 0 reverse) gs
+        × (out ≡ response nodes gs (length nodes)))
+
+abbrev pub Evaluated : Bytes → Bytes → Type 0
+Evaluated packet out = Graph packet out ⊎ Optimized packet out

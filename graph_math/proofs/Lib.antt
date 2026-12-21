@@ -1,0 +1,27 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, suc
+from Rattle.graph_math.crate.needs use mapped-loop-i-preserved-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.linalg.specs use Float, zero_f
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append
+from std.List use List
+from std.Option use some, some-injective
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+found : (xs : List Float) (i : ℕ) (v : Float)
+    → get_elem? xs i ≡ some v → get_or xs i zero_f ≡ v
+found xs i v at = some-injective _ _
+    (sym (get_elem?-eq-get_or xs zero_f (at_bound xs i at)) ∙ at)
+
+pub mapped-loop-i-preserved {𝓁} : mapped-loop-i-preserved-goal {𝓁}
+mapped-loop-i-preserved known =
+    let old = known.loop-i in
+    let next : known.i.result ≡ suc old.i = omega only known.i.is in
+    let x = found known.args.xs.now old.i known.element-xs.value known.element-xs.is in
+    let y = found known.args.ys.now old.i known.element-ys.value known.element-ys.is in
+    let value = known.scalar-z.ensures.sound _ known.in-Some.is in
+    (omega only (known.i.is, known.loop-i-test.is),
+     rw (next, x, y, known.push.ensures.value, value, old.invariant.1))

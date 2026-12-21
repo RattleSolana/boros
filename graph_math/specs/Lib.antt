@@ -1,0 +1,118 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- All products and cotangents are fixed binary64 recurrences.
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌
+pub from Rattle.boros.specs use Matrix, Float
+from Rattle.boros.specs use product
+from Rattle.backward.specs use row_sum, relu_grad
+from Rattle.objective.specs use normalized
+from Rattle.linalg.specs use zero_f, filled, transpose, relu_all, broadcast_rows, sum, zip_add, zip_mul, zip_sub
+from Rattle.core.specs.Numbers.Elementary.Models.Exp use exp64, tanh
+from Rattle.core.specs.Numbers.Elementary.Models.Log use ln64
+from RattleIeee.Arithmetic use add, div, sqrt
+from RattleIeee.Float use binary64, fin, neg, canonicalize as c
+from RattleIntegers.Integer use pos
+from native.Bool use eqb
+from native.List use length, get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev one : Float
+one = fin false 1 (pos 0)
+
+abbrev pub point : ℕ → Float → Float → Float
+point op x y =
+    cond (eqb op 5) (div binary64 (c x) (c y)) (
+    cond (eqb op 14) (exp64 x) (
+    cond (eqb op 15) (ln64 x) (
+    cond (eqb op 16) (sqrt binary64 (c x)) (
+    cond (eqb op 17) (tanh x) (
+    cond (eqb op 18) (div binary64 one (add binary64 one (exp64 (neg x)))) (neg x))))))
+
+mod _ (op : ℕ) (xs ys : List Float) where
+  abbrev pub mapped : ℕ → List Float
+  mapped zero = []
+  mapped (suc i) = mapped i ++ [ point op (get_or xs i zero_f) (get_or ys i zero_f) ]
+
+abbrev pub pointwise : ℕ → Matrix → Matrix → Matrix
+pointwise op x y = (x.0, x.1, mapped op x.2 y.2 (length x.2))
+
+abbrev pub fill : Matrix → Float → Matrix
+fill x value = (x.0, x.1, filled (x.0 * x.1) value)
+
+abbrev pub plus : Matrix → Matrix → Matrix
+plus x y = (x.0, x.1, zip_add x.2 y.2)
+
+abbrev minus : Matrix → Matrix → Matrix
+minus x y = (x.0, x.1, zip_sub x.2 y.2)
+
+abbrev times : Matrix → Matrix → Matrix
+times x y = (x.0, x.1, zip_mul x.2 y.2)
+
+abbrev mm : Matrix → Matrix → Matrix
+mm x y = (x.0, y.1, product x y)
+
+abbrev flip : Matrix → Matrix
+flip x = (x.1, x.0, transpose x.0 x.1 x.2)
+
+abbrev expand : Matrix → ℕ → Matrix
+expand x m = (m, x.1, broadcast_rows m x.2)
+
+abbrev negative : Matrix → Matrix
+negative x = pointwise 19 x x
+
+abbrev pub forward : ℕ → Matrix → Matrix → ℕ → ℕ → Matrix
+forward op x y m n =
+    cond (eqb op 1) (plus x y) (
+    cond (eqb op 2) (minus x y) (
+    cond (eqb op 3) (times x y) (
+    cond (eqb op 4) (mm x y) (
+    cond (eqb op 5) (pointwise 5 x y) (
+    cond (eqb op 6) (x.0, x.1, relu_all x.2) (
+    cond (eqb op 7) (flip x) (
+    cond (eqb op 8) (m, n, x.2) (
+    cond (eqb op 9) (1, 1, filled (1 * 1) (sum x.2)) (
+    cond (eqb op 10) (expand x m) (
+    cond (eqb op 11) (row_sum x) (
+    cond (eqb op 12) (normalized x false) (
+    cond (eqb op 13) (normalized x true) (pointwise op x x)))))))))))))
+
+abbrev pub repeated : Matrix → Matrix
+repeated x = flip (expand (row_sum (flip x)) x.1)
+
+abbrev pub softmax_vjp : Matrix → Matrix → Matrix
+softmax_vjp z g = times z (minus g (repeated (times g z)))
+
+abbrev pub log_vjp : Matrix → Matrix → Matrix
+log_vjp x g = minus g (times (normalized x false) (repeated g))
+
+abbrev pub activation_vjp : Matrix → Matrix → Bool → Matrix
+activation_vjp z g true = times (times g z) (minus (fill z one) z)
+activation_vjp z g false = times g (minus (fill z one) (times z z))
+
+abbrev pub left : ℕ → Matrix → Matrix → Matrix → Matrix → Matrix
+left op x y z g =
+    cond (eqb op 1) g (
+    cond (eqb op 2) g (
+    cond (eqb op 3) (times g y) (
+    cond (eqb op 4) (mm g (flip y)) (
+    cond (eqb op 5) (pointwise 5 g y) (
+    cond (eqb op 6) (relu_grad x g) (
+    cond (eqb op 7) (flip g) (
+    cond (eqb op 8) (x.0, x.1, g.2) (
+    cond (eqb op 9) (fill x (get_or g.2 0 zero_f)) (
+    cond (eqb op 10) (row_sum g) (
+    cond (eqb op 11) (expand g x.0) (
+    cond (eqb op 12) (softmax_vjp z g) (
+    cond (eqb op 13) (log_vjp x g) (
+    cond (eqb op 14) (times g z) (
+    cond (eqb op 15) (pointwise 5 g x) (
+    cond (eqb op 16) (pointwise 5 g (plus z z)) (
+    cond (eqb op 17) (activation_vjp z g false) (
+    cond (eqb op 18) (activation_vjp z g true) (negative g))))))))))))))))))
+
+abbrev pub right : ℕ → Matrix → Matrix → Matrix → Matrix → Matrix
+right op x y z g =
+    cond (eqb op 1) g (
+    cond (eqb op 2) (negative g) (
+    cond (eqb op 3) (times g x) (
+    cond (eqb op 4) (mm (flip x) g) (negative (times (pointwise 5 g y) z)))))

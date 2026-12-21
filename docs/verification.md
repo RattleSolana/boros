@@ -10,6 +10,8 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//linalg`](../linalg/src/lib.rt) | Shape and numerical predicates, checked buffer copies, scalar dot, scalar and grouped SIMD row-major matmul, layouts, pointwise arithmetic, reductions, SGD, Linear forward and repeated training |
 | [`//objective`](../objective/src/lib.rt) | Row-wise softmax, log-softmax, cross-entropy and the logit gradient in ordered binary64 arithmetic |
 | [`//optim`](../optim/src/lib.rt) | One update of an immutable parameter, velocity, or first and second moments with supplied correction divisors |
+| [`//graph_math`](../graph_math/src/lib.rt) and [`//tape`](../tape/src/lib.rt) | Forward formulas, vector-Jacobian products and reverse accumulation in a specified binary64 order, including multiple paths to a shared node |
+| [`//examples/graph`](../examples/graph/README.md) | Graph evaluation with selected values and gradients, or a complete optimizer update, from the input bytes through EOF to the emitted bytes |
 | [`//dense`](../dense/src/lib.rt) | Predictions and simultaneous updates of a stack using the original forward weights |
 | [`//dense_codec`](../dense_codec/src/lib.rt) | Framed binary64 values and slots, byte-to-feature conversion and exact emitted state |
 | [`//examples/dense_net` and companion programs](../examples/dense_net/README.md) | On success, the training request fixes the complete returned state. Verification checks every proposed byte and diagnosis reports the exact XOR mask. Inference supports normalized predictions and checked u16 class decisions |
@@ -79,7 +81,7 @@ The [thread benchmark](../benchmark/threads/README.md) is a separate proof-enabl
 
 ## What remains experimental
 
-The `nn` API, other `kernel` algorithms including `dot_wide`, the dynamic tape, Adam, `nn::Mlp`, normalization, callbacks, ordinary-file model persistence, cross-framework benchmarks and experimental example binaries run with proofs disabled. Their tests exercise real compiled code. A call into a library that also passes a proof-enabled build does not grant the unproved program the same theorem. Avoid untrusted input and special files. Use the recoverable interfaces in [the API guide](api.md) for supported inputs.
+The older Rattle `nn` API, other `kernel` algorithms including `dot_wide`, the tape and Adam implementation in `nn`, `nn::Mlp`, normalization, callbacks, ordinary-file model persistence, cross-framework benchmarks and experimental example binaries run with proofs disabled. Their tests exercise real compiled code. A call into a library that also passes a proof-enabled build does not grant the unproved program the same theorem. Avoid untrusted input and special files. Use the recoverable interfaces in [the API guide](api.md) for supported inputs.
 
 ## Reproducing the checks
 
