@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""NCHW operators expressed with indexed gather, checked GEMM and reductions."""
+"""Signal and image operators using indexed gather, checked GEMM and reductions."""
 
 from array import array
 from functools import lru_cache
@@ -266,3 +266,87 @@ def adaptive_avg_pool2d(input, output_size):
         patch = x._route((size, width), offsets.tobytes())
         outputs.append(patch.sum(1) / Tensor(divisors))
     return _join(outputs, shape)
+
+
+def single(value, name, *, low=1):
+    dims = (value,) if type(value) is int else value
+    require(type(dims) in (list, tuple) and len(dims) == 1, f"expected a single {name}")
+    return (integer(name, dims[0], low, 4096),)
+
+
+def _signal(input):
+    x = as_tensor(input)
+    require(isinstance(x, Tensor) and x.ndim in (2, 3), "expected (C, L) or (N, C, L) input")
+    return x
+
+
+def pad_input(input, padding, mode, kernel, dilation):
+    """Gather nonzero padding, including repeated edges in the gradient."""
+    x = as_tensor(input)
+    dims = len(kernel)
+    require(isinstance(x, Tensor) and x.ndim in (dims+1, dims+2),
+            "expected channels, spatial dimensions and an optional batch")
+    for i, (size, spacing) in enumerate(zip(kernel, dilation, strict=True)):
+        if padding == "same":
+            total = (size-1)*spacing
+            left, right = total//2, total-total//2
+        else:
+            left = right = 0 if padding == "valid" else padding[i]
+        if not (left or right):
+            continue
+        axis = i-dims
+        n = x.shape[axis]
+        require(n + left + right <= 4096, "materialized padded length exceeds 4,096")
+        positions = range(-left, n+right)
+        if mode == "reflect":
+            require(max(left, right) < n, "reflection padding must be shorter than the input")
+            ids = [abs(j) if j < n else 2*n-2-j for j in positions]
+        elif mode == "replicate":
+            ids = [max(0, min(j, n-1)) for j in positions]
+        else:
+            require(mode == "circular" and max(left, right) <= n,
+                    "circular padding may wrap at most once")
+            ids = [j % n for j in positions]
+        x = x.index_select(axis, ids)
+    return x
+
+
+def conv1d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
+    """Cross-correlate (N,C,L) or (C,L) using one-row image patches."""
+    require(isinstance(weight, Tensor) and weight.ndim == 3, "expected a rank-3 filter")
+    require(bias is None or isinstance(bias, Tensor), "expected a numeric bias")
+    if isinstance(padding, str):
+        require(padding in ("same", "valid"), "expected same, valid or numeric padding")
+    else:
+        padding = (0, *single(padding, "padding", low=0))
+    out = conv2d(_signal(input).unsqueeze(-2), weight.unsqueeze(-2), bias,
+                 (1, *single(stride, "stride")), padding, (1, *single(dilation, "dilation")), groups)
+    return out.squeeze(-2)
+
+
+def _pool1d(input, kernel_size, stride, padding, ceil_mode, maximum, dilation=1,
+            return_indices=False, count_include_pad=True):
+    require(all(type(v) is bool for v in (ceil_mode, return_indices, count_include_pad)),
+            "expected boolean pooling options")
+    result = _pool(_signal(input).unsqueeze(-2), (1, *single(kernel_size, "kernel size")),
+                   None if stride is None else (1, *single(stride, "stride")),
+                   (0, *single(padding, "padding", low=0)), (1, *single(dilation, "dilation")),
+                   ceil_mode, maximum, return_indices, count_include_pad)
+    if return_indices:
+        return result[0].squeeze(-2), result[1].squeeze(-2)
+    return result.squeeze(-2)
+
+
+def max_pool1d(input, kernel_size, stride=None, padding=0, dilation=1,
+               ceil_mode=False, return_indices=False):
+    return _pool1d(input, kernel_size, stride, padding, ceil_mode, True, dilation, return_indices)
+
+
+def avg_pool1d(input, kernel_size, stride=None, padding=0, ceil_mode=False, count_include_pad=True):
+    return _pool1d(input, kernel_size, stride, padding, ceil_mode, False,
+                   count_include_pad=count_include_pad)
+
+
+def adaptive_avg_pool1d(input, output_size):
+    size = (1, *single(output_size, "output size"))
+    return adaptive_avg_pool2d(_signal(input).unsqueeze(-2), size).squeeze(-2)

@@ -11,10 +11,14 @@ from .._mask import Mask
 from ..data import integer, number
 from ._attention import scaled_dot_product_attention as scaled_dot_product_attention
 from ._spatial import (
+    adaptive_avg_pool1d as adaptive_avg_pool1d,
     adaptive_avg_pool2d as adaptive_avg_pool2d,
+    avg_pool1d as avg_pool1d,
     avg_pool2d as avg_pool2d,
+    conv1d as conv1d,
     conv2d as conv2d,
     fold as fold,
+    max_pool1d as max_pool1d,
     max_pool2d as max_pool2d,
     unfold as unfold,
 )

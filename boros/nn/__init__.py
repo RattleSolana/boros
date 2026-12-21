@@ -6,10 +6,10 @@ import math
 
 from boros_run.records import require
 from ..data import integer, number
-from ..tensor import Tensor, _random, _RNG, as_tensor, ones, randn, zeros
+from ..tensor import Tensor, _options, _random, _RNG, as_tensor, ones, randn, zeros
 from . import functional as F
 from . import utils as utils
-from ._spatial import pair as _pair
+from ._spatial import pad_input as _pad_input, pair as _pair, single as _single
 
 IncompatibleKeys = namedtuple("IncompatibleKeys", "missing_keys unexpected_keys")
 
@@ -381,26 +381,28 @@ class Embedding(Module):
         return f"{self.num_embeddings}, {self.embedding_dim}, padding_idx={self.padding_idx}"
 
 
-class Conv2d(Module):
-    """NCHW cross-correlation with OIHW weights and zero padding."""
-
-    def __init__(self, in_channels, out_channels, kernel_size, stride=1, padding=0,
-                 dilation=1, groups=1, bias=True, padding_mode="zeros"):
+class _Conv(Module):
+    def __init__(self, in_channels, out_channels, kernel_size, stride, padding,
+                 dilation, groups, bias, dimensions, padding_mode):
         super().__init__()
-        require(padding_mode == "zeros", "only zero padding is supported")
+        require(type(bias) is bool, "bias must be boolean")
+        require(padding_mode in ("zeros", "reflect", "replicate", "circular"),
+                "unsupported padding mode")
+        self.padding_mode = padding_mode
         self.in_channels = integer("input channels", in_channels, 1, 4096)
         self.out_channels = integer("output channels", out_channels, 1, 4096)
         self.groups = integer("groups", groups, 1, in_channels)
         require(in_channels % groups == out_channels % groups == 0,
                 "groups must divide the input and output channel counts")
-        self.kernel_size = _pair(kernel_size, "kernel size")
-        self.stride = _pair(stride, "stride")
-        self.dilation = _pair(dilation, "dilation")
+        self.kernel_size = dimensions(kernel_size, "kernel size")
+        self.stride = dimensions(stride, "stride")
+        self.dilation = dimensions(dilation, "dilation")
         if padding in ("valid", "same"):
-            require(padding != "same" or self.stride == (1, 1), "same padding requires stride one")
+            require(padding != "same" or all(s == 1 for s in self.stride),
+                    "same padding requires stride one")
             self.padding = padding
         else:
-            self.padding = _pair(padding, "padding", low=0)
+            self.padding = dimensions(padding, "padding", low=0)
         shape = (out_channels, in_channels // groups, *self.kernel_size)
         size = integer("filter size", math.prod(shape[1:]), 1, 4096)
         limit = 1.0 / math.sqrt(size)
@@ -411,14 +413,39 @@ class Conv2d(Module):
         self.weight = Parameter(_random(shape, draw))
         self.bias = Parameter(_random((out_channels,), draw)) if bias else None
 
-    def forward(self, input):
-        return F.conv2d(input, self.weight, self.bias, self.stride, self.padding,
-                        self.dilation, self.groups)
-
     def extra_repr(self):
+        mode = "" if self.padding_mode == "zeros" else f", padding_mode={self.padding_mode!r}"
         return (f"{self.in_channels}, {self.out_channels}, kernel_size={self.kernel_size}, "
                 f"stride={self.stride}, padding={self.padding}, dilation={self.dilation}, "
-                f"groups={self.groups}, bias={self.bias is not None}")
+                f"groups={self.groups}, bias={self.bias is not None}{mode}")
+
+    def forward(self, input):
+        padding = self.padding
+        if self.padding_mode != "zeros":
+            input = _pad_input(input, padding, self.padding_mode, self.kernel_size, self.dilation)
+            padding = 0
+        fn = F.conv1d if len(self.kernel_size) == 1 else F.conv2d
+        return fn(input, self.weight, self.bias, self.stride, padding, self.dilation, self.groups)
+
+
+class Conv1d(_Conv):
+    """NCL cross-correlation with (output, input per group, length) weights."""
+
+    def __init__(self, in_channels, out_channels, kernel_size, stride=1, padding=0,
+                 dilation=1, groups=1, bias=True, padding_mode="zeros", device=None, dtype=None):
+        _options(dtype, device)
+        super().__init__(in_channels, out_channels, kernel_size, stride, padding,
+                         dilation, groups, bias, _single, padding_mode)
+
+
+class Conv2d(_Conv):
+    """NCHW cross-correlation with OIHW weights."""
+
+    def __init__(self, in_channels, out_channels, kernel_size, stride=1, padding=0,
+                 dilation=1, groups=1, bias=True, padding_mode="zeros", device=None, dtype=None):
+        _options(dtype, device)
+        super().__init__(in_channels, out_channels, kernel_size, stride, padding,
+                         dilation, groups, bias, _pair, padding_mode)
 
 
 class Unfold(Module):
@@ -441,6 +468,58 @@ class Fold(Unfold):
     def forward(self, input):
         return F.fold(input, self.output_size, self.kernel_size, self.dilation,
                       self.padding, self.stride)
+
+
+class _Pool1d(Module):
+    def __init__(self, kernel_size, stride, padding, ceil_mode):
+        super().__init__()
+        self.kernel_size = _single(kernel_size, "kernel size")
+        self.stride = self.kernel_size if stride is None else _single(stride, "stride")
+        self.padding = _single(padding, "padding", low=0)
+        require(self.padding[0] <= self.kernel_size[0]//2, "pool padding exceeds half the kernel")
+        require(type(ceil_mode) is bool, "ceil_mode must be boolean")
+        self.ceil_mode = ceil_mode
+
+    def extra_repr(self):
+        fields = ("kernel_size", "stride", "padding", "dilation", "ceil_mode",
+                  "return_indices", "count_include_pad")
+        return ", ".join(f"{k}={getattr(self, k)}" for k in fields if hasattr(self, k))
+
+
+class MaxPool1d(_Pool1d):
+    def __init__(self, kernel_size, stride=None, padding=0, dilation=1,
+                 return_indices=False, ceil_mode=False):
+        super().__init__(kernel_size, stride, padding, ceil_mode)
+        self.dilation = _single(dilation, "dilation")
+        require(type(return_indices) is bool, "return_indices must be boolean")
+        self.return_indices = return_indices
+
+    def forward(self, input):
+        return F.max_pool1d(input, self.kernel_size, self.stride, self.padding,
+                            self.dilation, self.ceil_mode, self.return_indices)
+
+
+class AvgPool1d(_Pool1d):
+    def __init__(self, kernel_size, stride=None, padding=0, ceil_mode=False, count_include_pad=True):
+        super().__init__(kernel_size, stride, padding, ceil_mode)
+        require(type(count_include_pad) is bool, "count_include_pad must be boolean")
+        self.count_include_pad = count_include_pad
+
+    def forward(self, input):
+        return F.avg_pool1d(input, self.kernel_size, self.stride, self.padding,
+                            self.ceil_mode, self.count_include_pad)
+
+
+class AdaptiveAvgPool1d(Module):
+    def __init__(self, output_size):
+        super().__init__()
+        self.output_size = _single(output_size, "output size")
+
+    def extra_repr(self):
+        return f"output_size={self.output_size}"
+
+    def forward(self, input):
+        return F.adaptive_avg_pool1d(input, self.output_size)
 
 
 class MaxPool2d(Module):

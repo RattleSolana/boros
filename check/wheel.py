@@ -115,6 +115,7 @@ def test(tmp, verified, interpreter, archive):
     assert "Held-out accuracy" in spiral
     command([python, "-I", "-B", ROOT / "check/checkpoints.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/vision.py"], tmp)
+    command([python, "-I", "-B", ROOT / "check/conv1d.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/attention.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/transport.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/session.py"], tmp)

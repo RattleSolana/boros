@@ -79,6 +79,7 @@ assert x.grad is None
 | Masks | `Mask`, `dtype=b.bool`, `eq`, `ne`, ordered comparisons, boolean indexing, `tril`, `triu`, `masked_fill` |
 | [Recurrent networks](recurrent.md) | `RNN`, `GRU`, `LSTM` and their cells, including bidirectional stacks and LSTM projections |
 | Attention | `nn.functional.scaled_dot_product_attention`, `MultiheadAttention`, `TransformerEncoderLayer`, `TransformerDecoderLayer`, `TransformerEncoder`, `TransformerDecoder`, `Transformer` |
+| [Signals](conv1d.md) | `Conv1d`, `MaxPool1d`, `AvgPool1d`, `AdaptiveAvgPool1d` |
 | Images | `Conv2d`, `MaxPool2d`, `AvgPool2d`, `AdaptiveAvgPool2d`, `Unfold`, `Fold` |
 | Layers | `Linear`, `Embedding`, `LayerNorm` over trailing axes, `BatchNorm1d`, `BatchNorm2d`, `GroupNorm`, `Dropout`, `Flatten`, `Identity`, `ReLU`, `Tanh`, `Sigmoid`, `SiLU`, tanh-approximate `GELU`, `Softmax`, `LogSoftmax` |
 | Losses | `NLLLoss`, `MSELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss` with indices or dense targets and optional label smoothing. Reductions are `mean`, `sum` and `none` |
@@ -124,7 +125,7 @@ for x, y in loader:
 
 Each new iterator advances the epoch. To reconstruct a saved position directly, call `loader.iter_epoch(epoch, start_batch=offset)` with zero-based indices. Save the next cursor with [the training snapshot](weights.md#resume-between-updates) and keep the same dataset, batch size, seed and `drop_last` setting. Iterating from a cursor does not advance the automatic counter. The single-process loader also accepts custom datasets with `__len__` and `__getitem__`, a custom `collate_fn`, `Subset` and integer-length `random_split`.
 
-The [Optdigits CNN](../examples/cnn/README.md) uses (batch, channels, height, width) images and (output channels, input channels per group, height, width) filters. `Conv2d` accepts stride, dilation, groups and zero padding. `padding="same"` requires unit stride. Filter and pooling windows support up to 4,096 elements per row. Convolution materializes patches, so the total graph limit can require smaller batches. `MaxPool2d` ignores padding and returns the first tied pixel. Its optional indices are detached offsets within the channel. `BatchNorm1d` and `BatchNorm2d` use population variance for training and update the running variance with the sample correction. Use `model.eval()` for inference.
+The [Optdigits CNN](../examples/cnn/README.md) uses (batch, channels, height, width) images and (output channels, input channels per group, height, width) filters. `Conv2d` accepts stride, dilation, groups and the padding modes `zeros`, `reflect`, `replicate` and `circular`. Nonzero modes materialize the padded axes, which must fit 4,096. `padding="same"` requires unit stride. Filter and pooling windows support up to 4,096 elements per row. Convolution materializes patches, so the total graph limit can require smaller batches. `MaxPool2d` ignores padding and returns the first tied pixel. Its optional indices are detached offsets within the channel. `BatchNorm1d` and `BatchNorm2d` use population variance for training and update the running variance with the sample correction. Use `model.eval()` for inference.
 
 ## Attend to a sequence
 

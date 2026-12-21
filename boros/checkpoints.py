@@ -64,15 +64,18 @@ def _structure(model):
                         "p", "eps", "approximate", "start_dim", "end_dim", "reduction",
                         "label_smoothing", "num_embeddings", "embedding_dim", "padding_idx",
                         "in_channels", "out_channels", "kernel_size", "stride", "padding",
-                        "dilation", "groups", "ceil_mode", "return_indices", "count_include_pad",
-                        "divisor_override", "output_size", "num_features", "momentum",
-                        "track_running_stats", "affine", "num_groups", "num_channels",
+                        "padding_mode", "dilation", "groups", "ceil_mode", "return_indices",
+                        "count_include_pad", "divisor_override", "output_size", "num_features",
+                        "momentum", "track_running_stats", "affine", "num_groups", "num_channels",
                         "embed_dim", "num_heads", "kdim", "vdim", "dropout", "batch_first",
                         "add_zero_attn", "norm_first", "activation_name", "num_layers",
                         "d_model", "nhead", "ignore_index", "input_size", "hidden_size",
                         "nonlinearity", "bidirectional", "proj_size"):
                 if hasattr(module, key):
                     value = getattr(module, key)
+                    # Older Conv2d snapshots always implied zero padding.
+                    if key == "padding_mode" and value == "zeros" and kind.__name__ == "Conv2d":
+                        continue
                     if key == "ignore_index" and value == -100:
                         continue
                     if key == "dropout" and type(value) is not float:

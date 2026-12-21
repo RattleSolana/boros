@@ -49,10 +49,25 @@ class Images(TestCase):
         self.assertEqual(x.grad.tolist(), [[[2, 2]], [[4, 4]]])
         self.assertEqual(w.grad.tolist(), [[[[5]]], [[[-5]]]])
 
+    def test_padded_boundaries(self):
+        for mode, value, counts in (("reflect", 27, [[1, 2], [2, 4]]),
+                                    ("circular", 27, [[1, 2], [2, 4]]),
+                                    ("replicate", 18, [[4, 2], [2, 1]])):
+            layer = nn.Conv2d(1, 1, 3, bias=False, padding=1, padding_mode=mode)
+            layer.load_state_dict({"weight": b.ones(1, 1, 3, 3)})
+            x = b.tensor([[[1, 2], [3, 4]]], requires_grad=True)
+            corner = layer(x)[0, 0, 0]
+            corner.backward()
+            self.assertEqual(corner.item(), value)
+            self.assertEqual(x.grad.tolist(), [counts])
+
     def test_reject(self):
         x = b.ones(1, 2, 4, 4)
         for fn in (lambda: nn.Conv2d(3, 4, 2, groups=2),
                    lambda: nn.Conv2d(1, 1, 2, 2, padding="same"),
+                   lambda: nn.Conv2d(1, 1, 3, device="cuda"),
+                   lambda: nn.Conv2d(1, 1, 3, padding_mode="unknown"),
+                   lambda: nn.Conv2d(2, 1, 3, padding=(4, 0), padding_mode="reflect")(x),
                    lambda: F.conv2d(x, b.ones(1, 1, 1, 1)),
                    lambda: F.conv2d(x, b.ones(1, 2, 1, 1), padding=2000),
                    lambda: F.max_pool2d(x, 3, padding=2),
@@ -88,8 +103,8 @@ class Images(TestCase):
         self.assertEqual(layer.num_batches_tracked.item(), 0)
 
     def test_resume(self):
-        def make(padding=1):
-            m = nn.Sequential(nn.Conv2d(1, 2, 3, padding=padding), nn.BatchNorm2d(2),
+        def make(padding=1, mode="zeros"):
+            m = nn.Sequential(nn.Conv2d(1, 2, 3, padding=padding, padding_mode=mode), nn.BatchNorm2d(2),
                               nn.ReLU(), nn.Dropout(.3), nn.AdaptiveAvgPool2d(1))
             return m, b.optim.Adam(m.parameters())
 
@@ -113,6 +128,8 @@ class Images(TestCase):
             self.assertEqual(b.save_checkpoint(Path(tmp) / "resumed", *other), expected)
             with self.assertRaises(ValueError):
                 b.load_checkpoint(first, *make(0), expect=head)
+            with self.assertRaises(ValueError):
+                b.load_checkpoint(first, *make(mode="circular"), expect=head)
 
 
 class Batches(TestCase):

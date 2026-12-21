@@ -24,6 +24,17 @@ def spatial(compare, cases):
          lambda t, v, k: t.nn.functional.conv2d(v, k, padding="valid"))
     test("tiled", [torch.randn(9, 2, 23, 21), torch.randn(4, 2, 3, 3)],
          lambda t, v, k: t.nn.functional.conv2d(v, k, padding=1))
+    for mode in ("reflect", "replicate", "circular"):
+        for value, pads, dilation in ((x[0], "same", (1, 3)), (x, (1, 2), (2, 1))):
+            layer = b.nn.Conv2d(4, 8, (4, 2), groups=2, padding_mode=mode, padding=pads,
+                                dilation=dilation, device="cpu", dtype=b.float64)
+            ref = torch.nn.Conv2d(4, 8, (4, 2), groups=2, padding_mode=mode, padding=pads,
+                                  dilation=dilation)
+            layer.load_state_dict({k: v.tolist() for k, v in ref.state_dict().items()})
+            test(("padding", mode, pads), [value], lambda _, t, op=layer: op(t),
+                 lambda _, t, op=ref: op(t))
+            for name, parameter in layer.named_parameters():
+                compare(parameter.grad, ref.get_parameter(name).grad, (mode, name))
     for ceil in (True, False):
         for include in (True, False):
             test("average", [x], lambda t, v, c=ceil, i=include:
