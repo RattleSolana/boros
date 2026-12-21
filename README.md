@@ -60,7 +60,7 @@ assert model.verify(x, y)
 print(model.predict(x))  # [0, 1, 1, 0]
 ```
 
-For custom models, use [`boros.nn` and autograd](docs/autograd.md). The [spiral classifier](examples/graph/spirals.py) shares a layer across two paths. You can [exchange weights with PyTorch and Candle](docs/weights.md) through SafeTensors.
+For custom models, use [`boros.nn` and autograd](docs/autograd.md). Try a [spiral classifier](examples/graph/spirals.py) with shared weights or [predict the next character category with a GRU](docs/recurrent.md). You can [exchange weights with PyTorch and Candle](docs/weights.md) through SafeTensors.
 
 ## Reproduce a result
 

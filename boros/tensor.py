@@ -38,6 +38,17 @@ def _args(dims):
 def _read(data):
     if isinstance(data, Tensor):
         return data.shape, data._node.read()
+    np = layout.numpy_array(data)
+    if np is not None and data.dtype.kind in "fiu":
+        dims = data.shape
+        # Validate the owned snapshot, never a second read of mutable user data.
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            raw = np.asarray(data, dtype="<f8", order="C").tobytes()
+        values = np.frombuffer(raw, dtype="<f8")
+        require(values.size == math.prod(dims), "wrong array length")
+        number("tensor element", values.min())
+        number("tensor element", values.max())
+        return dims, raw
     if hasattr(data, "tolist"):
         data = data.tolist()
     values = array("d")
@@ -232,16 +243,10 @@ class Tensor:
 
     def numpy(self):
         """Return an independent NumPy array. NumPy is optional."""
-        import numpy as np
-        return np.frombuffer(self._node.read(), dtype="<f8").reshape(self.shape).copy()
+        return self.__array__()
 
     def __array__(self, dtype=None, copy=None):
-        import numpy as np
-        values = np.frombuffer(self._node.read(), dtype="<f8").reshape(self.shape)
-        if copy is False:
-            require(dtype is None or dtype == values.dtype, "a dtype conversion requires a copy")
-            return values
-        return values.astype(values.dtype if dtype is None else dtype, copy=True)
+        return layout.numpy_export(self._node.read(), self.shape, "<f8", dtype, copy)
 
     def backward(self, gradient=None, *, retain_graph=False):
         """Accumulate a vector-Jacobian product in all reachable tracked leaves."""
@@ -760,7 +765,7 @@ def as_tensor(data, *, dtype=None, device=None):
 
 
 def from_numpy(array):
-    """Copy a NumPy array into a binary64 leaf."""
+    """Copy a NumPy array into a binary64 leaf or a boolean mask."""
     return tensor(array)
 
 

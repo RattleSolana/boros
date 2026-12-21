@@ -20,17 +20,20 @@ LIMIT = 2.0**500
 
 
 def integer(name, value, low, high):
-    require(type(value) is int and low <= value <= high, f"{name} must be in {low}..{high}")
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError(f"{name} must be in {low}..{high}")
     return value
 
 
 def number(name, value, low=-LIMIT, high=LIMIT):
-    require(not isinstance(value, bool), f"invalid {name}")
+    if isinstance(value, bool):
+        raise ValueError(f"invalid {name}")
     try:
         x = float(value)
     except (TypeError, OverflowError, ValueError) as exc:
         raise ValueError(f"invalid {name}") from exc
-    require(low <= x <= high, f"{name} must be finite and in [{low:g}, {high:g}]")
+    if not low <= x <= high:
+        raise ValueError(f"{name} must be finite and in [{low:g}, {high:g}]")
     return x
 
 

@@ -36,6 +36,15 @@ class Mask:
     requires_grad = False
 
     def __init__(self, data):
+        np = _layout.numpy_array(data)
+        if np is not None and data.dtype.kind == "b":
+            # A bool view of arbitrary bytes can encode True as e.g. 0xff.
+            dims = data.shape
+            bits = data.astype(np.uint8, order="C").tobytes()
+            require(len(bits) == math.prod(dims), "mask size mismatch")
+            object.__setattr__(self, "shape", dims)
+            object.__setattr__(self, "_bits", bits)
+            return
         if hasattr(data, "tolist"):
             data = data.tolist()
         out = bytearray()
@@ -99,6 +108,13 @@ class Mask:
 
     def tolist(self):
         return self.item() if not self.ndim else memoryview(self._bits).cast("?", self.shape).tolist()
+
+    def numpy(self):
+        """Return an independent NumPy boolean array."""
+        return self.__array__()
+
+    def __array__(self, dtype=None, copy=None):
+        return _layout.numpy_export(self._bits, self.shape, "?", dtype, copy)
 
     def reshape(self, *shape):
         dims = shape[0] if len(shape) == 1 and isinstance(shape[0], (tuple, list)) else shape

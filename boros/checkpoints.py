@@ -59,7 +59,7 @@ def _structure(model):
     for name, module in model.named_modules():
         kind = type(module)
         settings = {}
-        if kind.__module__ in ("boros.nn", "boros.nn._transformer"):
+        if kind.__module__ in ("boros.nn", "boros.nn._transformer", "boros.nn._recurrent"):
             for key in ("in_features", "out_features", "normalized_shape", "dim",
                         "p", "eps", "approximate", "start_dim", "end_dim", "reduction",
                         "label_smoothing", "num_embeddings", "embedding_dim", "padding_idx",
@@ -69,7 +69,8 @@ def _structure(model):
                         "track_running_stats", "affine", "num_groups", "num_channels",
                         "embed_dim", "num_heads", "kdim", "vdim", "dropout", "batch_first",
                         "add_zero_attn", "norm_first", "activation_name", "num_layers",
-                        "d_model", "nhead", "ignore_index"):
+                        "d_model", "nhead", "ignore_index", "input_size", "hidden_size",
+                        "nonlinearity", "bidirectional", "proj_size"):
                 if hasattr(module, key):
                     value = getattr(module, key)
                     if key == "ignore_index" and value == -100:
@@ -77,6 +78,8 @@ def _structure(model):
                     if key == "dropout" and type(value) is not float:
                         continue
                     settings[key] = value.hex() if type(value) is float else value
+        if kind.__module__ == "boros.nn._recurrent":
+            settings["bias"] = module.bias
         children = [(key, names[id(child)]) for key, child in module.named_children()]
         nodes.append((name, kind.__name__, settings, children))
     return digest(encode(nodes))

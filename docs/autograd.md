@@ -77,14 +77,17 @@ assert x.grad is None
 | Indexing | Integers, slices, ellipses, new axes and row lists. `index_select`, `gather`, `scatter_add`, `cat`, `stack` |
 | Arithmetic | `+`, `-`, `*`, `/`, `@`, `bmm`, square, integer powers from −64 to 64, `sum`, `mean`, `var`, `max`, `clamp`, `sqrt`, `exp`, `log` |
 | Masks | `Mask`, `dtype=b.bool`, `eq`, `ne`, ordered comparisons, boolean indexing, `tril`, `triu`, `masked_fill` |
-| Sequences | `nn.functional.scaled_dot_product_attention`, `MultiheadAttention`, `TransformerEncoderLayer`, `TransformerDecoderLayer`, `TransformerEncoder`, `TransformerDecoder`, `Transformer` |
+| [Recurrent networks](recurrent.md) | `RNN`, `GRU`, `LSTM` and their cells, including bidirectional stacks and LSTM projections |
+| Attention | `nn.functional.scaled_dot_product_attention`, `MultiheadAttention`, `TransformerEncoderLayer`, `TransformerDecoderLayer`, `TransformerEncoder`, `TransformerDecoder`, `Transformer` |
 | Images | `Conv2d`, `MaxPool2d`, `AvgPool2d`, `AdaptiveAvgPool2d`, `Unfold`, `Fold` |
 | Layers | `Linear`, `Embedding`, `LayerNorm` over trailing axes, `BatchNorm1d`, `BatchNorm2d`, `GroupNorm`, `Dropout`, `Flatten`, `Identity`, `ReLU`, `Tanh`, `Sigmoid`, `SiLU`, tanh-approximate `GELU`, `Softmax`, `LogSoftmax` |
 | Losses | `NLLLoss`, `MSELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss` with indices or dense targets and optional label smoothing. Reductions are `mean`, `sum` and `none` |
 | Optimizers | `optim.SGD` with optional momentum, `optim.Adam`, `optim.AdamW`. Pass parameters directly or call `settings.bind(parameters)`. One parameter group. Change `optimizer.lr` between steps or use a [learning-rate schedule](schedules.md) |
-| Output | `item()`, `tolist()`, `argmax()`. Optional `numpy()` and `from_numpy()` copy data |
+| Output | `item()`, `tolist()`, `argmax()`. Optional `numpy()` and `from_numpy()` copy numeric tensors and boolean masks |
 
 `nn.Linear(k, n)` stores its weight as `(n, k)` and its bias as `(n,)`. This follows the convention used by [PyTorch Linear](https://docs.pytorch.org/docs/stable/generated/torch.nn.Linear.html). The compact dense trainer stores the transposed weights. `state_dict()` produces detached snapshots. For an in-memory restart, restore both dictionaries with `load_state_dict()`. For transport, [save a training snapshot](weights.md#resume-between-updates) with optimizer state and the Boros random generator. Plain SafeTensors files exchange weights with PyTorch and Candle.
+
+`b.from_numpy(array)` copies a real numeric array into an independent binary64 leaf. Use `b.tensor(array, requires_grad=True)` for a trainable input. Plain NumPy arrays can be strided, reversed or non-native-endian. Boros checks the shape before copying and rejects nonfinite or out-of-range values in the copy. Boolean arrays become detached masks. `x.numpy()` makes a writable copy in the other direction. Changes to either copy never modify the original.
 
 ## Work with repeated indices
 

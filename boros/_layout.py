@@ -5,6 +5,7 @@ from array import array
 from functools import lru_cache
 from itertools import product
 import math
+import sys
 
 from boros_run.records import require
 from .data import integer
@@ -42,6 +43,24 @@ def matrix(dims):
         if total % n == 0 and total // n <= 4096:
             return total // n, n
     raise ValueError("cannot pack this number of elements into a 4,096 by 4,096 matrix")
+
+
+def numpy_array(data):
+    """Recognize plain arrays without importing NumPy or bypassing subclass semantics."""
+    np = sys.modules.get("numpy")
+    if type(data) is getattr(np, "ndarray", None):
+        shape(data.shape)  # Check even a huge broadcast view before copying it.
+        return np
+    return None
+
+
+def numpy_export(raw, shape, storage, dtype, copy):
+    import numpy as np
+    values = np.frombuffer(raw, dtype=storage).reshape(shape)
+    if copy is False:
+        require(dtype is None or dtype == values.dtype, "a dtype conversion requires a copy")
+        return values
+    return values.astype(values.dtype if dtype is None else dtype, copy=True)
 
 
 def strides(dims):
