@@ -334,6 +334,69 @@ class Tensor:
             return self.reshape(shape)
         return self._route(shape, layout.offsets(shape, steps, base))
 
+    def split(self, split_size_or_sections, dim=0):
+        axis = _axis(dim, self.ndim)
+        n = self.shape[axis]
+        if type(split_size_or_sections) is int:
+            size = integer("split size", split_size_or_sections, 1, 2**53)
+            sections = [min(size, n-i) for i in range(0, n, size)]
+        else:
+            sections = [integer("section size", k, 1, n) for k in split_size_or_sections]
+            require(sum(sections) == n, "section lengths do not match the selected dimension")
+        prefix = (slice(None),)*axis
+        pieces = []
+        start = 0
+        for size in sections:
+            pieces.append(self[(*prefix, slice(start, start+size))])
+            start += size
+        return tuple(pieces)
+
+    def chunk(self, chunks, dim=0):
+        chunks = integer("chunks", chunks, 1, 2**53)
+        width = self.shape[_axis(dim, self.ndim)]
+        return self.split((width+chunks-1)//chunks, dim)
+
+    def unbind(self, dim=0):
+        return tuple(t.squeeze(dim) for t in self.split(1, dim))
+
+    def repeat_interleave(self, repeats, dim=None):
+        x = self.flatten() if dim is None else self
+        axis = _axis(dim if dim is not None else 0, x.ndim)
+        length = x.shape[axis]
+        if type(repeats) is int:
+            integer("repetitions", repeats, 1, 4096//length)
+            counts = [repeats]*length
+        else:
+            sizes = as_tensor(repeats)
+            require(isinstance(sizes, Tensor) and not sizes.requires_grad and sizes.shape == (length,),
+                    "expected a detached repetition count per item")
+            counts = []
+            for n in sizes.tolist():
+                require(n.is_integer() and 0 <= n <= 4096, "expected nonnegative integer repetitions")
+                counts.append(int(n))
+            integer("output axis length", sum(counts), 1, 4096)
+        return x.index_select(axis, [i for i, count in enumerate(counts) for _ in range(count)])
+
+    def contiguous(self):
+        return self
+
+    def is_contiguous(self):
+        return True
+
+    def __abs__(self):
+        return self.relu() + (-self).relu()
+
+    abs = __abs__
+
+    def clamp(self, min=None, max=None):
+        require(min is not None or max is not None, "clamp needs a minimum or maximum")
+        value = self
+        if min is not None:
+            value = value.masked_fill(value < min, min)
+        if max is not None:
+            value = value.masked_fill(value > max, max)
+        return value
+
     def index_select(self, dim, index):
         dim = _axis(dim, self.ndim)
         dims, indices = _indices(index, self.shape[dim])
@@ -697,6 +760,19 @@ def rand(*size, **kwargs):
 
 def randn(*size, **kwargs):
     return _random(size, _RNG.gauss, **kwargs)
+
+
+def arange(start, end=None, step=1, *, requires_grad=False, dtype=None, device=None):
+    if end is None:
+        start, end = 0, start
+    start = number("start", start)
+    end = number("end", end)
+    step = number("step", step)
+    require(step, "step cannot be zero")
+    count = (end-start)/step
+    require(0 < count <= 4096, "arange must contain 1 to 4,096 entries")
+    return tensor([start + step*i for i in range(math.ceil(count))],
+                  requires_grad=requires_grad, dtype=dtype, device=device)
 
 
 def matmul(a, b):

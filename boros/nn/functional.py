@@ -6,7 +6,8 @@ import math
 
 from boros_run.records import require
 from .._graph import evaluate
-from ..data import classes, integer, number
+from .._mask import Mask
+from ..data import integer, number
 from ._attention import scaled_dot_product_attention as scaled_dot_product_attention
 from ._spatial import (
     adaptive_avg_pool2d as adaptive_avg_pool2d,
@@ -163,28 +164,86 @@ def mse_loss(input, target, reduction="mean"):
     return _reduce((input - as_tensor(target)).square(), reduction)
 
 
-def one_hot(labels, num_classes):
-    """Build detached binary64 targets from exact class indices."""
-    integer("class count", num_classes, 1, 4096)
+def one_hot(labels, num_classes=-1):
+    """Append one axis of detached binary64 indicators to exact class indices."""
     labels = as_tensor(labels)
-    require(labels.ndim <= 1 and not labels.requires_grad, "expected scalar or vector class indices")
-    values = labels.tolist() if labels.ndim else [labels.item()]
-    raw = b"".join(classes(values, num_classes))
-    return Tensor._leaf(labels.shape + (num_classes,), raw)
+    require(isinstance(labels, Tensor) and not labels.requires_grad, "expected class indices")
+    values = memoryview(labels._node.read()).cast("d")
+    if num_classes == -1:
+        num_classes = int(max(values)) + 1
+    integer("class count", num_classes, 1, 4096)
+    shape = _layout.shape(labels.shape + (num_classes,))
+    bits = array("d", [0.0]) * math.prod(shape)
+    for i, value in enumerate(values):
+        require(value.is_integer() and 0 <= value < num_classes, "invalid class index")
+        bits[i*num_classes + int(value)] = 1.0
+    return Tensor._leaf(shape, bits.tobytes())
 
 
-def cross_entropy(input, target, reduction="mean", *, label_smoothing=0.0):
-    """Stable categorical loss for (C,) and (N,C) logits."""
-    require(input.ndim in (1, 2), "expected a vector or batch of logits")
+def _categorical(input, target, weight, ignore_index, reduction, smooth, log_input):
+    require(input.ndim, "expected class scores")
     target = as_tensor(target)
-    if target.shape != input.shape:
-        require(target.shape == input.shape[:-1], "expected one class index per example")
-        target = one_hot(target, input.shape[-1])
-    smooth = number("label smoothing", label_smoothing, 0, 1)
+    require(isinstance(target, Tensor), "expected class indices or probabilities")
+    require(reduction in ("none", "mean", "sum"), "unknown reduction")
+    integer("ignore index", ignore_index, -(2**53), 2**53)
+    axis = 0 if input.ndim == 1 else 1
+    order = tuple(i for i in range(input.ndim) if i != axis) + (axis,)
+    logits = input.permute(order)
+    width = logits.shape[-1]
+    if weight is not None:
+        weight = as_tensor(weight)
+        require(isinstance(weight, Tensor) and not weight.requires_grad and weight.shape == (width,),
+                "expected one fixed weight per class")
+    logp = logits if log_input else logits.log_softmax(-1)
+    if target.shape == input.shape and not log_input:
+        require(ignore_index < 0, "ignore_index requires index targets")
+        prob = target.permute(order)
+        if smooth:
+            prob = prob * (1-smooth) + smooth / width
+        weighted = prob if weight is None else prob * weight
+        return _reduce(-(logp * weighted).sum(-1), reduction)
+
+    shape = logits.shape[:-1]
+    require(target.shape == shape and not target.requires_grad, "expected one class index per position")
+    # A missing target uses the same no-edge sentinel as padded image patches.
+    # This saves a dense one-hot target for every word in a sequence.
+    ids, positions, ignored = array("I"), array("I"), bytearray()
+    for i, label in enumerate(memoryview(target._node.read()).cast("d")):
+        skip = label == ignore_index
+        require(skip or (label.is_integer() and 0 <= label < width), "invalid class index")
+        ignored.append(skip)
+        positions.append(_layout.PADDING if skip else i*width + int(label))
+        if weight is not None:
+            ids.append(_layout.PADDING if skip else int(label))
+    losses = -logp._route(shape, positions.tobytes())
+    count = target.numel() - sum(ignored)
+    if weight is not None:
+        scale = weight._route(shape, ids.tobytes())
+        losses = losses * scale
+        count = scale.sum()
     if smooth:
-        target = target * (1 - smooth) + smooth / input.shape[-1]
-    losses = -(input.log_softmax(-1) * target).sum(-1)
+        uniform = -(logp if weight is None else logp * weight).sum(-1)
+        if any(ignored):
+            uniform = uniform.masked_fill(Mask._make(shape, ignored), 0.)
+        losses = losses * (1-smooth) + uniform * (smooth/width)
+    if reduction == "mean":
+        require(weight is not None or count, "no contributing class labels")
+        return losses.sum() / count
     return _reduce(losses, reduction)
+
+
+def cross_entropy(input, target, weight=None, *, ignore_index=-100, reduction="mean",
+                  label_smoothing=0.0):
+    """Categorical loss for (C,) or (N,C,...) logits, including token and image labels."""
+    if isinstance(weight, str):
+        # The original CPU API accepted the reduction as the third argument.
+        reduction, weight = weight, None
+    smooth = number("label smoothing", label_smoothing, 0, 1)
+    return _categorical(input, target, weight, ignore_index, reduction, smooth, False)
+
+
+def nll_loss(input, target, weight=None, *, ignore_index=-100, reduction="mean"):
+    return _categorical(input, target, weight, ignore_index, reduction, 0.0, True)
 
 
 def binary_cross_entropy_with_logits(input, target, reduction="mean"):

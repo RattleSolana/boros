@@ -65,15 +65,15 @@ assert x.grad is None
 
 | Area | Interface |
 |---|---|
-| Construction | `tensor`, `as_tensor`, `full`, `zeros`, `ones`, `zeros_like`, `ones_like`, `rand`, `randn`, `manual_seed` |
-| Shapes | Up to eight axes. `reshape`, `view`, `transpose`, `permute`, `T`, `squeeze`, `unsqueeze`, `flatten`, `expand` and singleton broadcasting |
+| Construction | `arange`, `tensor`, `as_tensor`, `full`, `zeros`, `ones`, `zeros_like`, `ones_like`, `rand`, `randn`, `manual_seed` |
+| Shapes | Up to eight axes. `reshape`, `view`, `transpose`, `permute`, `T`, `squeeze`, `unsqueeze`, `flatten`, `expand`, `split`, `chunk`, `unbind`, `repeat_interleave` and singleton broadcasting |
 | Indexing | Integers, slices, ellipses, new axes and row lists. `index_select`, `gather`, `scatter_add`, `cat`, `stack` |
 | Arithmetic | `+`, `-`, `*`, `/`, `@`, `bmm`, square, integer powers from −64 to 64, `sum`, `mean`, `var`, `max`, `sqrt`, `exp`, `log` |
 | Masks | `Mask`, `dtype=b.bool`, `eq`, `ne`, ordered comparisons, boolean indexing, `tril`, `triu`, `masked_fill` |
-| Sequences | `nn.functional.scaled_dot_product_attention` with causal, grouped-query and custom masks |
+| Sequences | `nn.functional.scaled_dot_product_attention`, `MultiheadAttention`, `TransformerEncoderLayer`, `TransformerDecoderLayer`, `TransformerEncoder`, `TransformerDecoder`, `Transformer` |
 | Images | `Conv2d`, `MaxPool2d`, `AvgPool2d`, `AdaptiveAvgPool2d`, `Unfold`, `Fold` |
 | Layers | `Linear`, `Embedding`, `LayerNorm` over trailing axes, `BatchNorm1d`, `BatchNorm2d`, `GroupNorm`, `Dropout`, `Flatten`, `Identity`, `ReLU`, `Tanh`, `Sigmoid`, `SiLU`, tanh-approximate `GELU`, `Softmax`, `LogSoftmax` |
-| Losses | `MSELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss` with indices or dense targets and optional label smoothing. Reductions are `mean`, `sum` and `none` |
+| Losses | `NLLLoss`, `MSELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss` with indices or dense targets and optional label smoothing. Reductions are `mean`, `sum` and `none` |
 | Optimizers | `optim.SGD` with optional momentum, `optim.Adam`, `optim.AdamW`. Pass parameters directly or call `settings.bind(parameters)`. One parameter group. Change `optimizer.lr` between steps |
 | Output | `item()`, `tolist()`, `argmax()`. Optional `numpy()` and `from_numpy()` copy data |
 
@@ -132,6 +132,23 @@ The final two axes hold sequence positions and features. The head axis precedes 
 For explicit visibility, replace `is_causal=True` with `attn_mask=b.ones(16, 16, dtype=b.bool).tril()`. A boolean `True` **includes** a position in this function. Numeric masks add a finite bias to the scores. Boolean masks are detached host values. The [masked softmax](../attention/specs/Lib.antt) excludes hidden values from the maximum and normalization. A row with no visible keys has zero output and zero score gradient. PyTorch comparisons cover dense, causal, grouped, broadcast and masked inputs, including gradients of numeric biases.
 
 The [batch product benchmark](../benchmark/graph/README.md) compares the old per-head graph, the grouped graph and PyTorch on one CPU. It includes the cost of exchanging input and gradient bytes with the executable.
+
+### Multi-head attention and Transformers
+
+`nn.MultiheadAttention(embed_dim, num_heads, batch_first=True)` expects `(batch, positions, features)` arrays and returns `(output, weights)`. The default layout is `(positions, batch, features)`. Self-attention uses the same input for the query, key and value. Cross-attention allows different key and value widths. Set `need_weights=False` to omit the weights, or `average_attn_weights=False` for a map per head.
+
+In `MultiheadAttention` and the Transformer modules, boolean `True` **blocks** a position. This is the opposite convention to the functional attention call above. Use a `(query_length, source_length)` attention mask or one per batch and head. A key padding mask has shape `(batch, source_length)`. `nn.Transformer.generate_square_subsequent_mask(n)` returns a boolean upper triangle. An attention width must be divisible by the number of heads and at most 1,365 so its three packed projections fit.
+
+```python
+layer = nn.TransformerEncoderLayer(32, 4, 64, dropout=0.05, batch_first=True)
+encoder = nn.TransformerEncoder(layer, 2, norm=nn.LayerNorm(32))
+encoded = encoder(b.randn(3, 12, 32), is_causal=True)
+assert encoded.shape == (3, 12, 32)
+```
+
+The [sequence example](../examples/sequence/README.md) learns token and position embeddings, uses causal attention, clips the global gradient norm and generates held-out answers one token at a time. `nn.TransformerDecoder` adds attention to encoder memory. `nn.Transformer` combines both stacks and expects embedded inputs. Each layer accepts ReLU or a callable activation such as `nn.GELU(approximate="tanh")`. Nested tensors are unsupported.
+
+For token or image labels pass logits shaped `(N,C,...)` and class indices shaped `(N,...)` to `nn.CrossEntropyLoss`. Numeric class weights and label smoothing are optional. `ignore_index` excludes positions from the loss and the denominator. An empty mean is rejected. `nn.NLLLoss` takes log probabilities. Apply `nn.utils.clip_grad_norm_(model.parameters(), 1.0)` after backward and before the update for global clipping. It returns the original norm. L1, L2 and infinity norms are supported.
 
 ## Scope and limits
 

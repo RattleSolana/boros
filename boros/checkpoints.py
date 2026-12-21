@@ -59,16 +59,23 @@ def _structure(model):
     for name, module in model.named_modules():
         kind = type(module)
         settings = {}
-        if kind.__module__ == "boros.nn":
+        if kind.__module__ in ("boros.nn", "boros.nn._transformer"):
             for key in ("in_features", "out_features", "normalized_shape", "dim",
                         "p", "eps", "approximate", "start_dim", "end_dim", "reduction",
                         "label_smoothing", "num_embeddings", "embedding_dim", "padding_idx",
                         "in_channels", "out_channels", "kernel_size", "stride", "padding",
                         "dilation", "groups", "ceil_mode", "return_indices", "count_include_pad",
                         "divisor_override", "output_size", "num_features", "momentum",
-                        "track_running_stats", "affine", "num_groups", "num_channels"):
+                        "track_running_stats", "affine", "num_groups", "num_channels",
+                        "embed_dim", "num_heads", "kdim", "vdim", "dropout", "batch_first",
+                        "add_zero_attn", "norm_first", "activation_name", "num_layers",
+                        "d_model", "nhead", "ignore_index"):
                 if hasattr(module, key):
                     value = getattr(module, key)
+                    if key == "ignore_index" and value == -100:
+                        continue
+                    if key == "dropout" and type(value) is not float:
+                        continue
                     settings[key] = value.hex() if type(value) is float else value
         children = [(key, names[id(child)]) for key, child in module.named_children()]
         nodes.append((name, kind.__name__, settings, children))

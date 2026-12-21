@@ -1,0 +1,68 @@
+{
+  "batch_size": 32,
+  "checkpoint_sha256": "094231a46ef7f5cf6b627d30b6c638a0fe09e1e7df1df8d7752f554b74766800",
+  "digits": 3072,
+  "digits_correct": 3072,
+  "epochs": 6,
+  "examples": [
+    {
+      "expected": "545047",
+      "generated": "545047",
+      "prompt": "740545"
+    },
+    {
+      "expected": "843807",
+      "generated": "843807",
+      "prompt": "708348"
+    },
+    {
+      "expected": "929739",
+      "generated": "929739",
+      "prompt": "937929"
+    },
+    {
+      "expected": "614166",
+      "generated": "614166",
+      "prompt": "661416"
+    },
+    {
+      "expected": "081891",
+      "generated": "081891",
+      "prompt": "198180"
+    },
+    {
+      "expected": "945016",
+      "generated": "945016",
+      "prompt": "610549"
+    },
+    {
+      "expected": "743147",
+      "generated": "743147",
+      "prompt": "741347"
+    },
+    {
+      "expected": "179953",
+      "generated": "179953",
+      "prompt": "359971"
+    }
+  ],
+  "graph_sha256": "e78e1626717ef383e30c56514b4d6129b3c3ae02f656da64338ba6a15330a614",
+  "parameters": 18218,
+  "predictions_sha256": "54b3c58b50dd346a88c269cac192e8afb0d075eeeb8ec514e72f107d87bf68db",
+  "seed": 891,
+  "sequences": 512,
+  "sequences_correct": 512,
+  "split": "test",
+  "steps": 384,
+  "train_loss": [
+    1.1717798169874607,
+    0.01154958748449889,
+    0.003254230990805557,
+    0.0013643559367374828,
+    0.0006260331356667901,
+    0.00030184858780428107
+  ],
+  "train_sequences": 2048,
+  "untrained_digits_correct": 320,
+  "untrained_sequences_correct": 0
+}

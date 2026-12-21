@@ -8,6 +8,7 @@ from boros_run.records import require
 from ..data import integer, number
 from ..tensor import Tensor, _random, _RNG, as_tensor, ones, randn, zeros
 from . import functional as F
+from . import utils as utils
 from ._spatial import pair as _pair
 
 IncompatibleKeys = namedtuple("IncompatibleKeys", "missing_keys unexpected_keys")
@@ -306,13 +307,30 @@ class MSELoss(_Loss):
         return F.mse_loss(input, target, reduction=self.reduction)
 
 
-class CrossEntropyLoss(_Loss):
-    def __init__(self, reduction="mean", label_smoothing=0.0):
+class NLLLoss(_Loss):
+    def __init__(self, weight=None, *, ignore_index=-100, reduction="mean"):
         super().__init__(reduction)
+        self.ignore_index = integer("ignore index", ignore_index, -(2**53), 2**53)
+        if weight is None:
+            self.weight = None
+        else:
+            self.register_buffer("weight", as_tensor(weight))
+
+    def forward(self, input, target):
+        return F.nll_loss(input, target, self.weight, reduction=self.reduction,
+                          ignore_index=self.ignore_index)
+
+
+class CrossEntropyLoss(NLLLoss):
+    def __init__(self, weight=None, label_smoothing=0.0, *, ignore_index=-100, reduction="mean"):
+        if isinstance(weight, str):
+            reduction, weight = weight, None
+        super().__init__(weight, ignore_index=ignore_index, reduction=reduction)
         self.label_smoothing = number("label smoothing", label_smoothing, 0, 1)
 
     def forward(self, input, target):
-        return F.cross_entropy(input, target, self.reduction, label_smoothing=self.label_smoothing)
+        return F.cross_entropy(input, target, self.weight, reduction=self.reduction,
+                               ignore_index=self.ignore_index, label_smoothing=self.label_smoothing)
 
 
 class BCEWithLogitsLoss(_Loss):
@@ -519,3 +537,14 @@ class GroupNorm(Module):
     def forward(self, input):
         require(input.ndim >= 2 and input.shape[1] == self.num_channels, "unexpected channel count")
         return F.group_norm(input, self.num_groups, self.weight, self.bias, self.eps)
+
+
+# These blocks compose the modules above.
+from ._transformer import (
+    MultiheadAttention as MultiheadAttention,
+    Transformer as Transformer,
+    TransformerDecoder as TransformerDecoder,
+    TransformerDecoderLayer as TransformerDecoderLayer,
+    TransformerEncoder as TransformerEncoder,
+    TransformerEncoderLayer as TransformerEncoderLayer,
+)
