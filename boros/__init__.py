@@ -2,6 +2,7 @@
 """Host interface to Boros' proof-enabled x86-64 Rattle programs."""
 
 from . import autograd, nn, optim, safetensors, utils
+from ._reductions import amax, amin, argmin, logsumexp, min, std, std_mean, var_mean
 from ._session import get_num_threads, session
 from .graph_run import GraphRun
 from .checkpoints import load_checkpoint, save_checkpoint
@@ -17,6 +18,7 @@ from .network import Sequential
 
 load = Sequential.load
 __all__ = [
+    "amax", "amin", "argmin", "logsumexp", "min", "std", "std_mean", "var_mean",
     "GraphRun", "Mask", "bool", "Dataset", "Sequential", "Tensor", "__version__", "arange", "as_tensor", "autograd", "bmm", "cat", "enable_grad", "float64",
     "from_numpy", "full", "get_num_threads", "is_grad_enabled", "load", "load_checkpoint", "manual_seed", "matmul", "no_grad",
     "nn", "ones", "ones_like", "optim", "rand", "randn", "safetensors", "save_checkpoint", "session",

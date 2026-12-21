@@ -96,7 +96,7 @@ assert x.grad is None
 | [Initialization](initialization.md) | `Module.apply`, `nn.init` for constant, uniform, normal, Xavier, Kaiming, identity and grouped Dirac weights |
 | Shapes | Up to eight axes. `reshape`, `view`, `transpose`, `permute`, `T`, `squeeze`, `unsqueeze`, `flatten`, `expand`, `split`, `chunk`, `unbind`, `repeat_interleave` and singleton broadcasting |
 | Indexing | Integers, slices, ellipses, new axes and row lists. `index_select`, `gather`, `scatter_add`, `cat`, `stack` |
-| Arithmetic | `+`, `-`, `*`, `/`, `@`, `bmm`, square, integer powers from −64 to 64, `sum`, `mean`, `var`, `max`, `clamp`, `sqrt`, `exp`, `log` |
+| Arithmetic | `+`, `-`, `*`, `/`, `@`, `bmm`, square, integer powers from −64 to 64, `clamp`, `sqrt`, `exp`, `log` |
 | Masks | `Mask`, `dtype=b.bool`, `eq`, `ne`, ordered comparisons, boolean indexing, `tril`, `triu`, `where`, `masked_fill` |
 | [Recurrent networks](recurrent.md) | `RNN`, `GRU`, `LSTM` and their cells, including bidirectional stacks and LSTM projections |
 | Attention | `nn.functional.scaled_dot_product_attention`, `MultiheadAttention`, `TransformerEncoderLayer`, `TransformerDecoderLayer`, `TransformerEncoder`, `TransformerDecoder`, `Transformer` |
@@ -105,7 +105,8 @@ assert x.grad is None
 | Layers | `Linear`, `Embedding`, `LayerNorm` and `RMSNorm` over trailing axes, `BatchNorm1d`, `BatchNorm2d`, `GroupNorm`, `Dropout`, `Flatten`, `Identity`, `ReLU`, `Tanh`, `Sigmoid`, `SiLU`, tanh-approximate `GELU`, `Softmax`, `LogSoftmax` |
 | Losses | `MSELoss`, [`L1Loss`, `SmoothL1Loss`, `HuberLoss`](#fit-a-line-with-an-outlier), `NLLLoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss` with indices or dense targets and optional label smoothing. Reductions are `mean`, `sum` and `none` |
 | Optimizers | `optim.SGD` with optional momentum, `optim.Adam`, `optim.AdamW`. Pass parameters directly or call `settings.bind(parameters)`. Use [parameter groups](parameter-groups.md) for separate rates and AdamW decay. Advance all rates with a [learning-rate schedule](schedules.md) |
-| Output | `item()`, `tolist()`, `argmax()`. Optional `numpy()` and `from_numpy()` copy numeric tensors and boolean masks |
+| Reductions | `sum`, `mean`, `var`, `var_mean`, `std`, `std_mean`, `max`, `min`, `amax`, `amin`, `logsumexp` |
+| Output | `item()`, `tolist()`, `argmax()`, `argmin()`. Optional `numpy()` and `from_numpy()` copy numeric tensors and boolean masks |
 
 `nn.Linear(k, n)` stores its weight as `(n, k)` and its bias as `(n,)`. This follows the convention used by [PyTorch Linear](https://docs.pytorch.org/docs/stable/generated/torch.nn.Linear.html). The compact dense trainer stores the transposed weights. `state_dict()` produces detached snapshots. For an in-memory restart, restore both dictionaries with `load_state_dict()`. For transport, [save a training snapshot](weights.md#resume-between-updates) with optimizer state and the Boros random generator. Plain SafeTensors files exchange weights with PyTorch and Candle.
 
@@ -144,7 +145,26 @@ assert table.weight.grad[0].tolist() == [0, 0, 0, 0]
 
 An embedding lookup reads the current padding row on every step of `optimizer.run` and contributes zero gradient to that row. Weight decay and other uses of the table can still change it.
 
-Indices must be exact integers. The host computes offsets from shapes, slices and strides. The [Rattle routing kernels](../rattle/routing/src/lib.rt) check each read and accumulate repeated contributions in input order. A slice or permutation materializes a new contiguous value. It does not alias mutable storage. Maxima select the earliest tied position for both values and gradients. `x.clamp(min, max)` passes the gradient through when the input equals either bound. The bounds are checked again on every step of `optimizer.run`. `argmax` returns detached binary64 indices.
+Indices must be exact integers. The host computes offsets from shapes, slices and strides. The [Rattle routing kernels](../rattle/routing/src/lib.rt) check each read and accumulate repeated contributions in input order. A slice or permutation materializes a new contiguous value. It does not alias mutable storage. `x.clamp(min, max)` passes the gradient through when the input equals either bound. The bounds are checked again on every step of `optimizer.run`. `argmax` and `argmin` return detached binary64 indices.
+
+### Reduce a tensor
+
+```python
+import boros as b
+
+x = b.tensor([[2., 1., 1.], [3., 4., 5.]], requires_grad=True)
+assert x.min(dim=1).indices.tolist() == [1., 0.]
+x.amin(dim=1).sum().backward()
+assert x.grad.tolist() == [[0., .5, .5], [1., 0., 0.]]
+
+spread, mean = b.std_mean(x, dim=1, correction=0)
+assert spread.shape == mean.shape == (2,)
+assert b.logsumexp(x, dim=(0, 1)).shape == ()
+```
+
+`max` and `min(dim=...)` send the gradient to the first tied element. For equal shares at ties, use `amax`, `amin` or the all-element `min()`. The new reductions also have top-level functions, including `b.var_mean` and `b.std`. A dimension tuple selects multiple axes. An empty tuple selects all axes. `logsumexp` needs a dimension or tuple.
+
+Variance and standard deviation accept an integer `correction` from zero through one less than the sample count. The default is 1. The paired reductions center and scale the input before accumulating moments. Their last bits may differ from calling `var` and `mean` separately. Standard deviation has zero gradient for a constant slice. Intermediate results must still fit the checked binary64 domain. See the [comparison cases](../check/reductions_torch.py).
 
 ## Train in batches
 

@@ -8,7 +8,7 @@ import random
 import struct
 
 from boros_run.records import require
-from . import _layout as layout
+from . import _layout as layout, _reductions
 from ._graph import Node, Op, is_grad_enabled
 from ._layout import axis as _axis, matrix, shape as _shape
 from ._mask import Mask, boolean, is_boolean, triangular
@@ -674,6 +674,15 @@ class Tensor:
         integer("variance correction", correction, 0, count-1)
         return (self - self.mean(dim, True)).square().sum(dim, keepdim) / (count - correction)
 
+    min = _reductions.min
+    argmin = _reductions.argmin
+    amin = _reductions.amin
+    amax = _reductions.amax
+    std = _reductions.std
+    std_mean = _reductions.std_mean
+    var_mean = _reductions.var_mean
+    logsumexp = _reductions.logsumexp
+
     def relu(self):
         return _result(Op.RELU, self.shape, self)
 
@@ -692,25 +701,25 @@ class Tensor:
     def sigmoid(self):
         return _result(Op.SIGMOID, self.shape, self)
 
-    def _rows(self, op, dim, keepdim=False):
+    def _rows(self, op, dim, keepdim=False, *, emit=_result):
         axis = _axis(dim, max(1, self.ndim))
         reduce = op in (Op.MAX, Op.ARGMAX)
         if self.ndim == 0:
-            return _result(op, (), self)
+            return emit(op, (), self)
         order = tuple(i for i in range(self.ndim) if i != axis) + (axis,)
         moved = self if axis == self.ndim-1 else self.permute(order)
         width = moved.shape[-1]
         rows = moved.numel() // width
         out_width = 1 if reduce else width
         if rows <= 4096:
-            out = _result(op, (rows, out_width), moved._reshape_if_needed((rows, width)))
+            out = emit(op, (rows, out_width), moved._reshape_if_needed((rows, width)))
         else:
             pieces = []
             for i in range(0, rows, 4096):
                 m = min(rows-i, 4096)
                 mapping = array("I", range(i*width, (i+m)*width)).tobytes()
                 tile = moved._route((m, width), mapping)
-                pieces.append(_result(op, (m, out_width), tile))
+                pieces.append(emit(op, (m, out_width), tile))
             out = _join(pieces, moved.shape[:-1] + (out_width,))
         if reduce:
             result = out._reshape_if_needed(moved.shape[:-1])
