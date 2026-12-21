@@ -1,6 +1,6 @@
 # Backpropagate through two layers
 
-This example uses the typed [`boros`](../../boros/src/lib.rt) and [`backward`](../../backward/src/lib.rt) APIs. The model predicts with a Linear layer, a ReLU activation and a second Linear layer. One simultaneous SGD update reduces summed squared error from **2** to **0.5185546875** on three observations.
+This example uses the typed [`boros`](../../rattle/boros/src/lib.rt) and [`backward`](../../rattle/backward/src/lib.rt) APIs. The model predicts with a Linear layer, a ReLU activation and a second Linear layer. One simultaneous SGD update reduces summed squared error from **2** to **0.5185546875** on three observations.
 
 After the [compiler setup](../../README.md#run-the-proof), run these commands from the repository root.
 
@@ -42,7 +42,7 @@ These functions accept the [CPU shapes and numerical domain](../../docs/api.md) 
 
 ## Verification scope
 
-The [contracts](../../backward/src/lib.rt) and [AnTT specifications](../../backward/specs/Lib.antt) define the ordered binary64 pullback formulas, their acceptance conditions and the simultaneous two-layer update. The example checks a matrix gradient, shared contributions, activation behavior, invalid calls and the final training result. These contracts describe a prescribed floating-point implementation of the usual reverse-mode rules. Differentiability of rounded arithmetic, convergence and the experimental dynamic tape are outside their scope.
+The [contracts](../../rattle/backward/src/lib.rt) and [AnTT specifications](../../rattle/backward/specs/Lib.antt) define the ordered binary64 pullback formulas, their acceptance conditions and the simultaneous two-layer update. The example checks a matrix gradient, shared contributions, activation behavior, invalid calls and the final training result. These contracts describe a prescribed floating-point implementation of the usual reverse-mode rules. Differentiability of rounded arithmetic, convergence and the experimental dynamic tape are outside their scope.
 
 The single-layer `Linear::fit` path doubles its gradients *after* reduction. The pullback API doubles each residual *before* reduction, so their rounding and rejection behavior may differ.
 

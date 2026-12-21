@@ -32,7 +32,7 @@ def sources(mode):
             "RATTLE_REVISION",
             "RATTLE_COMPILER.sha256",
         ]
-        for folder in ("linalg/src", "checkpoint/src", "kernel/src", "nn/src"):
+        for folder in ("rattle/linalg/src", "rattle/checkpoint/src", "rattle/kernel/src", "rattle/nn/src"):
             paths.extend(
                 str(path.relative_to(ROOT)) for path in sorted((ROOT / folder).rglob("*.rt"))
             )

@@ -14,7 +14,7 @@ Median **microseconds per call** across 12 rounds. Each shape is rows × inputs 
 
 - **Whole** trains one `boros::Linear` with all outputs. A single layer supports up to 64 outputs.
 - **Serial** trains two equal output blocks one after the other.
-- **Threads** trains those same blocks with [`parallel::fit`](../../parallel/src/lib.rt), including starting and joining one thread per complete fit.
+- **Threads** trains those same blocks with [`parallel::fit`](../../rattle/parallel/src/lib.rt), including starting and joining one thread per complete fit.
 - **Speedup** divides the smaller available serial median by the threaded median. **Wins** counts rounds in which threading beat every available serial method. **One CPU** repeats the ratio with all methods restricted to a single logical CPU.
 
 | Shape | Steps | Whole | Serial | Threads | Speedup | Wins | One CPU |

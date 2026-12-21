@@ -6,7 +6,7 @@ Use [`classification::labels` and `classification::correct`](../examples/classif
 
 ## Proof-enabled `boros` interface
 
-Use `boros::{Tensor, Linear}` in a Rattle crate that depends on [`//boros`](../boros/BUILD.bazel). Start with the [complete workflow](../examples/workflow/src/main.rt) and its [Bazel target](../examples/workflow/BUILD.bazel). The [public contracts](../boros/src/lib.rt) use [AnTT models](../boros/specs/Lib.antt) for the dimensions and values. Private buffers carry an invariant covering shape, exact length and the numerical domain.
+Use `boros::{Tensor, Linear}` in a Rattle crate that depends on [`//rattle/boros`](../rattle/boros/BUILD.bazel). Start with the [complete workflow](../examples/workflow/src/main.rt) and its [Bazel target](../examples/workflow/BUILD.bazel). The [public contracts](../rattle/boros/src/lib.rt) use [AnTT models](../rattle/boros/specs/Lib.antt) for the dimensions and values. Private buffers carry an invariant covering shape, exact length and the numerical domain.
 
 | Method | Result |
 | --- | --- |
@@ -32,7 +32,7 @@ For Linear, supply an m×k input, k×n weights, a 1×n bias and m×n targets. Th
 
 ## Proof-enabled gradients
 
-The [backward API](../examples/pullback/README.md) takes the original forward operands and the incoming gradient. `linear` returns input, weight and bias gradients. `relu` selects the zero slope at zero. `mlp_step` computes the full two-layer update before returning either layer. The [contracts](../backward/src/lib.rt) specify binary64 operations and rejection conditions.
+The [backward API](../examples/pullback/README.md) takes the original forward operands and the incoming gradient. `linear` returns input, weight and bias gradients. `relu` selects the zero slope at zero. `mlp_step` computes the full two-layer update before returning either layer. The [contracts](../rattle/backward/src/lib.rt) specify binary64 operations and rejection conditions.
 
 ## Ordered mini-batches and parallel output groups
 
@@ -47,7 +47,7 @@ The [backward API](../examples/pullback/README.md) takes the original forward op
 
 ## Experimental `nn` interface
 
-The remaining examples use [`nn`](../nn/src/lib.rt), built with proofs disabled in the Rattle Rust dialect. It offers descriptive errors, disk I/O and autodiff. Its `try_` names and legacy constructors have different signatures from `boros`. Read the [verification boundary](verification.md) before using them.
+The remaining examples use [`nn`](../rattle/nn/src/lib.rt), built with proofs disabled in the Rattle Rust dialect. It offers descriptive errors, disk I/O and autodiff. Its `try_` names and legacy constructors have different signatures from `boros`. Read the [verification boundary](verification.md) before using them.
 
 ### Tensor operations
 

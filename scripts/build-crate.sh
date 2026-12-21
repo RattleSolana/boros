@@ -21,8 +21,8 @@ exec "$r/build/rattle" build --unproved "$mode" --threads 1 --crate-name "$4" --
     "global=$r/library/global/src/lib.rt,core" \
     "alloc=$r/library/alloc/src/lib.rt,core,global" \
     "std=$r/library/std/src/lib.rt,core,access,alloc,global,heap,os" \
-    linalg=linalg/src/lib.rt,core,std \
-    checkpoint=checkpoint/src/lib.rt,linalg,core,std \
-    kernel=kernel/src/lib.rt,linalg,core,std \
-    nn=nn/src/lib.rt,kernel,linalg,checkpoint,core,std \
+    linalg=rattle/linalg/src/lib.rt,core,std \
+    checkpoint=rattle/checkpoint/src/lib.rt,linalg,core,std \
+    kernel=rattle/kernel/src/lib.rt,linalg,core,std \
+    nn=rattle/nn/src/lib.rt,kernel,linalg,checkpoint,core,std \
     "$4=$5,nn,kernel,linalg,checkpoint,core,std"

@@ -1,7 +1,6 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
-
-rattle_library(
+# Preserve the public dependency label used by existing Rattle projects.
+alias(
     name = "boros",
+    actual = "//rattle/boros",
     visibility = ["//visibility:public"],
-    deps = ["//checkpoint", "//linalg", "@rattle//library/std"],
 )

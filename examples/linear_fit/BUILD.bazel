@@ -4,5 +4,5 @@ rattle_binary(
     name = "linear_fit",
     o3 = True,
     fallback = False,
-    deps = ["//boros", "//checkpoint", "@rattle//library/std"],
+    deps = ["//rattle/boros", "//rattle/checkpoint", "@rattle//library/std"],
 )

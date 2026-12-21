@@ -2,5 +2,5 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "workflow",
-    deps = ["//boros", "@rattle//library/std"],
+    deps = ["//rattle/boros", "@rattle//library/std"],
 )

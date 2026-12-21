@@ -2,5 +2,5 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "threads",
-    deps = ["//boros", "//parallel", "@rattle//library/std"],
+    deps = ["//rattle/boros", "//rattle/parallel", "@rattle//library/std"],
 )

@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "nn",
+    visibility = ["//visibility:public"],
+    deps = ["//rattle/checkpoint", "//rattle/kernel", "//rattle/linalg", "@rattle//library/std"],
+)

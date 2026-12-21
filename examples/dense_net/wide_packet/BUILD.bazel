@@ -3,5 +3,14 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "wide_packet",
     visibility = ["//visibility:public"],
-    deps = ["//boros", "//checkpoint", "//classification", "//dense", "//dense_codec", "//objective", "//optim", "@rattle//library/std"],
+    deps = [
+        "//rattle/boros",
+        "//rattle/checkpoint",
+        "//rattle/classification",
+        "//rattle/dense",
+        "//rattle/dense_codec",
+        "//rattle/objective",
+        "//rattle/optim",
+        "@rattle//library/std",
+    ],
 )

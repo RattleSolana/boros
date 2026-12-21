@@ -80,8 +80,8 @@ def sources():
     ]
     paths.extend([SEQ / "digits.py", HERE / "run.py", HERE / "comparison.py"])
     for folder in (
-        ROOT / "boros", ROOT / "checkpoint", ROOT / "linalg", ROOT / "backward",
-        ROOT / "sequential", ROOT / "kernel/src", ROOT / "nn/src", ROOT / "examples/classify/src",
+        ROOT / "rattle/boros", ROOT / "rattle/checkpoint", ROOT / "rattle/linalg", ROOT / "rattle/backward",
+        ROOT / "rattle/sequential", ROOT / "rattle/kernel/src", ROOT / "rattle/nn/src", ROOT / "examples/classify/src",
         SEQ / "net_packet", SEQ / "train_net", SEQ / "verify_net",
     ):
         paths.extend(

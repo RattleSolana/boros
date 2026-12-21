@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "attention",
+    visibility = ["//visibility:public"],
+    deps = ["//rattle/boros", "//rattle/linalg", "//rattle/objective", "@rattle//library/std"],
+)

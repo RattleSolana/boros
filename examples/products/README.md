@@ -7,7 +7,7 @@ This [proof-enabled program](src/main.rt) computes a dot product and a row-major
 [1, 2] × [[3, 5], [4, 6]] = [11, 17]
 ```
 
-It also checks a 17-column SIMD result with a scalar tail, a four-column product and an empty inner dimension. The [lane proof](../../linalg/proofs/Lanes.antt) shows that a block of adjacent columns preserves the same binary64 multiplication and addition order as the scalar calculation.
+It also checks a 17-column SIMD result with a scalar tail, a four-column product and an empty inner dimension. The [lane proof](../../rattle/linalg/proofs/Lanes.antt) shows that a block of adjacent columns preserves the same binary64 multiplication and addition order as the scalar calculation.
 
 The example also exercises invalid shapes, magnitudes beyond 2^500, broadcast, transpose, ReLU, sum, pointwise arithmetic and SGD. It uses both functions with explicit caller obligations and checked functions accepting raw slices.
 

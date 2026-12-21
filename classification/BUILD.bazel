@@ -1,7 +1,0 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
-
-rattle_library(
-    name = "classification",
-    visibility = ["//visibility:public"],
-    deps = ["//linalg", "@rattle//library/std"],
-)

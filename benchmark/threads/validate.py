@@ -43,7 +43,7 @@ def manifest():
         "RATTLE_COMPILER.sha256", "scripts/check-rattle.sh", "scripts/link-rattle.sh",
         "benchmark/threads/run.py", "benchmark/threads/validate.py",
     ]
-    for folder in ("linalg", "checkpoint", "boros", "parallel", "benchmark/threads"):
+    for folder in ("rattle/linalg", "rattle/checkpoint", "rattle/boros", "rattle/parallel", "benchmark/threads"):
         for path in (ROOT / folder).rglob("*"):
             if path.name == "BUILD.bazel" or path.suffix in {".rt", ".antt"}:
                 files.append(path.relative_to(ROOT).as_posix())

@@ -38,19 +38,19 @@ let Some(next) = restored.step(&x, &x) else { return 6; };
 if !start.check_fit(&x, &x, 2, &next.to_bytes()) { return 7; }
 ```
 
-The [optimizer](../../momentum/src/lib.rt) owns its layer. Call `state.layer().forward(&x)` for predictions. The getters `state.velocity().weight()`, `state.velocity().bias()`, `state.steps()`, `state.rate()` and `state.beta()` expose its history and configuration.
+The [optimizer](../../rattle/momentum/src/lib.rt) owns its layer. Call `state.layer().forward(&x)` for predictions. The getters `state.velocity().weight()`, `state.velocity().bias()`, `state.steps()`, `state.rate()` and `state.beta()` expose its history and configuration.
 
 | Operation | Behavior |
 | --- | --- |
 | `Momentum::new(layer, rate, beta)` | Start at count zero with exact positive zeros for velocity |
 | `state.step(x, y)` | One full-batch update for summed squared error |
 | `state.fit(x, y, steps)` | Repeat on the same batch. A zero-step call checks the shapes and returns an exact copy |
-| `state.apply(grad)` | Apply a [typed Linear pullback](../../backward/src/lib.rt) supplied by the caller |
+| `state.apply(grad)` | Apply a [typed Linear pullback](../../rattle/backward/src/lib.rt) supplied by the caller |
 | `momentum::mlp_step(first, second, x, y)` | Update Linear → ReLU → Linear from the original layers. Counts must agree. Save both returned states together in layer order |
 | `state.check_transition(x, y, claimed)` | Replay one full-batch update and compare every byte |
 | `state.check_fit(x, y, steps, claimed)` | Replay the complete fit, including every intermediate validation |
 
-For each weight and bias the [specification](../../momentum/specs/Lib.antt) fixes the binary64 recurrence
+For each weight and bias the [specification](../../rattle/momentum/specs/Lib.antt) fixes the binary64 recurrence
 
 ```text
 velocity' = beta * velocity + gradient
@@ -76,7 +76,7 @@ The rate must be in [0, 2²⁰⁰] and beta in [0, 1). Layer parameters and velo
 
 The decoder requires matching dimensions and exact record lengths. It rejects a layer-only checkpoint. Use `Linear::from_bytes` followed by `Momentum::new` to deliberately start fresh. Signed zeros survive serialization. The maximum counter value is readable and cannot be advanced.
 
-The [proof](../../momentum/proofs/Lib.antt) establishes a round trip for valid states and the exact accepted transitions. A structurally valid file can still contain invented history. To check a claimed run, start with a trusted state and trusted data, then replay the intended steps. This API does not authenticate a sender, bind separate layer files to one run or verify storage and transport.
+The [proof](../../rattle/momentum/proofs/Lib.antt) establishes a round trip for valid states and the exact accepted transitions. A structurally valid file can still contain invented history. To check a claimed run, start with a trusted state and trusted data, then replay the intended steps. This API does not authenticate a sender, bind separate layer files to one run or verify storage and transport.
 
 ## Check actual saved files
 

@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "graph_math",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rattle/boros",
+        "//rattle/linalg",
+        "//rattle/backward",
+        "//rattle/objective",
+        "//rattle/routing",
+        "//rattle/batched",
+        "//rattle/attention",
+        "@rattle//library/std",
+    ],
+)

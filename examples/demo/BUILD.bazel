@@ -1,0 +1,6 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "demo",
+    deps = ["//rattle/kernel", "@rattle//library/std"],
+)

@@ -16,7 +16,7 @@ python3 -B examples/handoff/check.py
 
 The quick run learns all four XOR cases. It also tests a wrong signer, stale digest, wrong interval, duplicate and out-of-order receipts, changed model scale, changed early learning rate, reversed rows and a signed arithmetic error. The rate change affects only the first epoch. The worker rejects the assignment even though that result replays correctly under its own schedule.
 
-For the larger run, reuse the CSV directory from [the digit demo](../../README.md#recognize-handwritten-digits).
+For the larger run, reuse the CSV directory from [the digit demo](../../docs/demos.md#recognize-handwritten-digits).
 
 ```sh
 python3 -B examples/handoff/check.py --digits "$run/digits"

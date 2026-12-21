@@ -9,7 +9,7 @@ for program in demo train linear_example autodiff_example; do
     case "$program" in
         linear_example) source=examples/linear/src/main.rt ;;
         autodiff_example) source=examples/autodiff/src/main.rt ;;
-        *) source=$program/src/main.rt ;;
+        *) source=examples/$program/src/main.rt ;;
     esac
     sh "$repo/scripts/build-crate.sh" "$1" "$out/$program" baseline "$program" "$source"
 done

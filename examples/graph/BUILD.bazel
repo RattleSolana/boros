@@ -4,5 +4,5 @@ rattle_binary(
     name = "graph",
     o3 = True,
     fallback = False,
-    deps = ["//graph_packet", "@rattle//library/std"],
+    deps = ["//rattle/graph_packet", "@rattle//library/std"],
 )

@@ -1,6 +1,6 @@
 # Train a dense network and verify its checkpoint
 
-`//sequential` trains **1 to 64 Linear layers** with a ReLU after each hidden layer. You supply the initial parameters and the ordered mini-batches. The [trainer](train_net/src/main.rt) writes a new stack of layers. The [standalone verifier](verify_net/src/main.rt) reads those inputs and a candidate checkpoint, replays every update and checks the entire result byte for byte.
+`//rattle/sequential` trains **1 to 64 Linear layers** with a ReLU after each hidden layer. You supply the initial parameters and the ordered mini-batches. The [trainer](train_net/src/main.rt) writes a new stack of layers. The [standalone verifier](verify_net/src/main.rt) reads those inputs and a candidate checkpoint, replays every update and checks the entire result byte for byte.
 
 On the [handwritten digit example](../classify/README.md), the trainer reproduced **all 38,500 parameter bytes** of the model after **7,200 updates**. [Changing one bit in the last bias](../../docs/one-bit.md) caused rejection even though every predicted label stayed the same. The model has 4,810 binary64 parameters in a 64 → 64 → 10 network.
 
@@ -32,7 +32,7 @@ The [example](src/main.rt) starts with scalar weights `[1, 2, 3]` and zero biase
 
 ## Train with your own batches
 
-Add [`//sequential`](../../sequential/BUILD.bazel) and [`//boros`](../../boros/BUILD.bazel) to the dependencies of your Rattle target. Use a slice of `Linear` layers in forward order. This function takes ownership of one batch and borrows the original layers.
+Add [`//rattle/sequential`](../../rattle/sequential/BUILD.bazel) and [`//rattle/boros`](../../rattle/boros/BUILD.bazel) to the dependencies of your Rattle target. Use a slice of `Linear` layers in forward order. This function takes ownership of one batch and borrows the original layers.
 
 ```rust
 use boros::{Linear, Tensor};
@@ -45,7 +45,7 @@ fn train_and_predict(layers: &[Linear], x: Tensor, y: Tensor, query: &Tensor) ->
 }
 ```
 
-| [API](../../sequential/src/lib.rt) | Behavior |
+| [API](../../rattle/sequential/src/lib.rt) | Behavior |
 | --- | --- |
 | `forward(&layers, &x)` | Predict one row per observation. The final layer is linear. |
 | `step(&layers, &x, &y, rate)` | Return new layers for one simultaneous SGD update. Every pullback uses the old parameters. |
@@ -69,7 +69,7 @@ let Some(restored) = sequential::from_bytes(&payload, trained.len()) else { retu
 sequential::fit(&restored, &next_batches)
 ```
 
-The [round-trip proof](../../sequential/proofs/Lib.antt) preserves layer order, every binary64 parameter and the one-row bias shape. The [example](src/main.rt) proves the save and load calls succeed for every supported stack depth. File storage, authentication and the choice of subsequent batches belong to the caller.
+The [round-trip proof](../../rattle/sequential/proofs/Lib.antt) preserves layer order, every binary64 parameter and the one-row bias shape. The [example](src/main.rt) proves the save and load calls succeed for every supported stack depth. File storage, authentication and the choice of subsequent batches belong to the caller.
 
 ## Reproduce the handwriting model
 
@@ -94,7 +94,7 @@ The training request occupies 271,710,828 bytes. The replay request adds 38,500 
 
 ## What exit 0 establishes
 
-The shared [packet decoder](net_packet/src/lib.rt) and [AnTT specification](net_packet/specs/Lib.antt) bind the complete stdin request to the [ordered training recurrence](../../sequential/specs/Lib.antt).
+The shared [packet decoder](net_packet/src/lib.rt) and [AnTT specification](net_packet/specs/Lib.antt) bind the complete stdin request to the [ordered training recurrence](../../rattle/sequential/specs/Lib.antt).
 
 * The [training proof](train_net/proofs/Lib.antt) requires a successful EOF read before any output and establishes the exact trained parameter bytes on stdout, including across short writes.
 * The [verification proof](verify_net/proofs/Lib.antt) requires EOF and equality of every claimed byte with the replayed result. Acceptance cannot identify the producer or show which implementation the producer ran.

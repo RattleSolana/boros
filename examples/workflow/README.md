@@ -1,6 +1,6 @@
 # Train through the proof-enabled API
 
-[This x86 program](src/main.rt) uses [`boros::Tensor` and `boros::Linear`](../../boros/src/lib.rt) to fit two observations, save the parameters to bytes and resume training. The public methods have shape and numerical contracts. The whole-program contract requires exit code zero.
+[This x86 program](src/main.rt) uses [`boros::Tensor` and `boros::Linear`](../../rattle/boros/src/lib.rt) to fit two observations, save the parameters to bytes and resume training. The public methods have shape and numerical contracts. The whole-program contract requires exit code zero.
 
 From the project root with the [pinned tools](../../README.md#run-the-proof), run
 

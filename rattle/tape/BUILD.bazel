@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "tape",
+    visibility = ["//visibility:public"],
+    deps = ["//rattle/boros", "//rattle/graph_math", "//rattle/routing", "@rattle//library/std"],
+)

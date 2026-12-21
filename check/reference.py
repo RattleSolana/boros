@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Check the kernel against its spec.
 
-This is the same algorithm as `kernel/specs/Lib.antt` and the two loops in
-`kernel/src`. Python floats are binary64, so on an IEEE platform the three
+This is the same algorithm as `rattle/kernel/specs/Lib.antt` and the two loops in
+`rattle/kernel/src`. Python floats are binary64, so on an IEEE platform the three
 agree bit for bit, including the four-wide loop, because that loop adds
 products back in lane order.
 
@@ -480,7 +480,7 @@ def check_mlp() -> None:
         raise SystemExit(f"mlp step did not lower the loss: {after}")
     print(f"mlp loss 2 then {after} then 0")
 
-    # Eight steps from the zero network, the same count as //train:train.
+    # Eight steps from the zero network, the same count as //examples/train:train.
     # Each step is `mlp_step`. The loss at the end is below the start.
     demo_steps = 8
     spec_w1, spec_b1, spec_w2, spec_b2 = zeros4, zero_b, zeros4, zero_b

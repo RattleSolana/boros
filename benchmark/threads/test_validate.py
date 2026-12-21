@@ -22,7 +22,7 @@ class TimingEvidence(unittest.TestCase):
     def test_rejections(self):
         first_cpu = self.record["host"]["cpus"][0]
         edits = [
-            (("source_sha256", "parallel/src/lib.rt"), "0" * 64),
+            (("source_sha256", "rattle/parallel/src/lib.rt"), "0" * 64),
             (("verdict_sha256",), "0" * 64),
             (("host", "cpus", 1), first_cpu),
             (("method", "rate"), 0.25),

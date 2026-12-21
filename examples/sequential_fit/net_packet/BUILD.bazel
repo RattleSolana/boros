@@ -3,5 +3,5 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "net_packet",
     visibility = ["//examples/sequential_fit:__subpackages__"],
-    deps = ["//boros", "//checkpoint", "//sequential", "@rattle//library/std"],
+    deps = ["//rattle/boros", "//rattle/checkpoint", "//rattle/sequential", "@rattle//library/std"],
 )

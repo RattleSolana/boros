@@ -23,7 +23,7 @@ From a checkout linked to the pinned compiler, run `bazel build --jobs=1 --lockf
 
 ## What is checked
 
-The [whole-program contract](specs/Lib.antt) binds a successful run to the bytes on stdin through EOF and all bytes written to stdout. The [reader](../../graph_packet/specs/Lib.antt) binds each header and input to the nodes computed so far. The [reverse recurrence](../../tape/specs/Lib.antt) visits nodes in descending order. Each active operand receives its contribution, left before right. An absent cotangent differs from a real tensor of zeros. The [formulas](../../graph_math/specs/Lib.antt) fix the order of the floating-point operations.
+The [whole-program contract](specs/Lib.antt) binds a successful run to the bytes on stdin through EOF and all bytes written to stdout. The [reader](../../rattle/graph_packet/specs/Lib.antt) binds each header and input to the nodes computed so far. The [reverse recurrence](../../rattle/tape/specs/Lib.antt) visits nodes in descending order. Each active operand receives its contribution, left before right. An absent cotangent differs from a real tensor of zeros. The [formulas](../../rattle/graph_math/specs/Lib.antt) fix the order of the floating-point operations.
 
 These theorems establish execution of specified forward and backward algorithms. They do not prove a calculus identity for every real-valued function or differentiate the effects of floating-point rounding. The host chooses the graph, inputs, gradient seed, parameters and optimizer coefficients. It is also responsible for linking a training step to the gradients it obtained. See the [trust boundary](../../docs/verification.md#trust-boundary).
 
@@ -55,7 +55,7 @@ For opcode 25, stack the rows of all left planes to make a `(B*M, K)` matrix and
 
 Opcode 26 takes equal-shaped scores and flags. A flag greater than zero includes that entry in the maximum and normalization. The remaining probabilities are zero. A completely hidden row returns all zeros. The right operand must have no requested gradient in its ancestry. The left pullback uses the returned probabilities in the ordinary softmax formula.
 
-For a gather, supply one little-endian u32 source offset per output element. For a scatter-add, supply one destination offset per input element. Offsets start at zero in row-major order. The reserved offset `0xffffffff` yields positive zero in a gather and discards a contribution in a scatter. All other offsets must be in bounds. [The scatter recurrence](../../routing/specs/Lib.antt) starts from positive zero and adds in source order. Backward exchanges gather and scatter. The maximum pullback sends the gradient to the first winning column. Indices are discrete and cannot request gradients.
+For a gather, supply one little-endian u32 source offset per output element. For a scatter-add, supply one destination offset per input element. Offsets start at zero in row-major order. The reserved offset `0xffffffff` yields positive zero in a gather and discards a contribution in a scatter. All other offsets must be in bounds. [The scatter recurrence](../../rattle/routing/specs/Lib.antt) starts from positive zero and adds in source order. Backward exchanges gather and scatter. The maximum pullback sends the gradient to the first winning column. Indices are discrete and cannot request gradients.
 
 Elementwise operands must have equal physical shapes. Broadcasting and axis changes use explicit nodes. A singular pullback such as square root at zero can reject a reverse request even when the forward evaluation succeeds.
 
@@ -63,6 +63,6 @@ Elementwise operands must have equal physical shapes. Broadcasting and axis chan
 
 Use `<4sHBB>` with magic `OPT1`, parameter count (1–4,096), number of slots (0 for SGD, 1 for momentum, 2 for Adam or AdamW), and zero. Each parameter has a `<HH8d>` header with rows, columns, learning rate, gradient scale, first and second coefficients, epsilon, decoupled weight decay, and the two bias-correction divisors. Plain SGD folds the scale into the learning rate.
 
-Append the value, each slot in order, then the gradient. All have the stated shape. The output contains the new values and slots in the same order, with no headers. Omitting a parameter leaves it untouched. The [optimizer contract](../../optim_packet/specs/Lib.antt) binds the updates and their encoding to each parameter's supplied coefficients.
+Append the value, each slot in order, then the gradient. All have the stated shape. The output contains the new values and slots in the same order, with no headers. Omitting a parameter leaves it untouched. The [optimizer contract](../../rattle/optim_packet/specs/Lib.antt) binds the updates and their encoding to each parameter's supplied coefficients.
 
 Both formats have a 512 MiB request limit. Consume output only on exit status 0. Status 1 indicates a rejected request or numerical result and 2 indicates an I/O failure. Callers should apply their own resource limits when processing untrusted data.

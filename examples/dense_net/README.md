@@ -61,7 +61,7 @@ Methods 0, 1 and 2 return row-major binary64 scores, softmax and log-softmax. Me
 
 ## What is checked
 
-The [packet specification](wide_packet/specs/Lib.antt) binds the inputs, ordered indices, optimizer coefficients and returned bytes. [Backpropagation](../../dense/specs/Lib.antt) uses the pre-update weights throughout. [Normalization](../../objective/specs/Lib.antt) subtracts the row maximum and uses Rattle's models of binary64 exp and log. [Optimizer steps](../../optim/specs/Lib.antt) fix the order of operations for SGD, momentum and bias-corrected Adam with decoupled weight decay. Zero decay gives Adam.
+The [packet specification](wide_packet/specs/Lib.antt) binds the inputs, ordered indices, optimizer coefficients and returned bytes. [Backpropagation](../../rattle/dense/specs/Lib.antt) uses the pre-update weights throughout. [Normalization](../../rattle/objective/specs/Lib.antt) subtracts the row maximum and uses Rattle's models of binary64 exp and log. [Optimizer steps](../../rattle/optim/specs/Lib.antt) fix the order of operations for SGD, momentum and bias-corrected Adam with decoupled weight decay. Zero decay gives Adam.
 
 These contracts describe successful computations. They allow rejection on unsupported shapes, numerical values and intermediates. They establish the stated floating-point recurrences. Accuracy, convergence, authenticity and selection of the intended data and hyperparameters need separate evidence.
 

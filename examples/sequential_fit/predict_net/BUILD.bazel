@@ -4,5 +4,5 @@ rattle_binary(
     name = "predict_net",
     o3 = True,
     fallback = False,
-    deps = ["//boros", "//checkpoint", "//sequential", "@rattle//library/std"],
+    deps = ["//rattle/boros", "//rattle/checkpoint", "//rattle/sequential", "@rattle//library/std"],
 )

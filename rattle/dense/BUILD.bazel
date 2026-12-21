@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "dense",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rattle/backward",
+        "//rattle/boros",
+        "//rattle/linalg",
+        "//rattle/objective",
+        "//rattle/optim",
+        "@rattle//library/std",
+    ],
+)

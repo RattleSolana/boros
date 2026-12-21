@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "momentum",
+    visibility = ["//visibility:public"],
+    deps = ["//rattle/backward", "//rattle/boros", "@rattle//library/std"],
+)

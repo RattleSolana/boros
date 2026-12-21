@@ -9,7 +9,7 @@ if [ "$#" -ne 2 ]; then
 fi
 boros=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 rattle=$(cd -- "$1" && pwd -P)
-template=$boros/templates/new-project
+template=$boros/scripts/templates/new-project
 if [ -e "$2" ] || [ -L "$2" ]; then
     echo "Choose a new project directory. The destination already exists." >&2
     exit 1

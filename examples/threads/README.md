@@ -1,6 +1,6 @@
 # Two output blocks, one input batch
 
-Use [`parallel`](../../parallel/src/lib.rt) with [`boros::Tensor` and `Linear`](../../boros/src/lib.rt) when target columns can be trained independently. Each call starts one thread for the left block, evaluates the right block on the caller, and waits for both. The return order is always left then right.
+Use [`parallel`](../../rattle/parallel/src/lib.rt) with [`boros::Tensor` and `Linear`](../../rattle/boros/src/lib.rt) when target columns can be trained independently. Each call starts one thread for the left block, evaluates the right block on the caller, and waits for both. The return order is always left then right.
 
 ## Run the example
 
@@ -44,7 +44,7 @@ Inputs are borrowed. Every tensor dimension is at most 64. Each Linear layer has
 
 ## What is checked
 
-The [contracts](../../parallel/specs/Lib.antt) use the serial Boros specifications. When both blocks are valid, the proof fixes the exact ordered pair of serial results. Success also implies both blocks met their checks. Swapping the returned fit models makes the theorem checker reject the public `accepts` postcondition. No worker combines partial sums from another thread, so each dot product and gradient keeps its binary64 order. This covers full-batch squared-error training with independent outputs. The example compares against an unsplit computation for concrete inputs. There is no theorem here for arbitrary ways of splitting a model, reductions across workers, or remote workers.
+The [contracts](../../rattle/parallel/specs/Lib.antt) use the serial Boros specifications. When both blocks are valid, the proof fixes the exact ordered pair of serial results. Success also implies both blocks met their checks. Swapping the returned fit models makes the theorem checker reject the public `accepts` postcondition. No worker combines partial sums from another thread, so each dot product and gradient keeps its binary64 order. This covers full-batch squared-error training with independent outputs. The example compares against an unsplit computation for concrete inputs. There is no theorem here for arbitrary ways of splitting a model, reductions across workers, or remote workers.
 
 The totality condition `2 < this-call.lock_limit` comes from Rattle's `std::thread::join`. Thread startup can dominate small calls. Linux can schedule both threads on the same CPU. If Linux refuses a new thread, the standard library aborts the process. The [verification boundary](../../docs/verification.md) still applies.
 

@@ -18,7 +18,7 @@ Each column is a separate ten-round experiment. The PyTorch and Candle methods a
 
 With prepared data Boros delivered **1.12× PyTorch autograd** throughput and **2.48× Candle** throughput, ahead in all ten rounds against both. Explicit PyTorch and Boros differed by less than 1% in median time. The 1.5× throughput target was met against Candle in every round and against neither PyTorch method. With fresh data, Boros trailed PyTorch autograd by 2.2% in throughput.
 
-The [checked sparse kernel](../../linalg/proofs/Sparse.antt) reuses the nonzero coefficients of a left-hand row across adjacent columns. The [batch reader](../../examples/dense_net/README.md) keeps pixels as bytes until an update needs them. Both changes benefit MNIST, where many pixels are zero. The full public call with fresh data fell from 1,284.104 ms to 592.723 ms, a **2.17×** throughput improvement. All three experiments have identical input packet and per-method output digests. The result is specific to this hardware, precision, sparsity and workload.
+The [checked sparse kernel](../../rattle/linalg/proofs/Sparse.antt) reuses the nonzero coefficients of a left-hand row across adjacent columns. The [batch reader](../../examples/dense_net/README.md) keeps pixels as bytes until an update needs them. Both changes benefit MNIST, where many pixels are zero. The full public call with fresh data fell from 1,284.104 ms to 592.723 ms, a **2.17×** throughput improvement. All three experiments have identical input packet and per-method output digests. The result is specific to this hardware, precision, sparsity and workload.
 
 ## First wide trainer
 

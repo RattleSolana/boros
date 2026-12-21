@@ -4,5 +4,11 @@ rattle_binary(
     name = "classify_net",
     o3 = True,
     fallback = False,
-    deps = ["//boros", "//classification", "//checkpoint", "//sequential", "@rattle//library/std"],
+    deps = [
+        "//rattle/boros",
+        "//rattle/classification",
+        "//rattle/checkpoint",
+        "//rattle/sequential",
+        "@rattle//library/std",
+    ],
 )

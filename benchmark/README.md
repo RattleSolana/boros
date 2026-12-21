@@ -1,5 +1,7 @@
 # CPU benchmarks
 
+[Compare workloads](overview.md) · [MNIST](mnist/README.md) · [Graph autograd](graph/README.md)
+
 These measurements cover small binary64 matrices on one x86 CPU thread. Both Boros binaries use **`--unproved`**. The proofs for the [verified executables](../docs/verification.md) do not cover these timings.
 
 For a 32-row Linear fit with explicit gradients, the optimized Boros call finished 20 updates in **15.13 µs**. The same workload took 65.97 µs in Candle. For a 64 × 64 product, the checked Boros API took 15.20 µs and PyTorch took 9.78 µs. The results depend on workload, compiler, hardware and how much work crosses a language boundary.

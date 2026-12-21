@@ -27,7 +27,7 @@ out = subprocess.check_output(["bazel-bin/examples/classify_net/classify_net"], 
 assert list(out) == [0, 1, 0, 2]  # three predictions followed by two matches
 ```
 
-Use [`boros assess`](../../docs/runtime.md#check-class-labels) for a CSV and a saved model. For the held-out [digit example](../../README.md#recognize-handwritten-digits), the [independent test](../../check/classify_net.py) checks 29 batches in both modes for the original and edited models. All 1,797 labels agree and both models get 1,732 correct. The [one-bit experiment](../../docs/one-bit.md) shows why equal labels alone cannot establish equal parameters.
+Use [`boros assess`](../../docs/runtime.md#check-class-labels) for a CSV and a saved model. For the held-out [digit example](../../docs/demos.md#recognize-handwritten-digits), the [independent test](../../check/classify_net.py) checks 29 batches in both modes for the original and edited models. All 1,797 labels agree and both models get 1,732 correct. The [one-bit experiment](../../docs/one-bit.md) shows why equal labels alone cannot establish equal parameters.
 
 ## CLS1 format
 
@@ -46,7 +46,7 @@ On exit 0, stdout holds exactly *m* label bytes and, if *q = m*, one additional 
 
 ## What is checked
 
-The [library](../../classification/src/lib.rt) uses the [IEEE comparison recurrence](../../classification/specs/Lib.antt). Column zero is the initial winner. From left to right a strictly greater score replaces it. Equal scores keep the earlier index, including a tie between positive and negative zero. The proof checks the exact recurrence, output length and label bounds. The count routine accepts all in-range references under its shape contract. Each returned count equals the number of pairwise matches.
+The [library](../../rattle/classification/src/lib.rt) uses the [IEEE comparison recurrence](../../rattle/classification/specs/Lib.antt). Column zero is the initial winner. From left to right a strictly greater score replaces it. Equal scores keep the earlier index, including a tie between positive and negative zero. The proof checks the exact recurrence, output length and label bounds. The count routine accepts all in-range references under its shape contract. Each returned count equals the number of pairwise matches.
 
 The [program contract](specs/Lib.antt) ties the selected indices to the specified dense forward pass on the bytes read through EOF, and to the complete bytes written to stdout on success. The [negative controls](../../check/proof.py) change the tie rule, count errors as successes, print a false zero and redirect output.
 

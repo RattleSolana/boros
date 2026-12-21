@@ -1,0 +1,10 @@
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- The training demo calls `line_sse` and `line_step`. A proved build has
+-- to discharge their `requires` for these literals. Fill the answers from
+-- `bazel run //examples/train:train.dev`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

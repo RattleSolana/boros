@@ -6,7 +6,7 @@ A worker returns a Linear checkpoint. Given the starting model, ordered batch, l
 let accepted = start.check_transition(&x, &y, rate, steps, &claimed_bytes);
 ```
 
-The verifier repeats the updates locally. The [contract](../../boros/src/lib.rt) requires both directions. Acceptance implies that every input and update is admissible and every byte matches the specified result. An admissible run with that exact result must pass. Invalid training and any other byte string return `false`. This includes changes to a signed zero.
+The verifier repeats the updates locally. The [contract](../../rattle/boros/src/lib.rt) requires both directions. Acceptance implies that every input and update is admissible and every byte matches the specified result. An admissible run with that exact result must pass. Invalid training and any other byte string return `false`. This includes changes to a signed zero.
 
 ## Run the example
 

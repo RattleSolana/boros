@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "dense_codec",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rattle/boros",
+        "//rattle/checkpoint",
+        "//rattle/dense",
+        "//rattle/objective",
+        "//rattle/optim",
+        "@rattle//library/std",
+    ],
+)

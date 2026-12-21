@@ -6,5 +6,5 @@ rattle_library(
         "//examples/indexed_fit:__pkg__",
         "//examples/indexed_verify_net:__pkg__",
     ],
-    deps = ["//boros", "//checkpoint", "//sequential", "@rattle//library/std"],
+    deps = ["//rattle/boros", "//rattle/checkpoint", "//rattle/sequential", "@rattle//library/std"],
 )

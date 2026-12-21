@@ -90,7 +90,7 @@ assert table.weight.grad[3].tolist() == [3, 3, 3, 3]
 assert table.weight.grad[0].tolist() == [0, 0, 0, 0]
 ```
 
-Indices must be exact integers. The host computes offsets from shapes, slices and strides. The [Rattle routing kernels](../routing/src/lib.rt) check each read and accumulate repeated contributions in input order. A slice or permutation materializes a new contiguous value. It does not alias mutable storage. Maxima select the earliest tied position for both values and gradients. `argmax` returns detached binary64 indices.
+Indices must be exact integers. The host computes offsets from shapes, slices and strides. The [Rattle routing kernels](../rattle/routing/src/lib.rt) check each read and accumulate repeated contributions in input order. A slice or permutation materializes a new contiguous value. It does not alias mutable storage. Maxima select the earliest tied position for both values and gradients. `argmax` returns detached binary64 indices.
 
 ## Train in batches
 
@@ -129,7 +129,7 @@ context.square().mean().backward()
 
 The final two axes hold sequence positions and features. The head axis precedes them. Grouped-query attention repeats key and value heads in adjacent groups. The query head count must be a multiple of the key head count. Default scaling divides by the square root of the query width. Pass `scale=` to override it. Always pass `dropout_p=0` during evaluation.
 
-For explicit visibility, replace `is_causal=True` with `attn_mask=b.ones(16, 16, dtype=b.bool).tril()`. A boolean `True` **includes** a position in this function. Numeric masks add a finite bias to the scores. Boolean masks are detached host values. The [masked softmax](../attention/specs/Lib.antt) excludes hidden values from the maximum and normalization. A row with no visible keys has zero output and zero score gradient. PyTorch comparisons cover dense, causal, grouped, broadcast and masked inputs, including gradients of numeric biases.
+For explicit visibility, replace `is_causal=True` with `attn_mask=b.ones(16, 16, dtype=b.bool).tril()`. A boolean `True` **includes** a position in this function. Numeric masks add a finite bias to the scores. Boolean masks are detached host values. The [masked softmax](../rattle/attention/specs/Lib.antt) excludes hidden values from the maximum and normalization. A row with no visible keys has zero output and zero score gradient. PyTorch comparisons cover dense, causal, grouped, broadcast and masked inputs, including gradients of numeric biases.
 
 The [batch product benchmark](../benchmark/graph/README.md) compares the old per-head graph, the grouped graph and PyTorch on one CPU. It includes the cost of exchanging input and gradient bytes with the executable.
 

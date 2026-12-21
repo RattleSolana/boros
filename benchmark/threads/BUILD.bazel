@@ -4,5 +4,5 @@ rattle_binary(
     name = "fit_threads",
     fallback = False,
     o3 = True,
-    deps = ["//boros", "//parallel", "@rattle//library/std"],
+    deps = ["//rattle/boros", "//rattle/parallel", "@rattle//library/std"],
 )

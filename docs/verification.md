@@ -6,28 +6,28 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 
 | Target | Contract checked by the proof-enabled build |
 | --- | --- |
-| [`//boros`](../boros/src/lib.rt) | Tensor shapes and bounds, owned reshape, typed arithmetic, Linear training and in-memory serialization with no raw dimensions at the call site |
-| [`//linalg`](../linalg/src/lib.rt) | Shape and numerical predicates, checked buffer copies, scalar dot, scalar and grouped SIMD row-major matmul, layouts, pointwise arithmetic, reductions, SGD, Linear forward and repeated training |
-| [`//objective`](../objective/src/lib.rt) | Row-wise softmax, log-softmax, cross-entropy and the logit gradient in ordered binary64 arithmetic |
-| [`//optim`](../optim/src/lib.rt) | One update of an immutable parameter, velocity, or first and second moments with supplied correction divisors |
-| [`//batched`](../batched/specs/Lib.antt) | Ordered matrix products on stacked planes, including transposed products for both pullbacks |
-| [`//attention`](../attention/specs/Lib.antt) | Row maxima and softmax over visible entries, including zero output for fully masked rows |
-| [`//routing`](../routing/specs/Lib.antt) | Indexed gather, ordered scatter-add, flat concatenation and splitting, first-maximum reduction and pullback. The host supplies the offset map |
-| [`//graph_math`](../graph_math/src/lib.rt) and [`//tape`](../tape/src/lib.rt) | Forward formulas, vector-Jacobian products and reverse accumulation in a specified binary64 order, including multiple paths to a shared node |
+| [`//rattle/boros`](../rattle/boros/src/lib.rt) | Tensor shapes and bounds, owned reshape, typed arithmetic, Linear training and in-memory serialization with no raw dimensions at the call site |
+| [`//rattle/linalg`](../rattle/linalg/src/lib.rt) | Shape and numerical predicates, checked buffer copies, scalar dot, scalar and grouped SIMD row-major matmul, layouts, pointwise arithmetic, reductions, SGD, Linear forward and repeated training |
+| [`//rattle/objective`](../rattle/objective/src/lib.rt) | Row-wise softmax, log-softmax, cross-entropy and the logit gradient in ordered binary64 arithmetic |
+| [`//rattle/optim`](../rattle/optim/src/lib.rt) | One update of an immutable parameter, velocity, or first and second moments with supplied correction divisors |
+| [`//rattle/batched`](../rattle/batched/specs/Lib.antt) | Ordered matrix products on stacked planes, including transposed products for both pullbacks |
+| [`//rattle/attention`](../rattle/attention/specs/Lib.antt) | Row maxima and softmax over visible entries, including zero output for fully masked rows |
+| [`//rattle/routing`](../rattle/routing/specs/Lib.antt) | Indexed gather, ordered scatter-add, flat concatenation and splitting, first-maximum reduction and pullback. The host supplies the offset map |
+| [`//rattle/graph_math`](../rattle/graph_math/src/lib.rt) and [`//rattle/tape`](../rattle/tape/src/lib.rt) | Forward formulas, vector-Jacobian products and reverse accumulation in a specified binary64 order, including multiple paths to a shared node |
 | [`//examples/graph`](../examples/graph/README.md) | Graph evaluation with selected values and gradients, or a complete optimizer update, from the input bytes through EOF to the emitted bytes |
-| [`//dense`](../dense/src/lib.rt) | Predictions and simultaneous updates of a stack using the original forward weights |
-| [`//dense_codec`](../dense_codec/src/lib.rt) | Framed binary64 values and slots, byte-to-feature conversion and exact emitted state |
+| [`//rattle/dense`](../rattle/dense/src/lib.rt) | Predictions and simultaneous updates of a stack using the original forward weights |
+| [`//rattle/dense_codec`](../rattle/dense_codec/src/lib.rt) | Framed binary64 values and slots, byte-to-feature conversion and exact emitted state |
 | [`//examples/dense_net` and companion programs](../examples/dense_net/README.md) | On success, the training request fixes the complete returned state. Verification checks every proposed byte and diagnosis reports the exact XOR mask. Inference supports normalized predictions and checked u16 class decisions |
-| [`//checkpoint`](../checkpoint/src/lib.rt) | Exact BOROSLN1 encoding, acceptance and rejection by the decoder, and binary64 round trip including signed zero |
+| [`//rattle/checkpoint`](../rattle/checkpoint/src/lib.rt) | Exact BOROSLN1 encoding, acceptance and rejection by the decoder, and binary64 round trip including signed zero |
 | [`//examples/workflow`](../examples/workflow/src/main.rt) | Whole x86 program using the public types, a four-output SIMD fit, rejected inputs, and the loss and parameters after saving and resuming. Exit code 0 |
 | [`//examples/replay`](../examples/replay/src/main.rt) | Replay accepts two different schedules that reach the same checkpoint, rejects an inconsistent claim, an invalid rate and a truncated file, and checks continuation. Exit code 0 |
 | [`//examples/linear_fit`](../examples/linear_fit/README.md) | A successful LIN1 request requires exact Linear training and the complete resulting checkpoint on stdout after EOF |
 | [`//verify`](../verify/README.md) | A normal exit 0 requires standard input reads through EOF and a valid SGD transition for exactly the bytes received. Input format and checked output are specified in [AnTT](../verify/specs/Lib.antt). |
-| [`//backward`](../backward/src/lib.rt) | Explicit matrix, broadcast, Linear, ReLU and summed squared error pullbacks, addition of shared gradients and simultaneous two-layer SGD |
+| [`//rattle/backward`](../rattle/backward/src/lib.rt) | Explicit matrix, broadcast, Linear, ReLU and summed squared error pullbacks, addition of shared gradients and simultaneous two-layer SGD |
 | [`//examples/pullback`](../examples/pullback/src/main.rt) | Whole x86 program exercising gradient addition, ReLU at zero, rejected inputs and two training steps with both layers reloaded between them. Exit code 0 |
-| [`//classification`](../classification/specs/Lib.antt) | Strict IEEE comparison in column order, earliest tie, in-range class IDs and exact counts for valid reference rows |
+| [`//rattle/classification`](../rattle/classification/specs/Lib.antt) | Strict IEEE comparison in column order, earliest tie, in-range class IDs and exact counts for valid reference rows |
 | [`//examples/classify_net`](../examples/classify_net/README.md) | Each successful CLS1 batch returns the selected classes for the supplied inputs and model, plus the correct count when references are present |
-| [`//sequential`](../sequential/src/lib.rt) | Forward pass, simultaneous dense ReLU updates, ordered mini-batches, full layer-stack round trip and exact replay equivalence |
+| [`//rattle/sequential`](../rattle/sequential/src/lib.rt) | Forward pass, simultaneous dense ReLU updates, ordered mini-batches, full layer-stack round trip and exact replay equivalence |
 | [`//examples/sequential_fit`](../examples/sequential_fit/README.md) | Three-layer update with exact parameter checks, ordered two-batch training and inconsistent checkpoint rejection |
 | [`//examples/permutation`](../examples/permutation/README.md) | Successful PRM1 output encodes the specified sequence of swaps, with every index occurring exactly once per epoch. The library also accepts every valid request. |
 | [`//examples/indexed_fit`](../examples/indexed_fit/specs/Lib.antt) | The IDX1 request supplies a shared dataset. Successful output matches sequential training on the exact batches selected by each ordered list of indices, including repeats. |
@@ -35,19 +35,19 @@ Boros targets x86-64 Linux with AVX2. Its proof-enabled build uses Rattle and An
 | [`//examples/indexed_verify_net`](../examples/indexed_verify_net/specs/Lib.antt) | Exit 0 requires EOF and equality between the entire IVR1 claim and the checkpoint obtained from its IDX1 schedule. |
 | [`//examples/sequential_fit/verify_net`](../examples/sequential_fit/verify_net/specs/Lib.antt) | Normal exit 0 requires reading a complete SEQ1 request through EOF and a valid ordered training result with exact parameter bytes |
 | [`//examples/sequential_fit/predict_net`](../examples/sequential_fit/predict_net/README.md) | Normal exit 0 ties the exact binary64 output scores to the PRD1 request and its decoded models |
-| [`//momentum`](../momentum/specs/Lib.antt) | Velocity and parameter updates, synchronized two-layer momentum, full state encoding, round trip and replay |
+| [`//rattle/momentum`](../rattle/momentum/specs/Lib.antt) | Velocity and parameter updates, synchronized two-layer momentum, full state encoding, round trip and replay |
 | [`//examples/momentum_fit`](../examples/momentum_fit/README.md) | Restoring velocity reproduces uninterrupted training, resetting velocity gives a different answer, and a zero ReLU derivative can coexist with a moving parameter |
 | [`//examples/sequential_fit/diff_net`](../examples/sequential_fit/diff_net/README.md) | Normal exit 0 requires a complete difference mask, one XOR byte for each submitted and replayed parameter byte after reading through EOF |
-| [`//parallel`](../parallel/src/lib.rt) | Two concurrent output blocks for matmul, prediction and full-batch Linear training. The contracts give the exact ordered serial results for admissible pairs. |
+| [`//rattle/parallel`](../rattle/parallel/src/lib.rt) | Two concurrent output blocks for matmul, prediction and full-batch Linear training. The contracts give the exact ordered serial results for admissible pairs. |
 | [`//examples/threads`](../examples/threads/README.md) | Both results against unsplit examples, a 128-column product, a 65-output fit and rejection when one block exceeds the numerical bounds. Exit code 0 |
 | [`//examples/products`](../examples/products/src/main.rt) | Whole x86 program with checked and preconditioned calls, invalid inputs and specific matrix and update results. Exit code 0 |
 | [`//examples/regression`](../examples/regression/src/main.rt) | Whole x86 program covering zero and repeated steps, bias-only regression, numerical rejection, an in-memory checkpoint and continued training. Exit code 0 |
 
-The specifications live in [boros/specs](../boros/specs/Lib.antt), [linalg/specs](../linalg/specs/Lib.antt) and [checkpoint/specs](../checkpoint/specs/Lib.antt). The [arithmetic proof](../linalg/proofs/Accumulation.antt) bounds the magnitude of the first *i* accumulated terms by *i* times the per-term limit. Those bounds are representable, so rounding preserves each inequality. A product is rounded before adding it to the accumulator. Fusing the operations or changing the reduction order could give different answers.
+The specifications live in [boros/specs](../rattle/boros/specs/Lib.antt), [linalg/specs](../rattle/linalg/specs/Lib.antt) and [checkpoint/specs](../rattle/checkpoint/specs/Lib.antt). The [arithmetic proof](../rattle/linalg/proofs/Accumulation.antt) bounds the magnitude of the first *i* accumulated terms by *i* times the per-term limit. Those bounds are representable, so rounding preserves each inequality. A product is rounded before adding it to the accumulator. Fusing the operations or changing the reduction order could give different answers.
 
-[The SIMD proof](../linalg/proofs/Lanes.antt) treats adjacent columns as independent dot products. For each group of 16, 8, 4 or 2 output entries, it proves the same ordered result and bound as the scalar loop. For widths of 4 or 8, two consecutive rows share a right-hand load and have separate accumulators. One trailing column uses the scalar loop. The numerical guards check groups of four values, then check up to three remaining values individually. Linear training uses this path for predictions and for both gradient products.
+[The SIMD proof](../rattle/linalg/proofs/Lanes.antt) treats adjacent columns as independent dot products. For each group of 16, 8, 4 or 2 output entries, it proves the same ordered result and bound as the scalar loop. For widths of 4 or 8, two consecutive rows share a right-hand load and have separate accumulators. One trailing column uses the scalar loop. The numerical guards check groups of four values, then check up to three remaining values individually. Linear training uses this path for predictions and for both gradient products.
 
-[Sparse products](../linalg/proofs/Sparse.antt) reuse an ordered list of nonzero coefficients across 16-column groups. The contract requires exact equality with the same scalar left fold for every permitted right-hand matrix. [The zero-product lemma](../linalg/proofs/Zero.antt) handles both signs of zero. Starting at positive zero, an addition cannot produce negative zero because nonzero differences of representable binary64 values are at least one subnormal unit apart. An individual product can still round to negative zero. Only coefficients that compare equal to zero are omitted.
+[Sparse products](../rattle/linalg/proofs/Sparse.antt) reuse an ordered list of nonzero coefficients across 16-column groups. The contract requires exact equality with the same scalar left fold for every permitted right-hand matrix. [The zero-product lemma](../rattle/linalg/proofs/Zero.antt) handles both signs of zero. Starting at positive zero, an addition cannot produce negative zero because nonzero differences of representable binary64 values are at least one subnormal unit apart. An individual product can still round to negative zero. Only coefficients that compare equal to zero are omitted.
 
 | Quantity | Maximum absolute magnitude |
 | --- | --- |
@@ -60,11 +60,11 @@ The specifications live in [boros/specs](../boros/specs/Lib.antt), [linalg/specs
 | Raw pointwise SGD, including the learning rate as a bounded operand | 2^1001 |
 | Accepted checked Linear parameters and checkpoint values | 2^200 |
 
-The [training specification](../linalg/src/linear.rt) follows the binary64 recurrence for full-batch SGD on summed squared error. A run succeeds exactly when its inputs and every required transition are admissible. This contract permits rejection for a large intermediate even if cancellation would later bring the result back into range. It establishes neither convergence nor the accuracy of a real-number approximation.
+The [training specification](../rattle/linalg/src/linear.rt) follows the binary64 recurrence for full-batch SGD on summed squared error. A run succeeds exactly when its inputs and every required transition are admissible. This contract permits rejection for a large intermediate even if cancellation would later bring the result back into range. It establishes neither convergence nor the accuracy of a real-number approximation.
 
-The [checkpoint proof](../checkpoint/proofs/Roundtrip.antt) relates the exact byte stream to its decoded dimensions and values. It ends at memory. Ordinary-file I/O, persistence across crashes and the behavior of external writers are separate concerns.
+The [checkpoint proof](../rattle/checkpoint/proofs/Roundtrip.antt) relates the exact byte stream to its decoded dimensions and values. It ends at memory. Ordinary-file I/O, persistence across crashes and the behavior of external writers are separate concerns.
 
-The [transition contract](../boros/src/lib.rt) relates an initial layer, batch, rate and step count to claimed checkpoint bytes. A true result implies the run is admissible and the bytes equal the canonical result. The converse is also proved. This lets a verifier repeat a worker's calculation. The check requires the original inputs and costs a full replay. It cannot establish a worker's identity or distinguish two different runs yielding identical parameters.
+The [transition contract](../rattle/boros/src/lib.rt) relates an initial layer, batch, rate and step count to claimed checkpoint bytes. A true result implies the run is admissible and the bytes equal the canonical result. The converse is also proved. This lets a verifier repeat a worker's calculation. The check requires the original inputs and costs a full replay. It cannot establish a worker's identity or distinguish two different runs yielding identical parameters.
 
 The [standalone verifier](../verify/src/main.rt) adds an input protocol. It checks a claim for an arbitrary batch. Its success theorem is one-way. A reader can fail or wait indefinitely on an open stream. Only a normal exit 0 counts as acceptance. The separate CSV writer and worker carry no such proof.
 
@@ -78,7 +78,7 @@ The [signed-run host](../boros_run/README.md) authenticates coordinator assignme
 
 The [three-worker classifier example](../examples/handoff/README.md) also checks an independently chosen recipe and the expected sender at each step. It uses separate local worker processes on one host. A correct signature on a numerical error still fails replay. A valid replay alone does not identify the worker or establish when it trained the model.
 
-The [thread contracts](../parallel/specs/Lib.antt) keep both operands borrowed and read-only. Each thread computes its own complete outputs with no cross-thread reduction. Totality depends on the lock limit in Rattle's `thread::join`. A Linux thread creation failure can still abort the process. These guarantees apply to this decomposition and do not extend to arbitrary thread code or distributed execution.
+The [thread contracts](../rattle/parallel/specs/Lib.antt) keep both operands borrowed and read-only. Each thread computes its own complete outputs with no cross-thread reduction. Totality depends on the lock limit in Rattle's `thread::join`. A Linux thread creation failure can still abort the process. These guarantees apply to this decomposition and do not extend to arbitrary thread code or distributed execution.
 
 The [thread benchmark](../benchmark/threads/README.md) is a separate proof-enabled build. Its serial-pair and threaded-pair branches have the same contract for numerical results. Timing and command-line I/O are unconfined. The proof makes no claims about speed, machine identity or the accuracy of timing records.
 

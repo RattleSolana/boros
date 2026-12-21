@@ -2,5 +2,5 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "momentum_fit",
-    deps = ["//boros", "//momentum", "@rattle//library/std"],
+    deps = ["//rattle/boros", "//rattle/momentum", "@rattle//library/std"],
 )

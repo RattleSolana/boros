@@ -1,6 +1,6 @@
 # Train from indexed mini-batches
 
-Send the dataset once. Each update identifies its rows in order and supplies its own binary64 learning rate. The [Rattle executable](src/main.rt) reads one `IDX1` request through EOF, applies [`sequential::step`](../../sequential/src/lib.rt) for each update, and writes the final layer records to standard output.
+Send the dataset once. Each update identifies its rows in order and supplies its own binary64 learning rate. The [Rattle executable](src/main.rt) reads one `IDX1` request through EOF, applies [`sequential::step`](../../rattle/sequential/src/lib.rt) for each update, and writes the final layer records to standard output.
 
 The 120-epoch [Optdigits recipe](../sequential_fit/digits.py) visits 3,823 rows per epoch over 7,200 updates. The same schedule and starting network fit in **3,291,248 bytes** with `IDX1`, down from 271,710,828 bytes with [`FIT1`](../sequential_fit/README.md). This is a reduction in input size. A single pass over a small dataset or a sparse selection from a large one can be cheaper with `FIT1`.
 
