@@ -106,13 +106,15 @@ def test(tmp, verified, interpreter, archive):
     binary = venv / "bin/boros"
     assert len(command([binary, "doctor"], tmp).splitlines()) == len(TARGETS)
     runtime = Path(command([python, "-I", "-B", "-c", FIT], tmp))
+    spiral = command([python, "-I", "-B", ROOT / "examples/graph/spirals.py"], tmp)
+    assert "Held-out accuracy" in spiral
     assert runtime.resolve().is_relative_to(venv.resolve())
     command([binary, "resume", "first.bnet", "xor.csv", "--epochs", "30", "--out", "end.bnet"], tmp)
     assert (tmp / "end.bnet").read_bytes() == (tmp / "full.bnet").read_bytes()
     command([binary, "verify", "end.bnet", "xor.csv", "--expanded"], tmp)
     command([venv / "bin/boros-run", "--help"], tmp, rejected="signing extra")
     check_digits(tmp, binary, archive, False)
-    for name in ("dense_net", "verify"):
+    for name in ("dense_net", "verify", "graph"):
         program = runtime / name
         original = program.read_bytes()
         program.write_bytes(original + b"!")

@@ -59,12 +59,12 @@ def check(binary):
         return result
 
     functions = {
-        1: lambda v: [a+b for a, b in zip(v, v[6:])],
-        2: lambda v: [a-b for a, b in zip(v, v[6:])],
-        3: lambda v: [a*b for a, b in zip(v, v[6:])],
+        1: lambda v: [a+b for a, b in zip(v[:6], v[6:], strict=True)],
+        2: lambda v: [a-b for a, b in zip(v[:6], v[6:], strict=True)],
+        3: lambda v: [a*b for a, b in zip(v[:6], v[6:], strict=True)],
         4: lambda v: [sum(v[i*3+k] * v[6+k*2+j] for k in range(3))
                       for i in range(2) for j in range(2)],
-        5: lambda v: [a/b for a, b in zip(v, v[6:])],
+        5: lambda v: [a/b for a, b in zip(v[:6], v[6:], strict=True)],
         6: lambda v: [max(0, a) for a in v],
         7: lambda v: [v[i*3+j] for j in range(3) for i in range(2)],
         8: lambda v: v,
@@ -99,14 +99,14 @@ def check(binary):
         assert out == run(raw)
         n = len(values)
         terms = struct.unpack(f"<{n + len(seed)}d", out)
-        for a, b in zip(terms[n:], expected):
+        for a, b in zip(terms[n:], expected, strict=True):
             assert math.isclose(a, b, abs_tol=1e-14, rel_tol=1e-14), (op, a, b)
         for i, grad in enumerate(terms[:n]):
             h = 1e-6
             up, down = values.copy(), values.copy()
             up[i] += h
             down[i] -= h
-            fd = math.fsum(g*(a-b) for g, a, b in zip(seed, f(up), f(down))) / (2*h)
+            fd = math.fsum(g*(a-b) for g, a, b in zip(seed, f(up), f(down), strict=True)) / (2*h)
             errors.append(abs(grad - fd))
             assert math.isclose(grad, fd, abs_tol=3e-9, rel_tol=3e-9), (op, i, grad, fd)
 

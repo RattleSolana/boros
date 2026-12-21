@@ -2,6 +2,7 @@
 """Runtime binary names and their source-relative verdict directories."""
 
 TARGETS = {
+    "graph": "examples/graph",
     "dense_net": "examples/dense_net",
     "dense_verify": "examples/dense_verify",
     "dense_predict": "examples/dense_predict",

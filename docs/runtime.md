@@ -15,7 +15,7 @@ b="$run/cpu/bin/boros"
 "$b" doctor
 ```
 
-The build checks the compiler digest, compares fourteen binaries with their Rattle verdicts and checks the pinned SHA-256 values. `doctor` checks the twelve programs used by the network and classification interfaces. The other two programs serve [signed Linear assignments](../boros_run/README.md).
+The build checks the compiler digest and compares the executables with their Rattle verdicts and pinned SHA-256 values. `doctor` checks every installed program, including the [graph engine](autograd.md) and the tools for [signed Linear assignments](../boros_run/README.md).
 
 The destination must be new. Omit the destination to use the build directly from the repository with `python3 -B -m boros`. When testing an existing full check, you can assemble a kit without rebuilding.
 

@@ -48,6 +48,25 @@ assert model.verify(x, y)
 print(model.predict(x))  # [0, 1, 1, 0]
 ```
 
+For a [custom training loop](docs/autograd.md), use `boros.nn`. A shared layer can appear on multiple paths. The checked reverse pass adds each contribution before the optimizer updates that parameter.
+
+```python
+import boros as b
+from boros import nn, optim
+
+b.manual_seed(13)
+net = nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2))
+optimizer = optim.AdamW(net.parameters(), lr=0.05)
+x = b.tensor([[0, 0], [0, 1], [1, 0], [1, 1]])
+for _ in range(60):
+    optimizer.zero_grad()
+    loss = nn.functional.cross_entropy(net(x), [0, 1, 1, 0])
+    loss.backward()
+    optimizer.step()
+```
+
+The [spiral classifier](examples/graph/spirals.py) uses a residual connection and reuses one layer twice. It classified 597 of 600 held-out synthetic points correctly. Python constructs the graph and connects the [checked forward, backward and optimizer requests](examples/graph/README.md).
+
 For larger networks, [use dense v2](docs/runtime.md#dense-v2). Choose SGD with momentum, Adam or AdamW. The checkpoint includes every velocity or moment and the update count. Replay compares all of them, even when a changed slot leaves every current prediction intact.
 
 ```python

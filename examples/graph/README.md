@@ -1,5 +1,7 @@
 # Differentiate a graph in Rattle
 
+For the [Python training API](../../docs/autograd.md), try [spirals.py](spirals.py). It trains a network with a shared layer.
+
 A single `graph` process interprets a topologically ordered dataflow graph, optionally propagates one vector-Jacobian product, and writes the requested values. A second request can update a list of parameters and optimizer buffers. Both paths use the [same checked executable](verdict.sha256).
 
 For example, take `x = 3`, `z = x * x` and an upstream derivative of −2. Each use of x contributes −6. Losing either edge is a bug, even though the forward result is still 9.
