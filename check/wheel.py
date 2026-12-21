@@ -121,6 +121,7 @@ def test(tmp, verified, interpreter, archive):
     command([python, "-I", "-B", ROOT / "check/session.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/schedulers.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/param_groups.py"], tmp)
+    command([python, "-I", "-B", ROOT / "check/initialization.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/transformer.py"], tmp)
     command([python, "-I", "-B", ROOT / "check/recurrent.py"], tmp)
     assert runtime.resolve().is_relative_to(venv.resolve())

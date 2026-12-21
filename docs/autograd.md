@@ -73,6 +73,7 @@ assert x.grad is None
 | Area | Interface |
 |---|---|
 | Construction | `arange`, `tensor`, `as_tensor`, `full`, `zeros`, `ones`, `zeros_like`, `ones_like`, `rand`, `randn`, `manual_seed` |
+| [Initialization](initialization.md) | `Module.apply`, `nn.init` for constant, uniform, normal, Xavier, Kaiming, identity and grouped Dirac weights |
 | Shapes | Up to eight axes. `reshape`, `view`, `transpose`, `permute`, `T`, `squeeze`, `unsqueeze`, `flatten`, `expand`, `split`, `chunk`, `unbind`, `repeat_interleave` and singleton broadcasting |
 | Indexing | Integers, slices, ellipses, new axes and row lists. `index_select`, `gather`, `scatter_add`, `cat`, `stack` |
 | Arithmetic | `+`, `-`, `*`, `/`, `@`, `bmm`, square, integer powers from −64 to 64, `sum`, `mean`, `var`, `max`, `clamp`, `sqrt`, `exp`, `log` |

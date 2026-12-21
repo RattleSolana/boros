@@ -8,6 +8,7 @@ from boros_run.records import require
 from ..data import integer, number
 from ..tensor import Tensor, _options, _random, _RNG, as_tensor, ones, randn, zeros
 from . import functional as F
+from . import init as init
 from . import utils as utils
 from ._spatial import pad_input as _pad_input, pair as _pair, single as _single
 
@@ -76,6 +77,21 @@ class Module:
 
     def modules(self):
         return (module for _, module in self.named_modules())
+
+    def apply(self, fn):
+        """Call fn once per distinct module, children before parents, and return self."""
+        require(callable(fn), "apply expects a callable")
+        seen = set()
+        stack = [(self, False)]
+        while stack:
+            module, ready = stack.pop()
+            if ready:
+                fn(module)
+            elif id(module) not in seen:
+                seen.add(id(module))
+                stack.append((module, True))
+                stack.extend((child, False) for child in reversed(list(module.children())))
+        return self
 
     def named_parameters(self, recurse=True):
         """Stable traversal, with a single entry per shared Parameter."""

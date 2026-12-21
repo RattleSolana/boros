@@ -51,6 +51,7 @@ BOROS_BIN_DIR="$out/verified" python3 -B check/graph_api.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/graph_run.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/schedulers.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/param_groups.py
+BOROS_BIN_DIR="$out/verified" python3 -B check/initialization.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/graph_demo.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/vision.py
 BOROS_BIN_DIR="$out/verified" python3 -B check/conv1d.py
@@ -69,6 +70,7 @@ if python3 -c 'import torch' 2>/dev/null; then
     BOROS_BIN_DIR="$out/verified" python3 -B check/graph_torch.py
     BOROS_BIN_DIR="$out/verified" python3 -B check/schedulers_torch.py
     BOROS_BIN_DIR="$out/verified" python3 -B check/param_groups_torch.py
+    BOROS_BIN_DIR="$out/verified" python3 -B check/initialization_torch.py
     BOROS_BIN_DIR="$out/verified" python3 -B check/layout_torch.py
     BOROS_BIN_DIR="$out/verified" python3 -B check/vision_torch.py
     BOROS_BIN_DIR="$out/verified" python3 -B check/conv1d_torch.py
