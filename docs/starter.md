@@ -16,6 +16,26 @@ For Codex, you can also open this repository and invoke `$boros` from the checko
 
 The [standalone launcher](../.agents/skills/boros/scripts/start.py) uses an installed Boros release or fetches one pinned source revision from GitHub. It checks a digest over the Python sources, notices and verdict pins before importing them. No file or model is uploaded by Boros. For an offline start, use a trusted local checkout. Python training works without a separate MCP server or compiler.
 
+### Agents that accept a skill ZIP
+
+If you already have a trusted `boros.zip`, import it as a skill, enable Python execution and ask “Use Boros to build my first neural network and show me a prediction.” The offline skill runs with Python 3.11+ and needs no other packages or network access.
+
+You can also ask a coding agent to build the ZIP for you.
+
+> Get https://github.com/RattleSolana/boros and run scripts/package-skill.py with Python 3.11 or newer. Give me boros.zip and its SHA-256 digest.
+
+Review the source before installing. In a hosted session the provider handles your files and tool output. Use the included example first. For private files that need to stay on your device, use a local agent.
+
+To make the ZIP from this checkout, run
+
+```sh
+python3 -I -B scripts/package-skill.py
+```
+
+The [builder](../scripts/package-skill.py) writes `dist/boros.zip` and prints its digest. It bundles the same Python sources as the starter project, the skill instructions, notices and verdict pins. An offline project can be checked later with a separate Rattle installation.
+
+For temporary sessions, the skill [exports](../.agents/skills/boros/scripts/export.py) a project ZIP. It contains the trained model, runner, report, recipe, preprocessing, training script and a Git ignore file. Your original CSV and prediction files stay out. Save the report digest separately. Treat the archive as private because weights, fitted statistics, class labels and column names may reveal sensitive information.
+
 ## Start from a checkout
 
 **Start with Python 3.11 or newer.** From the [Boros checkout](../README.md), run

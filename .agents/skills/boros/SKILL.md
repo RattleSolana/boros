@@ -11,7 +11,9 @@ Give the user a working model in their own workspace. Take care of the commands 
 
 Use Python 3.11 or newer. Set `$skill` to this skill's absolute directory, and choose a new output folder in the user's workspace. The commands below show the standalone invocation. In a trusted Boros checkout, replace `python3 -I "$skill/scripts/start.py"` with `python3 -B -m boros project`. With the checked CPU kit or wheel use `boros project`.
 
-The standalone launcher uses an installed boros-rattle 0.2.0a10 or downloads a fixed source revision from RattleSolana/boros on GitHub. It checks the source digest before importing it, and removes the temporary source afterward. For offline work use a trusted checkout, kit or previously generated runner. Boros sends no data files. Remember that the user’s agent provider can see its own tool output.
+The offline skill ZIP includes the Python source. The GitHub skill uses an installed boros-rattle 0.2.0a10 or downloads a fixed revision from RattleSolana/boros. It checks the source digest before import and removes the temporary source afterward.
+
+Boros sends no data files. Explain where code runs before using private data. In a hosted session, the provider handles files and tool output. For device-only work, use a local agent. If you cannot execute Python, explain what is missing and give the user the starter guide.
 
 When someone just says “make me a neural network”, run the circle demo immediately. No data, architecture choice, account or GPU is needed. If the user has a concrete task, go directly to it.
 
@@ -52,4 +54,10 @@ python3 -I flower-model/boros.pyz predict flower-model new-flowers.csv --expect 
 
 Use a features-only CSV for prediction. Keep raw predictions private unless requested. For a verified run or replay, use the trusted CPU installation with `--engine rattle` on AVX2 x86-64 Linux. A failed native check must stop the run. A portable Python replay can check consistency and produce a real Boros checkpoint, but the Rattle replay remains pending. State which engine actually ran.
 
-Give the user the project folder, a plain-language result, held-out count, baseline, warnings and replay status. If the model loses to the baseline, say so. Avoid tuning on the holdout. The trained checkpoint, preprocessing details and class labels may be sensitive. Leave them local. See the [starter guide](https://github.com/RattleSolana/boros/blob/main/docs/starter.md) for the file layout and limits.
+Give the user the project folder, a plain-language result, held-out count, baseline, warnings and replay status. If the model loses to the baseline, say so. Avoid tuning on the holdout. The trained checkpoint, preprocessing details and class labels may be sensitive. Keep them in the user’s workspace. In a temporary session, return the project as a downloadable ZIP. Use this skill’s export tool after verification. It checks the saved digests and excludes input files, private predictions and other workspace contents.
+
+```sh
+python3 -I "$skill/scripts/export.py" my-network --expect "$head" --out my-network.zip
+```
+
+Give the trusted report digest separately. See the [starter guide](https://github.com/RattleSolana/boros/blob/main/docs/starter.md) for the file layout and limits.

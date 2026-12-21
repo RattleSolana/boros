@@ -25,7 +25,7 @@ Give your coding agent one request.
 
 > Use the [Boros skill](.agents/skills/boros/SKILL.md) from https://github.com/RattleSolana/boros to make me a neural network. Show me a prediction and check how well it learned.
 
-[Install the skill](docs/starter.md#use-your-agent) to reuse it across projects. It starts with an example or uses a local CSV. You keep the code, model and runner.
+[Install the skill](docs/starter.md#use-your-agent) or [build an offline skill ZIP](docs/starter.md#agents-that-accept-a-skill-zip). Start with the example or a local CSV. You keep the code, model and runner.
 
 Prefer a command? From this checkout with Python 3.11+, run
 
