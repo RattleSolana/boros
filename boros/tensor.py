@@ -886,7 +886,7 @@ def tensor(data, *, requires_grad=False, dtype=None, device=None):
     if dtype in (boolean, bool) or (dtype is None and is_boolean(data)):
         _options(None, device)
         require(requires_grad is False, "boolean masks cannot require gradients")
-        return data if isinstance(data, Mask) else Mask(data)
+        return data if isinstance(data, Mask) else Mask(data, inferred=dtype is None)
     return Tensor(data, requires_grad=requires_grad, dtype=dtype, device=device)
 
 

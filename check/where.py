@@ -60,6 +60,16 @@ class Static(TestCase):
         out.sum().backward()
         self.assertEqual(x.grad.sum().item(), 0.)
 
+    def test_mixed_values(self):
+        # The first leaf selects a mask. A later number must not become a flag.
+        for data in ([True, 2.5], [False, 0], [[True, .1], [False, 7.]], [2.5, True]):
+            for make in (b.tensor, b.as_tensor):
+                with self.subTest(data=data, make=make.__name__), self.assertRaises(ValueError):
+                    make(data)
+        # An explicit mask still converts every value.
+        for mask in (b.tensor([True, 2.5, 0], dtype=b.bool), b.Mask([True, 2.5, 0])):
+            self.assertEqual(mask.tolist(), [True, True, False])
+
     def test_invalid(self):
         x, m = b.ones(2, 3), b.ones(3, dtype=b.bool)
         for fn in (lambda: b.where(x, x, 0.), lambda: b.where(m, m, x),

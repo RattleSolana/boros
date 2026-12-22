@@ -40,7 +40,7 @@ class Mask:
     device = "cpu"
     requires_grad = False
 
-    def __init__(self, data):
+    def __init__(self, data, *, inferred=False):
         if isinstance(data, Mask):
             if data._flags is not None and not is_grad_enabled():
                 data = self._make(data.shape, data._bits)
@@ -80,7 +80,12 @@ class Mask:
             else:
                 require(axis == len(shape), "expected rectangular mask data")
                 depth = axis
-                out.append(value if type(value) is bool else bool(number("mask", value)))
+                if type(value) is not bool:
+                    # Only the first leaf was checked to infer a mask.
+                    require(not inferred or is_boolean(value),
+                            "expected only booleans, use dtype=bool to convert numbers")
+                    value = bool(number("mask", value))
+                out.append(value)
 
         visit(data, 0)
         object.__setattr__(self, "shape", _layout.shape(shape))
