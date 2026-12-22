@@ -72,6 +72,13 @@ class Arrays(TestCase):
         with self.assertRaises(ValueError):
             b.tensor(a, dtype=b.float64)
 
+    def test_scalars_in_masks(self):
+        # NumPy flags inside a list are boolean. NumPy numbers are not.
+        self.assertEqual(b.tensor([True, np.False_]).tolist(), [True, False])
+        for value in (np.float64(2.5), np.int64(1)):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                b.tensor([True, value])
+
     def test_reject_invalid(self):
         high = math.nextafter(LIMIT, math.inf)
         for bad in (np.nan, -np.inf, np.inf, high, -high):
